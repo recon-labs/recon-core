@@ -89,9 +89,20 @@ def test_run_rejects_persisted_known_code_diagnostic_text(
     )
     write_compiled_contract(tmp_path)
     service = RunService(start_path=tmp_path)
-    result = service.execute()
+    outcome = service._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     encoded = json.dumps(result.to_dict())
+    projection = _project_run_scope(outcome)
+    assert projection["diagnostics"] == result.to_dict()["diagnostics"]
+    contracts = projection["contract_results"]
+    assert contracts is not None
+    nested = contracts[0]["check_results"][0]["diagnostics"]
+    assert any(d["code"] == "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE" for d in nested)
+    assert all(record in projection["diagnostics"] for record in nested)
+    assert "private-" not in json.dumps(projection)
+    assert "123456789" not in json.dumps(projection)
+    assert "987654321" not in json.dumps(projection)
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 3
