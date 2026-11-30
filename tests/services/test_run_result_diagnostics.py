@@ -23,13 +23,13 @@ from recon_core.artifacts import (
 from recon_core.check_engine.execution import _parse_row_count_result
 from recon_core.check_engine.execution_support import adapter_exception_diagnostic
 from recon_core.check_engine.key_safety import _failure_diagnostic, _parse_key_safety_count_result
+from recon_core.check_engine.models import CheckResult, CheckStatus, ContractResult, RunResult
 from recon_core.check_engine.scan_budget import (
     ScanBudgetContext,
     ScanEstimateState,
     ScanExecutionEnvironment,
     classify_scan_budget,
 )
-from recon_core.check_engine.models import CheckResult, CheckStatus, ContractResult, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
