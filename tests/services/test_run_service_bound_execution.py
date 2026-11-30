@@ -21,6 +21,7 @@ from recon_core.artifacts import CompiledContractLoader
 from recon_core.check_engine import CheckEngine, CheckStatus, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _project_run_diagnostic
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
@@ -1595,3 +1596,81 @@ def test_independent_invocations_overlap_without_shared_accounting(
         assert outcome.execution_facts.native_execute_attempts == 1
         assert outcome.execution_facts.native_fetch_attempts == 1
         assert outcome.execution_facts.peak_active_native_checks == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_distinct_resource_advisories_are_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "private-native.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(check_id=label, name=label, operations=row_count_plan())
+            for label in ("first", "second")
+        ],
+    )
+
+    def observe(scratch: Path) -> _LocalObservation:
+        return _LocalObservation(
+            host_available_bytes=None,
+            platform_cpu_count=None,
+            affinity_count=None,
+            linux_constraints=None,
+            scratch_free_bytes=None,
+            scratch_memory_backed=False,
+            platform="synthetic",
+        )
+
+    monkeypatch.setattr(binding, "_observe_local_resources", observe)
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+    assert outcome.run_result is not None
+    checks = outcome.run_result.contract_results[0].check_results
+    assert len(checks) == 2 and all(check.executed for check in checks)
+    for check in checks:
+        warnings = [d for d in check.diagnostics if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"]
+        assert len(warnings) == 3
+        for ordinal, diagnostic in enumerate(warnings, start=1):
+            assert _project_run_diagnostic(diagnostic, ordinal=ordinal).code == diagnostic.code
+    warnings = [
+        d for d in outcome.service_result.diagnostics if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"
+    ]
+    assert len(warnings) == 6
+    assert all(d.hint for d in warnings)
+    assert str(database) not in repr(outcome.service_result)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_cleanup_cannot_attest_arbitrary_reported_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    close = binding._OwnedDuckDbSession.close
+
+    def report(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
+        return close(session) + (
+            Diagnostic(
+                code="RC_ADAPTER_CLOSE_FAILED",
+                severity=DiagnosticSeverity.ERROR,
+                message="private-cleanup-message",
+                path="private-cleanup-path",
+                resource_name="private-cleanup-name",
+                hint="private-cleanup-hint",
+            ),
+        )
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "close", report)
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert "private-cleanup" not in repr(result.to_dict())
+    assert "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE" in {d.code for d in result.diagnostics}
+    assert "RC_ADAPTER_CLOSE_FAILED" not in {d.code for d in result.diagnostics}
