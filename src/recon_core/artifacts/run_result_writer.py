@@ -5,6 +5,7 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
@@ -12,7 +13,7 @@ from recon_core.artifacts._paths import (
     _regular_artifact_identity,
 )
 
-_RUN_RESULTS_FILENAME = "run_results.json"
+_RUN_RESULTS_FILENAME: Final = "run_results.json"
 
 
 @dataclass(frozen=True, slots=True)
