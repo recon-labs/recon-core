@@ -399,7 +399,7 @@ profiles:
 
     def factory(connection: ConnectionConfig) -> AdapterResolutionResult:
         if variant == "factory_exception":
-            raise type("PrivateExceptionCanary", (RuntimeError,), {})("private-exception")
+            raise type("PrivateExceptionCanaryError", (RuntimeError,), {})("private-exception")
         diagnostic = Diagnostic(
             code="RC_ADAPTER_RESOLUTION_FAILED",
             severity=DiagnosticSeverity.ERROR,
@@ -423,7 +423,7 @@ profiles:
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     output = json.dumps(result.to_dict())
     assert "private-" not in output
-    assert "PrivateExceptionCanary" not in output
+    assert "PrivateExceptionCanaryError" not in output
     expected = {
         "unknown_type": "RC_ADAPTER_UNKNOWN_TYPE",
         "factory_exception": "RC_ADAPTER_RESOLUTION_FAILED",
@@ -491,10 +491,10 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path, variant
         hint="suppressed private-hint",
     )
 
-    class PrivateExceptionCanary(RuntimeError):
+    class PrivateExceptionCanaryError(RuntimeError):
         diagnostic = spoof
 
-    exc = PrivateExceptionCanary()
+    exc = PrivateExceptionCanaryError()
     query = adapter_exception_diagnostic(
         exc,
         connection=ConnectionConfig(name="private-connection", type="private-adapter", config={}),
@@ -504,4 +504,4 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path, variant
     projected = _project_run_diagnostic(diagnostic, ordinal=1)
     assert projected.code == diagnostic.code
     assert "private-" not in repr(projected.to_dict())
-    assert "PrivateExceptionCanary" not in repr(projected.to_dict())
+    assert "PrivateExceptionCanaryError" not in repr(projected.to_dict())
