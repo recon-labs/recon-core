@@ -8,8 +8,17 @@ from threading import Event
 import pytest
 from click.testing import CliRunner
 
-from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig
-from recon_core.artifacts import CompiledCheckLoadResult
+from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig, QueryResult
+from recon_core.artifacts import CompiledCheckLoader, CompiledCheckLoadResult, CompiledContractLoader
+from recon_core.check_engine.execution import _parse_row_count_result
+from recon_core.check_engine.execution_support import adapter_exception_diagnostic
+from recon_core.check_engine.key_safety import _failure_diagnostic, _parse_key_safety_count_result
+from recon_core.check_engine.scan_budget import (
+    ScanBudgetContext,
+    ScanEstimateState,
+    ScanExecutionEnvironment,
+    classify_scan_budget,
+)
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
@@ -415,3 +424,71 @@ profiles:
     count = 2 if variant == "equal_distinct" else 1
     assert [d.code for d in result.diagnostics] == [expected] * count
     assert len({d.hint for d in result.diagnostics}) == count
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("family", ["row_count", "key_safety"])
+def test_invalid_result_owner_preserves_reason_without_raw_values(family: str) -> None:
+    result = QueryResult(columns=("private-column",), rows=(("private-value",),), row_count=1)
+    diagnostic = (
+        _parse_row_count_result(result)
+        if family == "row_count"
+        else _parse_key_safety_count_result(result)
+    )
+    assert isinstance(diagnostic, Diagnostic)
+    public = _project_run_diagnostic(diagnostic, ordinal=1)
+    assert public.code == diagnostic.code
+    assert public.message == diagnostic.message
+    assert "unexpected columns" in public.message
+    assert "private-" not in repr(public.to_dict())
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("allowed", [True, False])
+def test_scan_policy_owner_preserves_actual_classification(allowed: bool) -> None:
+    decision = classify_scan_budget(
+        ScanBudgetContext(
+            environment=ScanExecutionEnvironment.LOCAL_DEV,
+            relation_backed=True,
+            bounded=allowed,
+            estimate_state=ScanEstimateState.UNKNOWN,
+        )
+    )
+    assert decision.allowed is allowed
+    assert len(decision.diagnostics) == 1
+    diagnostic = decision.diagnostics[0]
+    assert _project_run_diagnostic(diagnostic, ordinal=1) == diagnostic
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path, checks=[_key_safety_check_payload(name="private-check-name")])
+    write_compiled_contract(tmp_path)
+    loaded = CompiledCheckLoader().load(tmp_path / "target")
+    assert loaded.succeeded
+    contracts = CompiledContractLoader().load_for_compiled_checks(
+        tmp_path / "target", loaded.artifacts
+    )
+    assert contracts.succeeded
+    check = loaded.artifacts[0].checks[0]
+    failure = _failure_diagnostic(check)
+    spoof = Diagnostic(
+        code="RC_ADAPTER_QUERY_FAILED",
+        severity=DiagnosticSeverity.ERROR,
+        message="private-label query execution failed.",
+        resource_type="adapter",
+        hint="suppressed private-hint",
+    )
+    exc = type("PrivateExceptionCanary", (RuntimeError,), {})()
+    exc.diagnostic = spoof
+    query = adapter_exception_diagnostic(
+        exc,
+        connection=ConnectionConfig(name="private-connection", type="private-adapter", config={}),
+        contract=contracts.artifacts[0],
+    )
+    for ordinal, diagnostic in enumerate((failure, query), start=1):
+        projected = _project_run_diagnostic(diagnostic, ordinal=ordinal)
+        assert projected.code == diagnostic.code
+        assert "private-" not in repr(projected.to_dict())
+        assert "PrivateExceptionCanary" not in repr(projected.to_dict())
