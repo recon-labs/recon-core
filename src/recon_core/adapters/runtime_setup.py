@@ -1,10 +1,11 @@
 """Runtime adapter setup validation for execution phases."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.capabilities import AdapterCapabilities, validate_required_capabilities
 from recon_core.adapters.diagnostic_redaction import (
+    _with_adapter_run_projection,
     sanitize_profile_backed_adapter_diagnostics,
 )
 from recon_core.adapters.registry import (
@@ -13,7 +14,6 @@ from recon_core.adapters.registry import (
     validate_adapter_api_compatibility,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
-from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 ADAPTER_TYPE_MISMATCH = "RC_ADAPTER_TYPE_MISMATCH"
@@ -139,7 +139,7 @@ def _adapter_capabilities(
         capabilities = adapter.capabilities()
     except Exception as exc:
         return None, (
-            _runtime_setup_diagnostic(
+            _with_adapter_run_projection(
                 Diagnostic(
                     code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
                     severity=DiagnosticSeverity.ERROR,
@@ -154,7 +154,7 @@ def _adapter_capabilities(
         )
     if not isinstance(capabilities, AdapterCapabilities):
         return None, (
-            _runtime_setup_diagnostic(
+            _with_adapter_run_projection(
                 Diagnostic(
                     code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
                     severity=DiagnosticSeverity.ERROR,
@@ -183,7 +183,7 @@ def _required_capability_diagnostics(
         )
     except Exception as exc:
         return (
-            _runtime_setup_diagnostic(
+            _with_adapter_run_projection(
                 Diagnostic(
                     code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
                     severity=DiagnosticSeverity.ERROR,
@@ -210,7 +210,7 @@ def _unique_capabilities(capabilities: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _adapter_type_mismatch_diagnostic(connection: ConnectionConfig) -> Diagnostic:
-    return _runtime_setup_diagnostic(
+    return _with_adapter_run_projection(
         Diagnostic(
             code=ADAPTER_TYPE_MISMATCH,
             severity=DiagnosticSeverity.ERROR,
@@ -240,18 +240,4 @@ def _capability_exception_hint(exc: Exception) -> str:
         f"Adapter capability declaration raised {type(exc).__name__}. Raw adapter error "
         "text was suppressed because runtime adapter diagnostics must not expose "
         "rendered connection config."
-    )
-
-
-def _runtime_setup_diagnostic(
-    diagnostic: Diagnostic, public_message: str, *, public_hint: str | None = None
-) -> Diagnostic:
-    return _with_run_projection(
-        diagnostic,
-        replace(
-            diagnostic,
-            message=public_message,
-            resource_name=None,
-            hint=public_hint if public_hint is not None else diagnostic.hint,
-        ),
     )
