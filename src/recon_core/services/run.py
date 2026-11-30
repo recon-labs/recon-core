@@ -98,6 +98,7 @@ from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
     _is_untrusted_run_diagnostic,
     _project_run_diagnostic,
+    _with_run_projection,
     _with_untrusted_run_projection,
 )
 from recon_core.profiles import load_selected_profile_for_connection_names
@@ -1163,33 +1164,31 @@ def _compiled_contract_load_failure_result(
 
 def _invalid_run_control_result() -> ServiceResult:
     message = "Run timeout must be a positive integer and cancellation must use an Event."
+    diagnostic = Diagnostic(
+        code="RC_CONFIG_RUN_CONTROL_INVALID",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        hint="Supply a positive integer timeout or omit it; use a caller-owned Event.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.CONFIGURATION_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_CONFIG_RUN_CONTROL_INVALID",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                hint="Supply a positive integer timeout or omit it; use a caller-owned Event.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
 def _unsupported_run_control_result() -> ServiceResult:
     message = "Required invocation control is unavailable for this execution path."
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RUN_CONTROL_UNAVAILABLE",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        hint="Use a supported invocation execution path.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_RUNTIME_RUN_CONTROL_UNAVAILABLE",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                hint="Use a supported invocation execution path.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -1213,19 +1212,18 @@ def _unexpected_invocation_failure_result(stage: _RunStage) -> ServiceResult:
     if stage is _RunStage.CHECK_EXECUTION:
         return _engine_failure_result()
     message = f"Unexpected runtime failure during {stage.value.replace('_', ' ')}."
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RUN_INTERNAL_ERROR",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        resource_type="run_invocation",
+        resource_name=stage.value,
+        hint="Inspect the recorded invocation stage locally.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_RUNTIME_RUN_INTERNAL_ERROR",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                resource_type="run_invocation",
-                resource_name=stage.value,
-                hint="Inspect the recorded invocation stage locally.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -1241,7 +1239,7 @@ def _engine_failure_result() -> ServiceResult:
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message="Run failed during check-engine evaluation.",
-        diagnostics=(diagnostic,),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
