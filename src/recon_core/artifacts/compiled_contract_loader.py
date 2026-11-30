@@ -230,7 +230,13 @@ class CompiledContractLoader:
                 ),
             )
         except _ArtifactShapeError as error:
-            return None, (_invalid_artifact_diagnostic(artifact_path, str(error)),)
+            return None, (
+                _invalid_artifact_diagnostic(
+                    artifact_path,
+                    "Compiled-contract artifact validation failed.",
+                    private_detail=str(error),
+                ),
+            )
 
         if tolerance_states is not None:
             tolerance_states[artifact.contract_id] = _tolerance_reference_state(payload)
@@ -540,11 +546,13 @@ def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
     )
 
 
-def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
+def _invalid_artifact_diagnostic(
+    path: Path, message: str, *, private_detail: str | None = None
+) -> Diagnostic:
     diagnostic = Diagnostic(
         code=COMPILED_CONTRACT_ARTIFACT_INVALID,
         severity=DiagnosticSeverity.ERROR,
-        message=message,
+        message=private_detail if private_detail is not None else message,
         resource_type="compiled_contract_artifact",
         path=str(path),
         hint="Regenerate compiled contract artifacts with `recon compile`.",
@@ -554,7 +562,7 @@ def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
         Diagnostic(
             code=diagnostic.code,
             severity=diagnostic.severity,
-            message="Compiled-contract artifact validation failed.",
+            message=message,
             resource_type=diagnostic.resource_type,
             hint=diagnostic.hint,
         ),
