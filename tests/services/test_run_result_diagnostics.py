@@ -14,7 +14,11 @@ from recon_core.adapters import (
     ConnectionConfig,
     QueryResult,
 )
-from recon_core.artifacts import CompiledCheckLoader, CompiledCheckLoadResult, CompiledContractLoader
+from recon_core.artifacts import (
+    CompiledCheckLoader,
+    CompiledCheckLoadResult,
+    CompiledContractLoader,
+)
 from recon_core.check_engine.execution import _parse_row_count_result
 from recon_core.check_engine.execution_support import adapter_exception_diagnostic
 from recon_core.check_engine.key_safety import _failure_diagnostic, _parse_key_safety_count_result
@@ -466,7 +470,8 @@ def test_scan_policy_owner_preserves_actual_classification(allowed: bool) -> Non
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
-def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path) -> None:
+@pytest.mark.parametrize("variant", ["key_failure", "query_exception"])
+def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path, variant: str) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path, checks=[_key_safety_check_payload(name="private-check-name")])
     write_compiled_contract(tmp_path)
@@ -485,6 +490,7 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path) -> None
         resource_type="adapter",
         hint="suppressed private-hint",
     )
+
     class PrivateExceptionCanary(RuntimeError):
         diagnostic = spoof
 
@@ -494,8 +500,8 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path) -> None
         connection=ConnectionConfig(name="private-connection", type="private-adapter", config={}),
         contract=contracts.artifacts[0],
     )
-    for ordinal, diagnostic in enumerate((failure, query), start=1):
-        projected = _project_run_diagnostic(diagnostic, ordinal=ordinal)
-        assert projected.code == diagnostic.code
-        assert "private-" not in repr(projected.to_dict())
-        assert "PrivateExceptionCanary" not in repr(projected.to_dict())
+    diagnostic = failure if variant == "key_failure" else query
+    projected = _project_run_diagnostic(diagnostic, ordinal=1)
+    assert projected.code == diagnostic.code
+    assert "private-" not in repr(projected.to_dict())
+    assert "PrivateExceptionCanary" not in repr(projected.to_dict())
