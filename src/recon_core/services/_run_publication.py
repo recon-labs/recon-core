@@ -39,9 +39,7 @@ def _count_label(value: int | None) -> str:
     return "unknown" if value is None else str(value)
 
 
-def _finalize_run_publication(
-    outcome: _InvocationOutcome, *, generated_at: str
-) -> ServiceResult:
+def _finalize_run_publication(outcome: _InvocationOutcome, *, generated_at: str) -> ServiceResult:
     primary = outcome.service_result
     category = primary.exit_category
     diagnostics = primary.diagnostics
@@ -53,7 +51,9 @@ def _finalize_run_publication(
     reconciliation = (
         trusted_result.status.value
         if trusted_result is not None
-        else RunStatus.NO_CHECKS.value if known_empty else "unknown"
+        else RunStatus.NO_CHECKS.value
+        if known_empty
+        else "unknown"
     )
     finalized = scope.finalized_check_count if trusted_result is not None or known_empty else None
     executed = scope.executed_check_count if trusted_result is not None or known_empty else None
