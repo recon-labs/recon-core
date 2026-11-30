@@ -866,7 +866,8 @@ def _validate_snapshot_scope(
         and scope["finalized_check_count"] == check_count
         and scope["executed_check_count"] == executed == facts.executed_check_count
         and candidate["summary"] == {status.value: counts[status.value] for status in CheckStatus}
-        and candidate["reconciliation_status"] == _aggregate_statuses(tuple(contract_statuses)).value
+        and candidate["reconciliation_status"]
+        == _aggregate_statuses(tuple(contract_statuses)).value
     )
 
 
@@ -945,7 +946,9 @@ def _validate_snapshot_policy(policy: list[_PolicySettingProjection]) -> None:
         )
         seen.add(setting)
         if mode == _SettingMode.PERCENT.value:
-            _require_snapshot(value is not None and 0 < value <= 100 and record["unit"] == "percent")
+            _require_snapshot(
+                value is not None and 0 < value <= 100 and record["unit"] == "percent"
+            )
         elif mode == _SettingMode.FIXED.value:
             _require_snapshot(
                 value is not None and value > 0 and record["unit"] == _FIXED_UNITS[setting]
