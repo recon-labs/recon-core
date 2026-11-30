@@ -715,8 +715,11 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
     second = _planned("second", prerequisites=(first.check_id,))
     actual_second = _passed(second)
     if variant == "removed_blocker":
-        actual_second = replace(
-            actual_second,
+        actual_second = CheckResult(
+            check_id=second.check_id,
+            name=second.name,
+            check_type=second.check_type,
+            contract_name=_CONTRACT,
             status=CheckStatus.BLOCKED,
             executed=False,
             reason_code=CheckReason.PREREQUISITE_MISSING,
