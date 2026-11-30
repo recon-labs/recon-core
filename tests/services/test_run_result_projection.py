@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from recon_core._run_control import _StopCause
 from recon_core._version import __version__
 from recon_core.check_engine.models import (
     CheckReason,
@@ -271,14 +272,21 @@ def test_projection_distinguishes_known_empty_from_unavailable_scope() -> None:
 def test_prepared_envelope_uses_owned_lifecycle_and_reserved_references(
     category: ExitCategory, code: int
 ) -> None:
-    check = _planned("first")
-    outcome = _outcome(_plan(check), _result(_passed(check)), category=category)
+    if category in {ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE}:
+        check = _planned("first")
+        result = _passed(check)
+        if category is ExitCategory.CHECK_FAILURE:
+            result = replace(result, status=CheckStatus.FAIL)
+        outcome = _outcome(_plan(check), _result(result), category=category)
+    else:
+        outcome = _outcome(None, None, category=category)
     outcome = replace(outcome, stage=_RunStage.RESULT_PROJECTION, timeout_seconds=20)
-    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    prepared_at = "2026-11-28T00:00:01Z"
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=prepared_at)
     assert envelope["artifact_type"] == "run_results"
     assert type(envelope["artifact_version"]) is int and envelope["artifact_version"] == 1
     assert envelope["recon_version"] == __version__
-    assert envelope["generated_at"] == _TIMESTAMP
+    assert envelope["generated_at"] == prepared_at
     assert envelope["invocation_id"] == outcome.run_id
     assert envelope["invocation"] == {
         "started_at": outcome.started_at,
@@ -303,9 +311,13 @@ def test_prepared_envelope_uses_owned_lifecycle_and_reserved_references(
     ]
     assert envelope["sink_refs"] == []
     contracts = envelope["contract_results"]
-    assert contracts is not None
-    assert contracts[0]["check_results"][0]["artifact_refs"] == []
-    assert contracts[0]["check_results"][0]["sink_refs"] == []
+    if category in {ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE}:
+        assert contracts is not None
+        assert contracts[0]["check_results"][0]["artifact_refs"] == []
+        assert contracts[0]["check_results"][0]["sink_refs"] == []
+    else:
+        assert contracts is None
+        assert envelope["summary"] is None
     assert "private-" not in json.dumps(envelope, allow_nan=False)
 
 
@@ -324,3 +336,16 @@ def test_prepared_envelope_rejects_invalid_lifecycle_metadata(variant: str) -> N
         generated_at = "private-timestamp"
     with pytest.raises(ValueError, match="Invalid run"):
         projection_module._prepare_run_envelope(outcome, generated_at=generated_at)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("cause", list(_StopCause))
+def test_prepared_envelope_preserves_sealed_stop_without_inventing_scope(cause: _StopCause) -> None:
+    outcome = replace(_outcome(None, None), stop_cause=cause)
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    assert envelope["invocation"]["stop_cause"] == cause.value
+    assert envelope["invocation"]["timeout_seconds"] is None
+    assert envelope["invocation"]["status"] == "failed"
+    assert envelope["scope"]["planned_check_count"] is None
+    assert envelope["contract_results"] is None
+    assert envelope["reconciliation_status"] is None
