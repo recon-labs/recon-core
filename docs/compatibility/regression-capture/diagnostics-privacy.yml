@@ -132,6 +132,7 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_run_engine_diagnostics_hide_untrusted_plan_labels
       - tests/services/test_run_result_diagnostics.py::test_run_preserves_distinct_equal_engine_diagnostic_events
       - tests/services/test_run_result_diagnostics.py::test_runtime_owner_diagnostics_are_attested_and_private
+      - tests/services/test_run_result_diagnostics.py::test_run_adapter_setup_does_not_trust_private_diagnostic_fields
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
