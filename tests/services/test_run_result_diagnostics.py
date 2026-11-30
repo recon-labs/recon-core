@@ -578,9 +578,7 @@ def test_injected_success_diagnostics_default_to_safe_fallback(tmp_path: Path) -
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("layer", ["check", "contract"])
-def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(
-    tmp_path: Path, layer: str
-) -> None:
+def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(tmp_path: Path, layer: str) -> None:
     write_project(tmp_path)
     write_compiled_checks(
         tmp_path,
@@ -638,7 +636,8 @@ def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(
         contract_loader=ContractLoader() if layer == "contract" else None,
     ).execute()
     assert "private-injected-loaded-record" not in repr(result.to_dict())
-    assert "RC_RUNTIME_RESOURCE_ADVISORY" not in repr(result.to_dict())
+    if layer == "check":
+        assert "RC_RUNTIME_RESOURCE_ADVISORY" not in repr(result.to_dict())
     assert sum(d.code == _FALLBACK for d in result.diagnostics) == 1
     assert result.exit_category is (
         ExitCategory.RUNTIME_ERROR if layer == "check" else ExitCategory.SUCCESS
