@@ -127,7 +127,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -197,7 +198,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -254,7 +256,8 @@ def test_run_service_blocks_key_safety_with_blocked_or_failed_compiled_rendering
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -467,7 +470,8 @@ def test_run_service_blocks_key_safety_duckdb_view_over_external_file_before_ada
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -544,7 +548,8 @@ def test_run_service_blocks_key_safety_duckdb_wal_sidecar_before_adapter_setup(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -846,7 +851,8 @@ def test_run_service_preserves_key_safety_shape_blocker_when_it_is_the_only_chec
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -879,7 +885,8 @@ def test_run_service_preserves_key_safety_shape_blocker_for_query_endpoint_contr
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -904,7 +911,8 @@ def test_run_service_preserves_key_safety_invalid_relation_before_profile_loadin
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -1020,7 +1028,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -1135,7 +1144,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CHECK_FAILURE
     assert result.message == "Run completed with failing checks."
@@ -1188,7 +1198,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CHECK_FAILURE
     assert result.message == "Run completed with failing checks."
@@ -1220,7 +1231,8 @@ def test_run_service_blocks_query_endpoints_before_adapter_execution(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1248,7 +1260,8 @@ def test_run_service_blocks_key_safety_query_endpoints_before_adapter_query(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1309,7 +1322,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1358,7 +1372,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1405,7 +1420,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1446,7 +1462,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1490,7 +1507,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1532,7 +1550,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1577,7 +1596,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -1621,7 +1641,8 @@ profiles:
     registry.register("duckdb", duckdb_factory)
     registry.register("warehouse_test", other_factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1670,7 +1691,8 @@ profiles:
     registry.register("duckdb", duckdb_factory)
     registry.register("warehouse_test", other_factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1725,7 +1747,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -1769,7 +1792,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -1816,7 +1840,8 @@ def test_run_service_blocks_unsupported_placement_or_materialization_before_adap
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1863,7 +1888,8 @@ def test_run_service_blocks_key_safety_unsupported_runtime_metadata_before_adapt
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1895,7 +1921,8 @@ def test_run_service_rejects_key_safety_identity_mismatch_before_profile_or_adap
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -1946,7 +1973,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
@@ -1997,7 +2025,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
