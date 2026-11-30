@@ -39,13 +39,13 @@ from recon_core.check_engine._bound_protocol import _BoundRunner
 from recon_core.check_engine.dispatch import UNSUPPORTED_TYPED_OPERATION
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
+    _runtime_check_diagnostic,
     adapter_matches_connection,
     error_result,
     has_materialization_policy,
     has_reserved_value,
     not_executable_result,
     relation_from_name,
-    _runtime_check_diagnostic,
     safe_string_attribute,
     same_connection_context,
 )
