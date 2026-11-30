@@ -19,6 +19,7 @@ from recon_core.artifacts import (
     CompiledCheckLoader,
     CompiledCheckLoadResult,
     CompiledContractLoader,
+    CompiledContractLoadResult,
 )
 from recon_core.check_engine.execution import _parse_row_count_result
 from recon_core.check_engine.execution_support import adapter_exception_diagnostic
@@ -37,6 +38,7 @@ from recon_core.diagnostics._run_projection import (
     _with_run_projection,
 )
 from recon_core.services import RunService
+from recon_core.services.run import _untrusted_loaded_contracts
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -569,3 +571,71 @@ def test_injected_success_diagnostics_default_to_safe_fallback(tmp_path: Path) -
     encoded = json.dumps(public)
     assert "private-" not in encoded
     assert "123456789" not in encoded and "987654321" not in encoded
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("layer", ["check", "contract"])
+def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(
+    tmp_path: Path, layer: str
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(
+                operations=row_count_plan(),
+                rendering={"status": "failed", "sql_paths": []},
+            )
+        ],
+    )
+    write_compiled_contract(tmp_path)
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RESOURCE_ADVISORY",
+        severity=DiagnosticSeverity.WARNING,
+        message="private-injected-loaded-record",
+    )
+    # Even an attested record from another operation is not proof that a
+    # diagnostic reported by an injected artifact loader originated here.
+    diagnostic = _with_run_projection(diagnostic, diagnostic)
+
+    class CheckLoader:
+        def load(self, target_path: Path) -> CompiledCheckLoadResult:
+            loaded = CompiledCheckLoader().load(target_path)
+            artifact = loaded.artifacts[0]
+            return replace(
+                loaded,
+                artifacts=(
+                    replace(
+                        artifact,
+                        diagnostics=(diagnostic,),
+                        checks=(replace(artifact.checks[0], diagnostics=(diagnostic,)),),
+                    ),
+                ),
+            )
+
+    class ContractLoader:
+        def load_for_compiled_checks(
+            self, target_path: Path, check_artifacts: Any
+        ) -> CompiledContractLoadResult:
+            loaded = CompiledContractLoader().load_for_compiled_checks(
+                target_path, check_artifacts
+            )
+            artifact = loaded.artifacts[0]
+            supplied = replace(loaded, artifacts=(replace(artifact, diagnostics=(diagnostic,)),))
+            marked = _untrusted_loaded_contracts(supplied).artifacts[0].diagnostics[0]
+            assert _project_run_diagnostic(marked, ordinal=1).code == _FALLBACK
+            return supplied
+
+    # Contract diagnostics are included by runtime check evaluation. Use an
+    # executable shape with no supported adapter context for that case.
+    if layer == "contract":
+        write_compiled_checks(tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())])
+    result = RunService(
+        start_path=tmp_path,
+        loader=CheckLoader() if layer == "check" else None,
+        contract_loader=ContractLoader() if layer == "contract" else None,
+    ).execute()
+    assert "private-injected-loaded-record" not in repr(result.to_dict())
+    assert "RC_RUNTIME_RESOURCE_ADVISORY" not in repr(result.to_dict())
+    if layer == "check":
+        assert sum(d.code == _FALLBACK for d in result.diagnostics) == 1
