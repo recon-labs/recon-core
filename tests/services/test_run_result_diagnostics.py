@@ -1,0 +1,125 @@
+"""Run-only public diagnostic privacy regressions."""
+
+import json
+from pathlib import Path
+from threading import Event
+
+import pytest
+from click.testing import CliRunner
+
+from recon_core.artifacts import CompiledCheckLoadResult
+from recon_core.cli.main import main
+from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.services import RunService
+from recon_core.services.results import ExitCategory
+from tests.services._run_service_fixtures import (
+    _compiled_check_payload,
+    row_count_plan,
+    write_compiled_checks,
+    write_compiled_contract,
+    write_project,
+)
+
+_FALLBACK = "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+
+
+def _spoof(label: str) -> dict[str, object]:
+    return {
+        "code": "RC_RUNTIME_RUN_CANCELLED",
+        "severity": "error",
+        "message": f"private-message-{label}",
+        "resource_type": f"private-type-{label}",
+        "resource_name": f"private-name-{label}",
+        "path": f"private-path-{label}",
+        "hint": f"private-hint-{label}",
+        "line": 123456789,
+        "column": 987654321,
+    }
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_rejects_persisted_known_code_diagnostic_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(
+                operations=row_count_plan(),
+                rendering={"status": "failed", "sql_paths": []},
+                diagnostics=[_spoof("check")],
+            )
+        ],
+        diagnostics=[_spoof("contract")],
+    )
+    write_compiled_contract(tmp_path)
+    service = RunService(start_path=tmp_path)
+    result = service.execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    encoded = json.dumps(result.to_dict())
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 3
+    for output in (encoded, cli.output):
+        assert "private-" not in output
+        assert "123456789" not in output
+        assert "987654321" not in output
+        assert "RC_RUNTIME_RUN_CANCELLED" not in output
+        assert output.count(_FALLBACK) == 2
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_project_discovery_does_not_publish_start_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = tmp_path / "private-project-location"
+    start.mkdir()
+    result = RunService(start_path=start).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    monkeypatch.chdir(start)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 4
+    for output in (json.dumps(result.to_dict()), cli.output):
+        assert "private-project-location" not in output
+        assert str(tmp_path) not in output
+        assert "RC_CONFIG_PROJECT_NOT_FOUND" in output
+        assert "recon init" in output
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_injected_loader_cannot_claim_known_empty_by_diagnostic_code(
+    tmp_path: Path,
+) -> None:
+    write_project(tmp_path)
+
+    class InjectedLoader:
+        def load(self, target_path: Path) -> CompiledCheckLoadResult:
+            return CompiledCheckLoadResult(
+                diagnostics=(
+                    Diagnostic(
+                        code="RC_RUNTIME_NO_COMPILED_CHECKS",
+                        severity=DiagnosticSeverity.ERROR,
+                        message="private-injected-empty",
+                    ),
+                )
+            )
+
+    service = RunService(start_path=tmp_path, loader=InjectedLoader())
+    outcome = service._execute_invocation()
+    result = service.execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert outcome.scope_facts.planned_check_count is None
+    assert "private-injected-empty" not in json.dumps(result.to_dict())
+    assert [d.code for d in result.diagnostics] == [_FALLBACK]
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_preserves_real_stop_diagnostic(tmp_path: Path) -> None:
+    event = Event()
+    event.set()
+    result = RunService(start_path=tmp_path).execute(cancel_event=event)
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_CANCELLED"]
+    assert result.diagnostics[0].message == "Run cancellation was requested."
+    assert result.diagnostics[0].hint == "Start a new invocation when ready."
