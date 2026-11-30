@@ -38,8 +38,17 @@ def _without_scope_advisory(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagno
         if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"
         and d.message.startswith("Local controller scope is incomplete;")
     )
-    assert len(scope_advice) <= 1
+    session_ordinals: set[int] = set()
     for advisory in scope_advice:
+        assert advisory.hint is not None
+        prefix, separator, detail = advisory.hint.partition(": inspect locally. ")
+        assert separator and prefix.startswith("Native session #")
+        ordinal = int(prefix.removeprefix("Native session #"))
+        assert ordinal > 0 and ordinal not in session_ordinals
+        session_ordinals.add(ordinal)
+        assert detail == (
+            "Inspect container resource limits locally and adjust managed settings if needed."
+        )
         assert advisory == Diagnostic(
             code="RC_RUNTIME_RESOURCE_ADVISORY",
             severity=DiagnosticSeverity.WARNING,
@@ -48,7 +57,7 @@ def _without_scope_advisory(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagno
                 "not a host or container limit guarantee."
             ),
             resource_type="runtime_policy",
-            hint="Inspect container resource limits locally and adjust managed settings if needed.",
+            hint=advisory.hint,
         )
     return tuple(d for d in diagnostics if d not in scope_advice)
 
