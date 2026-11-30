@@ -6,6 +6,7 @@ from typing import Final
 
 from recon_core.check_engine.models import CheckReason
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 SCAN_ESTIMATE_UNKNOWN: Final = "RC_RUNTIME_SCAN_ESTIMATE_UNKNOWN"
 SCAN_ESTIMATE_UNSUPPORTED: Final = "RC_RUNTIME_SCAN_ESTIMATE_UNSUPPORTED"
@@ -85,25 +86,24 @@ def _classify_scan_budget(context: ScanBudgetContext, *, label: str) -> ScanBudg
         and context.relation_backed
         and context.bounded
     ):
+        diagnostic = Diagnostic(
+            code=BOUNDED_LOCAL_SCAN_ALLOWED,
+            severity=DiagnosticSeverity.INFO,
+            message=(
+                f"{label} scan is allowed because the internal "
+                "bounded local/dev relation-backed scan guard passed."
+            ),
+            resource_type="runtime_policy",
+            hint=(
+                f"This classification is internal to the current {label.lower()} "
+                "execution phase."
+            ),
+        )
         return ScanBudgetDecision(
             allowed=True,
             classification="bounded_local",
             message="Bounded local/dev relation-backed scan may execute.",
-            diagnostics=(
-                Diagnostic(
-                    code=BOUNDED_LOCAL_SCAN_ALLOWED,
-                    severity=DiagnosticSeverity.INFO,
-                    message=(
-                        f"{label} scan is allowed because the internal "
-                        "bounded local/dev relation-backed scan guard passed."
-                    ),
-                    resource_type="runtime_policy",
-                    hint=(
-                        f"This classification is internal to the current {label.lower()} "
-                        "execution phase."
-                    ),
-                ),
-            ),
+            diagnostics=(_with_run_projection(diagnostic, diagnostic),),
         )
 
     if context.environment is ScanExecutionEnvironment.LOCAL_DEV:
@@ -169,19 +169,18 @@ def _blocked_decision(
     message: str,
     hint: str,
 ) -> ScanBudgetDecision:
+    diagnostic = Diagnostic(
+        code=diagnostic_code,
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        hint=hint,
+    )
     return ScanBudgetDecision(
         allowed=False,
         classification="not_executable",
         reason=reason,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code=diagnostic_code,
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                hint=hint,
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
