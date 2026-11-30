@@ -135,6 +135,9 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_run_adapter_setup_does_not_trust_private_diagnostic_fields
       - tests/services/test_run_service_bound_execution.py::test_native_distinct_resource_advisories_are_safe
       - tests/services/test_run_service_bound_execution.py::test_native_cleanup_cannot_attest_arbitrary_reported_diagnostic
+      - tests/services/test_run_result_diagnostics.py::test_invalid_result_owner_preserves_reason_without_raw_values
+      - tests/services/test_run_result_diagnostics.py::test_scan_policy_owner_preserves_actual_classification
+      - tests/services/test_run_result_diagnostics.py::test_check_failure_and_query_exception_owner_privacy
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
