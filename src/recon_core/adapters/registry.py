@@ -1,11 +1,12 @@
 """Adapter registry and compatibility validation."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Protocol, cast
 
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.diagnostic_redaction import (
+    _with_adapter_run_projection,
     sanitize_profile_backed_adapter_diagnostics,
 )
 from recon_core.adapters.models import (
@@ -13,7 +14,6 @@ from recon_core.adapters.models import (
     AdapterResolutionResult,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
-from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 ADAPTER_UNKNOWN_TYPE = "RC_ADAPTER_UNKNOWN_TYPE"
@@ -60,7 +60,7 @@ class AdapterRegistry:
         if creator is None:
             return AdapterResolutionResult(
                 diagnostics=(
-                    _registry_run_diagnostic(
+                    _with_adapter_run_projection(
                         Diagnostic(
                             code=ADAPTER_UNKNOWN_TYPE,
                             severity=DiagnosticSeverity.ERROR,
@@ -79,7 +79,7 @@ class AdapterRegistry:
         except Exception as exc:
             return AdapterResolutionResult(
                 diagnostics=(
-                    _registry_run_diagnostic(
+                    _with_adapter_run_projection(
                         Diagnostic(
                             code=ADAPTER_RESOLUTION_FAILED,
                             severity=DiagnosticSeverity.ERROR,
@@ -136,7 +136,7 @@ def validate_adapter_api_compatibility(adapter: BaseAdapter) -> tuple[Diagnostic
 
     if not isinstance(supported_adapter_api_version, str) or supported_adapter_api_version == "":
         return (
-            _registry_run_diagnostic(
+            _with_adapter_run_projection(
                 Diagnostic(
                     code=ADAPTER_API_VERSION_UNSUPPORTED,
                     severity=DiagnosticSeverity.ERROR,
@@ -159,7 +159,7 @@ def validate_adapter_api_compatibility(adapter: BaseAdapter) -> tuple[Diagnostic
         )
 
     return (
-        _registry_run_diagnostic(
+        _with_adapter_run_projection(
             Diagnostic(
                 code=ADAPTER_API_VERSION_UNSUPPORTED,
                 severity=DiagnosticSeverity.ERROR,
@@ -199,7 +199,7 @@ def resolve_adapter_type(adapter: BaseAdapter) -> AdapterTypeResolution:
 def _invalid_resolution_result(connection: ConnectionConfig) -> AdapterResolutionResult:
     return AdapterResolutionResult(
         diagnostics=(
-            _registry_run_diagnostic(
+            _with_adapter_run_projection(
                 Diagnostic(
                     code=ADAPTER_RESOLUTION_FAILED,
                     severity=DiagnosticSeverity.ERROR,
@@ -266,7 +266,7 @@ def _invalid_adapter_type_diagnostic(
             "Declare `adapter_type` as a non-empty string on the adapter class."
         )
 
-    return _registry_run_diagnostic(
+    return _with_adapter_run_projection(
         Diagnostic(
             code=ADAPTER_METADATA_INVALID,
             severity=DiagnosticSeverity.ERROR,
@@ -300,18 +300,3 @@ def _adapter_creator(
         return adapter_factory.create
 
     return cast(AdapterCreator, factory)
-
-
-def _registry_run_diagnostic(
-    diagnostic: Diagnostic, public_message: str, *, public_hint: str | None = None
-) -> Diagnostic:
-    """Attest fixed registry-owned failure meaning, not factory-provided text."""
-    return _with_run_projection(
-        diagnostic,
-        replace(
-            diagnostic,
-            message=public_message,
-            resource_name=None,
-            hint=public_hint if public_hint is not None else diagnostic.hint,
-        ),
-    )
