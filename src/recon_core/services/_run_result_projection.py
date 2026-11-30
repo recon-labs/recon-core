@@ -19,6 +19,7 @@ from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
 from recon_core.services._run_lifecycle import (
     _CompiledRunPlan,
     _dedupe_diagnostics,
+    _ExecutionFacts,
     _InvocationOutcome,
     _InvocationStatus,
     _PlannedCheck,
@@ -102,8 +103,22 @@ class _PublicationProjection(_RunArtifactReference):
     status: Literal["written"]
 
 
+class _InvocationExecutionProjection(TypedDict):
+    attempted_check_count: int | None
+    native_execute_attempts: int | None
+    native_fetch_attempts: int | None
+    peak_active_native_checks: int | None
+    actual_scanned_rows: None
+    actual_cpu_ns: None
+    actual_disk_bytes: None
+    actual_transport_bytes: None
+    actual_cost: None
+    actual_resource_evidence: Literal["unavailable"]
+    physical_enforcement_proven: Literal[False]
+
+
 class _PreparedRunEnvelope(_ScopeProjection):
-    """Private snapshot envelope; execution evidence is added before publication."""
+    """Private snapshot envelope; per-check evidence remains to be completed."""
 
     artifact_type: Literal["run_results"]
     artifact_version: Literal[1]
@@ -111,6 +126,7 @@ class _PreparedRunEnvelope(_ScopeProjection):
     generated_at: str
     invocation_id: str
     invocation: _InvocationProjection
+    execution: _InvocationExecutionProjection
     publication: _PublicationProjection
     artifact_refs: list[_RunArtifactReference]
     sink_refs: list[Never]
@@ -143,6 +159,7 @@ def _prepare_run_envelope(
             "exit_code": exit_code_for(outcome.service_result.exit_category),
         },
         **_project_run_scope(outcome),
+        "execution": _project_invocation_execution(outcome.execution_facts),
         "publication": {
             "mode": "local_artifacts",
             "required": True,
@@ -151,6 +168,25 @@ def _prepare_run_envelope(
         },
         "artifact_refs": [reference],
         "sink_refs": [],
+    }
+
+
+def _project_invocation_execution(facts: _ExecutionFacts) -> _InvocationExecutionProjection:
+    def observed_count(value: int | None) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+    return {
+        "attempted_check_count": observed_count(facts.attempted_check_count),
+        "native_execute_attempts": observed_count(facts.native_execute_attempts),
+        "native_fetch_attempts": observed_count(facts.native_fetch_attempts),
+        "peak_active_native_checks": observed_count(facts.peak_active_native_checks),
+        "actual_scanned_rows": None,
+        "actual_cpu_ns": None,
+        "actual_disk_bytes": None,
+        "actual_transport_bytes": None,
+        "actual_cost": None,
+        "actual_resource_evidence": "unavailable",
+        "physical_enforcement_proven": False,
     }
 
 
