@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 452" role="img" aria-labelledby="title desc">
+<title id="title">Matching totals can hide differences</title><desc id="desc">Synthetic example: both totals are 500 dollars. Source East 300 and West 200; target East 320 and West 180. East differs by 20 dollars and West by minus 20 dollars.</desc>
+<rect width="1200" height="452" rx="12" fill="#faf5ee"/><path d="M48 70H1152" stroke="#cbbfb0"/>
+<g fill="#25231f" font-family="Arial, sans-serif"><text x="48" y="47" font-size="20" font-weight="700" letter-spacing="2">01 / SYNTHETIC COMPARISON</text>
+<text x="48" y="132" font-family="Georgia, serif" font-size="44" font-weight="700">Same total. Different distribution.</text>
+<text x="48" y="176" font-size="22" fill="#62574c">Four orders on each side. Equal keys and equal global SUM.</text>
+<text x="48" y="232" font-size="22" font-weight="700">SOURCE</text><text x="1152" y="232" text-anchor="end" font-family="Georgia, serif" font-size="38" font-weight="700">$500</text>
+<rect x="48" y="250" width="662.4" height="48" fill="#394942"/><rect x="710.4" y="250" width="441.6" height="48" fill="#d7c6ad"/>
+<text x="65" y="282" fill="#ffffff" font-size="24" font-weight="700">East $300</text><text x="728" y="282" font-size="24" font-weight="700">West $200</text>
+<text x="48" y="345" font-size="22" font-weight="700">TARGET</text><text x="1152" y="345" text-anchor="end" font-family="Georgia, serif" font-size="38" font-weight="700">$500</text>
+<rect x="48" y="362" width="706.56" height="48" fill="#394942"/><rect x="754.56" y="362" width="397.44" height="48" fill="#d7c6ad"/>
+<text x="65" y="394" fill="#ffffff" font-size="24" font-weight="700">East $320</text><text x="772" y="394" font-size="24" font-weight="700">West $180</text>
+</g><path d="M710.4 300V318H754.56V356" fill="none" stroke="#b94713" stroke-width="3" stroke-dasharray="5 5"/>
+</svg>

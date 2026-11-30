@@ -1,85 +1,30 @@
 # Installation
 
-## Python package
+Recon Core is pre-alpha. Use the source checkout for local evaluation. Python 3.11 or newer is required; see pyproject.toml for package metadata.
 
-Recon Core is intended to be installed as a Python package.
+## Install from source
 
-Expected install command:
-
-```bash
-pip install recon-core
-```
-
-During local development, install from the repository:
+Use a POSIX shell on Linux or macOS:
 
 ```bash
-pip install -e ".[dev]"
-```
-
-Adapter-aware SQL rendering with the in-core DuckDB local development adapter
-requires the DuckDB extra:
-
-```bash
-pip install -e ".[dev,duckdb]"
-```
-
-## Python version
-
-The supported Python versions should be defined in `pyproject.toml`.
-
-A modern Python version should be preferred for type hints, packaging, and maintainability.
-
-## Adapter packages
-
-Long-term, production adapters should be installed separately after the adapter
-API, shared test kit, package split, and compatibility gates are satisfied.
-
-Future illustrative package names:
-
-```bash
-pip install recon-postgres
-pip install recon-mysql
-pip install recon-snowflake
-pip install recon-bigquery
-```
-
-These examples do not imply official external adapter packages are available
-today.
-
-Current local development extra:
-
-```bash
-pip install "recon-core[duckdb]"
-```
-
-Other adapter extras or external adapter packages are future work.
-
-## Verify installation
-
-Expected command:
-
-```bash
+git clone https://github.com/recon-labs/recon-core.git
+cd recon-core
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[duckdb]'
 recon --version
 ```
 
-## Project initialization
+The DuckDB extra enables the current in-core local adapter for supported SQL rendering and execution. For parser/compiler work without the local adapter, use python -m pip install -e . from the repository root. Contributors can install the development and DuckDB extras together with python -m pip install -e '.[dev,duckdb]'. See [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-Expected command:
+A published package installation is not required for this workflow. Do not assume registry availability from the package name. Separate external production adapters are planned; names such as recon-postgres, recon-mysql, recon-snowflake and recon-bigquery are illustrative future package names, not available adapter claims.
+
+## Initialize and evaluate
 
 ```bash
-recon init ecommerce_recon
+recon init orders_demo
 ```
 
-The command should create a starter Recon project with contracts, policies, profiles examples, and generated artifact folders ignored.
+Run the [local synthetic example](../../README.md#try-it-locally) in a fresh project directory. The [Quickstart](quickstart.md) explains project configuration and generated artifacts.
 
-## Generated files
-
-Recon should write generated files under:
-
-```text
-target/
-reports/
-state/
-```
-
-These directories should not be committed.
+Keep local connection profiles, credentials, database files and generated outputs under target/, reports/ and state/ out of version control. Current run execution does not generate evidence or durable run results.
