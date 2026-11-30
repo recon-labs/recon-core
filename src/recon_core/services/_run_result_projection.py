@@ -14,14 +14,16 @@ from recon_core.compiler.ids import (
     build_plan_id,
     is_valid_stable_id_part,
 )
-from recon_core.compiler.models import CompiledCheckType
+from recon_core.compiler.models import AdapterCapability, CompiledCheckType
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
 from recon_core.services._run_lifecycle import (
+    _CheckResourceFacts,
     _CompiledRunPlan,
     _dedupe_diagnostics,
     _ExecutionFacts,
     _InvocationOutcome,
     _InvocationStatus,
+    _NativeAdmission,
     _PlannedCheck,
     _PlannedContract,
     _RunStage,
@@ -33,6 +35,7 @@ _RUN_RESULTS_VERSION: Final = 1
 _RUN_RESULTS_FILENAME: Final = "run_results.json"
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
+_KNOWN_CAPABILITIES = frozenset(capability.value for capability in AdapterCapability)
 
 
 class _PublicScope(TypedDict):
@@ -43,6 +46,23 @@ class _PublicScope(TypedDict):
     executed_check_count: int | None
     complete: bool | None
     selection: None
+
+
+class _CheckExecutionProjection(TypedDict):
+    adapter_type: Literal["duckdb"] | None
+    placement: Literal["same_context"] | None
+    required_capabilities: list[str] | None
+    unknown_required_capability_count: int | None
+    capability_admitted: bool | None
+    preliminary_allowed: bool | None
+    preliminary_reason: str | None
+    admission: str | None
+    attempted: bool | None
+    native_released: bool | None
+    scratch_release: bool | None
+    cleanup_status: str | None
+    native_execute_attempts: int | None
+    native_fetch_attempts: int | None
 
 
 class _ProjectedCheck(TypedDict):
@@ -58,6 +78,7 @@ class _ProjectedCheck(TypedDict):
     blocked_by_refs: list[int]
     missing_prerequisite_count: int
     diagnostics: list[DiagnosticDict]
+    execution: _CheckExecutionProjection
     artifact_refs: list[Never]
     sink_refs: list[Never]
 
@@ -171,15 +192,16 @@ def _prepare_run_envelope(
     }
 
 
-def _project_invocation_execution(facts: _ExecutionFacts) -> _InvocationExecutionProjection:
-    def observed_count(value: int | None) -> int | None:
-        return value if type(value) is int and value >= 0 else None
+def _observed_count(value: int | None) -> int | None:
+    return value if type(value) is int and value >= 0 else None
 
+
+def _project_invocation_execution(facts: _ExecutionFacts) -> _InvocationExecutionProjection:
     return {
-        "attempted_check_count": observed_count(facts.attempted_check_count),
-        "native_execute_attempts": observed_count(facts.native_execute_attempts),
-        "native_fetch_attempts": observed_count(facts.native_fetch_attempts),
-        "peak_active_native_checks": observed_count(facts.peak_active_native_checks),
+        "attempted_check_count": _observed_count(facts.attempted_check_count),
+        "native_execute_attempts": _observed_count(facts.native_execute_attempts),
+        "native_fetch_attempts": _observed_count(facts.native_fetch_attempts),
+        "peak_active_native_checks": _observed_count(facts.peak_active_native_checks),
         "actual_scanned_rows": None,
         "actual_cpu_ns": None,
         "actual_disk_bytes": None,
@@ -242,7 +264,7 @@ def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
         "diagnostics": [record.to_dict() for record in outcome.service_result.diagnostics],
     }
     if facts.complete is True and plan is not None and result is not None:
-        records = _project_contracts(plan, result, project_name, outcome.diagnostic_views)
+        records = _project_contracts(plan, result, project_name, outcome)
         counts = Counter(
             check["status"] for contract in records for check in contract["check_results"]
         )
@@ -294,8 +316,12 @@ def _project_contracts(
     plan: _CompiledRunPlan,
     result: RunResult,
     project_name: str | None,
-    diagnostic_views: dict[int, Diagnostic],
+    outcome: _InvocationOutcome,
 ) -> list[_ProjectedContract]:
+    diagnostic_views = outcome.diagnostic_views
+    resource_facts = {fact.check_id: fact for fact in outcome.resource_facts}
+    attempted_ids = set(outcome.attempted_check_ids)
+    attempt_coverage_known = outcome.execution_facts.attempted_check_count is not None
     check_refs = {
         check.check_id: index
         for index, check in enumerate(
@@ -323,6 +349,14 @@ def _project_contracts(
                         check_result,
                         check_refs,
                         diagnostic_views,
+                        _project_check_execution(
+                            check,
+                            resource_facts.get(check.check_id),
+                            attempted=(
+                                True if check.check_id in attempted_ids
+                                else False if attempt_coverage_known else None
+                            ),
+                        ),
                     )
                     for check, check_result in zip(
                         planned.checks, actual.check_results, strict=True
@@ -340,6 +374,7 @@ def _project_check(
     result: CheckResult,
     check_refs: dict[str, int],
     diagnostic_views: dict[int, Diagnostic],
+    execution: _CheckExecutionProjection,
 ) -> _ProjectedCheck:
     check_id = _canonical_check_id(project_name, contract_name, check)
     prerequisite_refs = [
@@ -368,6 +403,7 @@ def _project_check(
         "blocked_by_refs": blocked_by_refs,
         "missing_prerequisite_count": len(check.prerequisites) - len(prerequisite_refs),
         "diagnostics": _project_diagnostics(result.diagnostics, diagnostic_views),
+        "execution": execution,
         "artifact_refs": [],
         "sink_refs": [],
     }
@@ -377,3 +413,45 @@ def _project_diagnostics(
     diagnostics: tuple[Diagnostic, ...], diagnostic_views: dict[int, Diagnostic]
 ) -> list[DiagnosticDict]:
     return [diagnostic_views[id(record)].to_dict() for record in _dedupe_diagnostics(diagnostics)]
+
+
+def _project_check_execution(
+    check: _PlannedCheck, facts: _CheckResourceFacts | None, *, attempted: bool | None
+) -> _CheckExecutionProjection:
+    required = check.required_capabilities
+    known = (
+        [capability for capability in required if capability in _KNOWN_CAPABILITIES]
+        if required is not None
+        else None
+    )
+    native = facts.native if facts is not None else None
+    admission = facts.admission if facts is not None else None
+    cleanup = facts.cleanup_status if facts is not None else None
+    return {
+        "adapter_type": "duckdb" if facts is not None and facts.adapter_type == "duckdb" else None,
+        "placement": "same_context" if admission is _NativeAdmission.VERIFIED else None,
+        "required_capabilities": known,
+        "unknown_required_capability_count": (
+            len(required) - len(known) if required is not None and known is not None else None
+        ),
+        "capability_admitted": facts.capability_admitted if facts is not None else None,
+        "preliminary_allowed": facts.preliminary_allowed if facts is not None else None,
+        "preliminary_reason": (
+            facts.preliminary_reason.value
+            if facts is not None and facts.preliminary_reason is not None
+            else None
+        ),
+        "admission": admission.value if admission is not None else None,
+        "attempted": attempted,
+        "native_released": native.native_released if native is not None else None,
+        "scratch_release": native.scratch_release if native is not None else None,
+        "cleanup_status": (
+            cleanup.value if cleanup is not None else "not_started" if attempted is False else None
+        ),
+        "native_execute_attempts": (
+            _observed_count(native.execute_attempts) if native is not None else None
+        ),
+        "native_fetch_attempts": (
+            _observed_count(native.fetch_attempts) if native is not None else None
+        ),
+    }
