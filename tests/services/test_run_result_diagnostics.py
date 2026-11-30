@@ -586,13 +586,14 @@ def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(tmp_path: Path, la
             _compiled_check_payload(
                 operations=row_count_plan(),
                 rendering={"status": "failed", "sql_paths": []},
+                diagnostics=[_spoof("original")],
             )
         ],
     )
     write_compiled_contract(tmp_path)
     diagnostic = Diagnostic(
         code="RC_RUNTIME_RESOURCE_ADVISORY",
-        severity=DiagnosticSeverity.WARNING,
+        severity=DiagnosticSeverity.ERROR if layer == "check" else DiagnosticSeverity.WARNING,
         message="private-injected-loaded-record",
     )
     # Even an attested record from another operation is not proof that a
@@ -602,6 +603,7 @@ def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(tmp_path: Path, la
     class CheckLoader:
         def load(self, target_path: Path) -> CompiledCheckLoadResult:
             loaded = CompiledCheckLoader().load(target_path)
+            assert loaded.succeeded
             artifact = loaded.artifacts[0]
             return replace(
                 loaded,
@@ -618,9 +620,7 @@ def test_injected_loaded_diagnostics_cannot_reuse_owner_proof(tmp_path: Path, la
         def load_for_compiled_checks(
             self, target_path: Path, check_artifacts: tuple[LoadedCompiledChecksArtifact, ...]
         ) -> CompiledContractLoadResult:
-            loaded = CompiledContractLoader().load_for_compiled_checks(
-                target_path, check_artifacts
-            )
+            loaded = CompiledContractLoader().load_for_compiled_checks(target_path, check_artifacts)
             artifact = loaded.artifacts[0]
             return replace(loaded, artifacts=(replace(artifact, diagnostics=(diagnostic,)),))
 
