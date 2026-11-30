@@ -47,6 +47,7 @@ from recon_core.artifacts import (
     LoadedCompiledContractArtifact,
 )
 from recon_core.artifacts.compiled_contract_loader import _ToleranceReferenceState
+from recon_core.artifacts.run_result_writer import _prepare_result_destination
 from recon_core.check_engine import (
     CHECK_ENGINE_INTERNAL_ERROR,
     CheckEngine,
@@ -107,6 +108,7 @@ from recon_core.services._run_lifecycle import (
     _RunInvocation,
     _RunStage,
 )
+from recon_core.services._run_publication import _finalize_run_publication
 from recon_core.services.results import ExitCategory, ServiceResult
 
 
@@ -170,17 +172,25 @@ class RunService:
     def execute(
         self, *, timeout_seconds: int | None = None, cancel_event: Event | None = None
     ) -> ServiceResult:
-        return self._execute_invocation(
-            timeout_seconds=timeout_seconds, cancel_event=cancel_event
-        ).service_result
+        outcome = self._execute_invocation(
+            timeout_seconds=timeout_seconds,
+            cancel_event=cancel_event,
+            publication_required=True,
+        )
+        return _finalize_run_publication(outcome, generated_at=_utc_timestamp())
 
     def _execute_invocation(
-        self, *, timeout_seconds: int | None = None, cancel_event: Event | None = None
+        self,
+        *,
+        timeout_seconds: int | None = None,
+        cancel_event: Event | None = None,
+        publication_required: bool = False,
     ) -> _InvocationOutcome:
         invocation = _RunInvocation(
             started_ns=monotonic_ns(),
             run_id=f"run-{uuid4().hex}",
             started_at=_utc_timestamp(),
+            publication_required=publication_required,
         )
         run_result: RunResult | None = None
         try:
@@ -240,6 +250,14 @@ class RunService:
         assert context_result.context is not None
         context = context_result.context
         invocation.project_name = context.config.name
+        if invocation.publication_required:
+            invocation.stage = _RunStage.RESULT_PUBLICATION_PREFLIGHT
+            try:
+                invocation.result_destination = _prepare_result_destination(
+                    context.paths.target_path
+                )
+            except (OSError, ValueError):
+                return _publication_preflight_failure_result()
         if (cause := invocation.observe_stop()) is not None:
             return _stopped_run_result(cause)
         invocation.stage = _RunStage.COMPILED_CHECKS
@@ -1215,6 +1233,22 @@ def _with_stop_result(result: ServiceResult, cause: _StopCause) -> ServiceResult
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=diagnostic.message,
         diagnostics=tuple(diagnostics),
+    )
+
+
+def _publication_preflight_failure_result() -> ServiceResult:
+    message = "Run result destination could not be safely prepared."
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        resource_type="run_results",
+        hint="Inspect the configured target locally; a previous snapshot may remain.",
+    )
+    return ServiceResult(
+        ExitCategory.RUNTIME_ERROR,
+        message,
+        (_with_run_projection(diagnostic, diagnostic),),
     )
 
 
