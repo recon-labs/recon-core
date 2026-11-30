@@ -23,6 +23,7 @@ from recon_core.adapters._project_binding import (
     _NativeAdvisoryCode,
     _NativeControlFact,
 )
+from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME
 from recon_core.check_engine.models import (
     CheckReason,
     CheckResult,
@@ -60,7 +61,6 @@ from recon_core.services.results import ExitCategory, exit_code_for
 
 _RUN_RESULTS_TYPE: Final = "run_results"
 _RUN_RESULTS_VERSION: Final = 1
-_RUN_RESULTS_FILENAME: Final = "run_results.json"
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
 _KNOWN_CAPABILITIES = frozenset(capability.value for capability in AdapterCapability)
