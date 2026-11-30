@@ -723,6 +723,7 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
             status=CheckStatus.BLOCKED,
             executed=False,
             reason_code=CheckReason.PREREQUISITE_MISSING,
+            message="Blocked by prerequisite.",
             blocked_by=(first.check_id,),
             diagnostics=(
                 Diagnostic(
