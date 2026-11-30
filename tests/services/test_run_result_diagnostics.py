@@ -39,7 +39,7 @@ from recon_core.diagnostics._run_projection import (
     _with_run_projection,
 )
 from recon_core.services import RunService
-from recon_core.services._run_result_projection import _project_run_scope
+from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -93,7 +93,7 @@ def test_run_rejects_persisted_known_code_diagnostic_text(
     result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     encoded = json.dumps(result.to_dict())
-    projection = _project_run_scope(outcome)
+    projection = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
     assert projection["diagnostics"] == result.to_dict()["diagnostics"]
     contracts = projection["contract_results"]
     assert contracts is not None
@@ -586,7 +586,7 @@ def test_injected_success_diagnostics_default_to_safe_fallback(tmp_path: Path) -
     encoded = json.dumps(public)
     assert "private-" not in encoded
     assert "123456789" not in encoded and "987654321" not in encoded
-    projection = _project_run_scope(outcome)
+    projection = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
     assert projection["diagnostics"] == public["diagnostics"]
     contracts = projection["contract_results"]
     assert contracts is not None
