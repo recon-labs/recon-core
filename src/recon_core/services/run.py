@@ -253,19 +253,13 @@ class RunService:
         invocation.stage = _RunStage.COMPILED_CHECKS
         loader = self.loader if self.loader is not None else CompiledCheckLoader()
         load_result = loader.load(context.paths.target_path)
+        if type(loader) is not CompiledCheckLoader:
+            load_result = _untrusted_loaded_checks(load_result)
         if not load_result.succeeded:
             trusted_loader = type(loader) is CompiledCheckLoader
             invocation.known_empty_scope = (
                 trusted_loader and not load_result.artifacts and load_result._known_empty_scope
             )
-            if not trusted_loader:
-                load_result = replace(
-                    load_result,
-                    diagnostics=tuple(
-                        _with_untrusted_run_projection(diagnostic)
-                        for diagnostic in load_result.diagnostics
-                    ),
-                )
             return _load_failure_result(load_result, known_empty=invocation.known_empty_scope)
 
         if any(artifact.project_name != context.config.name for artifact in load_result.artifacts):
@@ -292,15 +286,12 @@ class RunService:
             contract_load_result = self.contract_loader.load_for_compiled_checks(
                 context.paths.target_path, load_result.artifacts
             )
+        if (
+            self.contract_loader is not None
+            and type(self.contract_loader) is not CompiledContractLoader
+        ):
+            contract_load_result = _untrusted_loaded_contracts(contract_load_result)
         if not contract_load_result.succeeded:
-            if self.contract_loader is not None:
-                contract_load_result = replace(
-                    contract_load_result,
-                    diagnostics=tuple(
-                        _with_untrusted_run_projection(diagnostic)
-                        for diagnostic in contract_load_result.diagnostics
-                    ),
-                )
             return _compiled_contract_load_failure_result(contract_load_result)
 
         invocation.plan = _CompiledRunPlan.from_artifacts(
@@ -364,6 +355,52 @@ class RunService:
             project_name=invocation.project_name,
             execution_context=execution_context,
         )
+
+
+def _untrusted_loaded_checks(result: CompiledCheckLoadResult) -> CompiledCheckLoadResult:
+    # An injected loader cannot establish stored-record provenance. Keep each
+    # originating event's identity across all levels of this load result.
+    projected: dict[int, Diagnostic] = {}
+
+    def mark(records: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        for record in records:
+            if id(record) not in projected:
+                projected[id(record)] = _with_untrusted_run_projection(record)
+        return tuple(projected[id(record)] for record in records)
+
+    return replace(
+        result,
+        diagnostics=mark(result.diagnostics),
+        artifacts=tuple(
+            replace(
+                artifact,
+                diagnostics=mark(artifact.diagnostics),
+                checks=tuple(
+                    replace(check, diagnostics=mark(check.diagnostics))
+                    for check in artifact.checks
+                ),
+            )
+            for artifact in result.artifacts
+        ),
+    )
+
+
+def _untrusted_loaded_contracts(result: CompiledContractLoadResult) -> CompiledContractLoadResult:
+    projected: dict[int, Diagnostic] = {}
+
+    def mark(records: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        for record in records:
+            if id(record) not in projected:
+                projected[id(record)] = _with_untrusted_run_projection(record)
+        return tuple(projected[id(record)] for record in records)
+
+    return replace(
+        result,
+        diagnostics=mark(result.diagnostics),
+        artifacts=tuple(
+            replace(artifact, diagnostics=mark(artifact.diagnostics)) for artifact in result.artifacts
+        ),
+    )
 
 
 _ROW_COUNT_RUNTIME_REQUIRED_CAPABILITIES = ("row_count", "cte_support")
