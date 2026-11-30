@@ -48,6 +48,7 @@ captures:
       - tests/artifacts/test_run_result_writer.py::test_publication_preserves_unowned_replacements
       - tests/artifacts/test_run_result_writer.py::test_publication_abrupt_exit_leaves_no_partial_final
       - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_actual_windows_junction
+      - tests/artifacts/test_run_result_writer.py::test_publication_requires_open_handle_identity
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
