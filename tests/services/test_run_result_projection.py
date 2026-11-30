@@ -15,6 +15,7 @@ from recon_core.check_engine.models import (
     RunStatus,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.services import _run_result_projection as projection_module
 from recon_core.services._run_lifecycle import (
     _CompiledRunPlan,
     _InvocationOutcome,
@@ -23,7 +24,6 @@ from recon_core.services._run_lifecycle import (
     _RunInvocation,
     _RunStage,
 )
-from recon_core.services import _run_result_projection as projection_module
 from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory, ServiceResult
 
