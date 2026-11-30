@@ -156,7 +156,8 @@ def referenced_connections(
                     INVALID_PROFILE_CONFIG,
                     "Connection field `type` must be a literal adapter type.",
                     private_message=(
-                        f"Connection `{connection_name}` field `type` must be a literal adapter type."
+                        f"Connection `{connection_name}` field `type` "
+                        "must be a literal adapter type."
                     ),
                     path=profile_path,
                     resource_type="profile_connection",
