@@ -448,7 +448,8 @@ def test_native_accounting_matches_attempted_ids_and_validates_each_counter(
     assert facts.attempted_check_count == (None if variant == "unknown" else 2)
     assert facts.peak_active_native_checks == (None if variant == "unknown" else 1)
     outcome = replace(_outcome(None, None), execution_facts=facts)
-    evidence = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)["execution"]
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    evidence = envelope["execution"]
     assert evidence["native_execute_attempts"] == execute
     assert evidence["native_fetch_attempts"] == fetch
     assert evidence["actual_scanned_rows"] is None
