@@ -379,7 +379,8 @@ def _untrusted_loaded_checks(result: CompiledCheckLoadResult) -> CompiledCheckLo
                 diagnostics=_untrusted_loaded_diagnostics(artifact.diagnostics, projected),
                 checks=tuple(
                     replace(
-                        check, diagnostics=_untrusted_loaded_diagnostics(check.diagnostics, projected)
+                        check,
+                        diagnostics=_untrusted_loaded_diagnostics(check.diagnostics, projected),
                     )
                     for check in artifact.checks
                 ),
