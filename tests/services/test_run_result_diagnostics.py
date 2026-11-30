@@ -39,6 +39,7 @@ from recon_core.diagnostics._run_projection import (
     _with_run_projection,
 )
 from recon_core.services import RunService
+from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -574,6 +575,15 @@ def test_injected_success_diagnostics_default_to_safe_fallback(tmp_path: Path) -
     encoded = json.dumps(public)
     assert "private-" not in encoded
     assert "123456789" not in encoded and "987654321" not in encoded
+    projection = _project_run_scope(outcome)
+    assert projection["diagnostics"] == public["diagnostics"]
+    contracts = projection["contract_results"]
+    assert contracts is not None
+    assert contracts[0]["diagnostics"] == public["diagnostics"][:1]
+    assert contracts[0]["check_results"][0]["diagnostics"] == public["diagnostics"]
+    assert "private-" not in json.dumps(projection)
+    assert "123456789" not in json.dumps(projection)
+    assert "987654321" not in json.dumps(projection)
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
