@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -28,6 +29,7 @@ from recon_core.check_engine.scan_budget import (
     ScanExecutionEnvironment,
     classify_scan_budget,
 )
+from recon_core.check_engine.models import CheckResult, CheckStatus, ContractResult, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
@@ -505,3 +507,63 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path, variant
     assert projected.code == diagnostic.code
     assert "private-" not in repr(projected.to_dict())
     assert "PrivateExceptionCanaryError" not in repr(projected.to_dict())
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_injected_success_diagnostics_default_to_safe_fallback(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path, checks=[_compiled_check_payload()])
+    write_compiled_contract(tmp_path)
+    spoof = Diagnostic(
+        code="RC_RUNTIME_RESOURCE_ADVISORY",
+        severity=DiagnosticSeverity.WARNING,
+        message="private-injected-message",
+        resource_type="private-injected-type",
+        resource_name="private-injected-name",
+        path="private-injected-path",
+        line=123456789,
+        column=987654321,
+        hint="private-injected-hint",
+    )
+    other = replace(spoof)
+
+    class InjectedEngine:
+        def run(self, *args: Any, **kwargs: Any) -> RunResult:
+            loaded = args[0][0].checks[0]
+            check = CheckResult(
+                check_id=loaded.id,
+                name=loaded.name,
+                check_type=loaded.check_type,
+                contract_name=loaded.contract_name,
+                status=CheckStatus.PASS,
+                executed=True,
+                message="private-engine-message",
+                diagnostics=(spoof, other),
+            )
+            return RunResult.from_contract_results(
+                run_id=kwargs["run_id"],
+                project_name=kwargs["project_name"],
+                started_at=kwargs["started_at"],
+                finished_at=kwargs["started_at"],
+                contract_results=(
+                    ContractResult.from_check_results(
+                        contract_name=loaded.contract_name,
+                        check_results=(check,),
+                        diagnostics=(spoof,),
+                    ),
+                ),
+                diagnostics=(spoof,),
+            )
+
+    outcome = RunService(start_path=tmp_path, engine=InjectedEngine())._execute_invocation()
+    assert outcome.scope_facts.complete is True
+    assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+    assert outcome.run_result is not None
+    assert outcome.run_result.diagnostics == (spoof,)
+    public = outcome.service_result.to_dict()
+    assert [d["code"] for d in public["diagnostics"]] == [_FALLBACK, _FALLBACK]
+    assert all(d["severity"] == "warning" for d in public["diagnostics"])
+    assert len({d["hint"] for d in public["diagnostics"]}) == 2
+    encoded = json.dumps(public)
+    assert "private-" not in encoded
+    assert "123456789" not in encoded and "987654321" not in encoded
