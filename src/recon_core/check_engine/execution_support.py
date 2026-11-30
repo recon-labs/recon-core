@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from numbers import Integral
 from typing import Any
 
@@ -18,6 +19,7 @@ from recon_core.artifacts.compiled_contract_loader import LoadedCompiledContract
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles.models import ConnectionConfig
 
 ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED = "RC_ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED"
@@ -54,7 +56,7 @@ def adapter_exception_diagnostic(
                 connection=connection,
             )
         ):
-            return diagnostic
+            return _attest_query_failure(diagnostic)
         sanitized = sanitize_profile_backed_adapter_diagnostics(
             (diagnostic,),
             connection=connection,
@@ -64,8 +66,22 @@ def adapter_exception_diagnostic(
             contract=contract,
         ):
             return _fallback_adapter_query_diagnostic(exc, connection=connection)
-        return sanitized
+        return _attest_query_failure(sanitized)
     return _fallback_adapter_query_diagnostic(exc, connection=connection)
+
+
+def _runtime_check_diagnostic(
+    diagnostic: Diagnostic, *, public_hint: str | None = None
+) -> Diagnostic:
+    """Project fixed owner-authored check text without arbitrary check identifiers."""
+    return _with_run_projection(
+        diagnostic,
+        replace(
+            diagnostic,
+            resource_name=None,
+            hint=public_hint if public_hint is not None else diagnostic.hint,
+        ),
+    )
 
 
 def not_executable_result(
@@ -76,6 +92,7 @@ def not_executable_result(
     diagnostic_code: str,
     message: str,
     hint: str,
+    originating_diagnostic: Diagnostic | None = None,
 ) -> CheckResult:
     """Return a standard not-executable result for a loaded check."""
     diagnostic = Diagnostic(
@@ -86,6 +103,12 @@ def not_executable_result(
         resource_name=f"{check.contract_name}.{check.name}",
         hint=hint,
     )
+    if originating_diagnostic is None:
+        # The internal blocker owners supply fixed messages and codes.
+        diagnostic = _runtime_check_diagnostic(diagnostic)
+    elif originating_diagnostic._run_public is not None:
+        diagnostic = _with_run_projection(diagnostic, originating_diagnostic._run_public)
+    # An unreviewed external diagnostic must not gain owner proof through this helper.
     return CheckResult(
         check_id=check.id,
         name=check.name,
@@ -140,6 +163,7 @@ def missing_sql_renderer_result(
             "running this check."
         ),
     )
+    diagnostic = _runtime_check_diagnostic(diagnostic)
     return error_result(check, contract, message=message, diagnostics=(diagnostic,))
 
 
@@ -233,13 +257,28 @@ def _fallback_adapter_query_diagnostic(
     *,
     connection: ConnectionConfig,
 ) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=ADAPTER_QUERY_FAILED,
         severity=DiagnosticSeverity.ERROR,
         message="Adapter query execution failed.",
         resource_type="adapter",
         resource_name=connection.type,
         hint=exception_hint("Adapter", exc),
+    )
+    return _attest_query_failure(diagnostic)
+
+
+def _attest_query_failure(diagnostic: Diagnostic) -> Diagnostic:
+    # The caught query exception establishes failure, not the supplied code or text.
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=ADAPTER_QUERY_FAILED,
+            severity=DiagnosticSeverity.ERROR,
+            message="Adapter query execution failed.",
+            resource_type="adapter",
+            hint="Inspect the adapter and query execution locally.",
+        ),
     )
 
 
@@ -249,13 +288,22 @@ def _invalid_relation_diagnostic(
     side: str,
     message: str,
 ) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=ADAPTER_INVALID_RELATION,
         severity=DiagnosticSeverity.ERROR,
         message=f"Contract `{contract_name}` {side} endpoint is not executable. {message}",
         resource_type="contract_endpoint",
         resource_name=contract_name,
         hint="Use relation, schema.relation, or catalog.schema.relation.",
+    )
+    endpoint = f"{side.title()} endpoint" if side in ("source", "target") else "Endpoint"
+    return _with_run_projection(
+        diagnostic,
+        replace(
+            diagnostic,
+            message=f"{endpoint} is not executable. {message}",
+            resource_name=None,
+        ),
     )
 
 

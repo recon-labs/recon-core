@@ -31,7 +31,8 @@ def load_profile_yaml(profile_file: Path, display_path: str) -> ProfileYamlLoadR
             diagnostics=(
                 profile_diagnostic(
                     INVALID_PROFILE_CONFIG,
-                    f"Could not read profile file: {display_path}. Error: {error}",
+                    "Could not read profile file.",
+                    private_message=f"Could not read profile file: {display_path}. Error: {error}",
                     path=display_path,
                     resource_type="profile_file",
                     hint="Check that connections/profiles.yml is readable.",

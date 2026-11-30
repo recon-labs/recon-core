@@ -6,6 +6,7 @@ from threading import Condition, Event, Thread
 from typing import TypeVar
 
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 
 class _StopCause(StrEnum):
@@ -19,13 +20,14 @@ class _StopCause(StrEnum):
         else:
             code = "RC_RUNTIME_RUN_DEADLINE_EXCEEDED"
             message = "Run invocation deadline was exceeded."
-        return Diagnostic(
+        diagnostic = Diagnostic(
             code=code,
             severity=DiagnosticSeverity.ERROR,
             message=message,
             resource_type="run_invocation",
             hint="Start a new invocation when ready.",
         )
+        return _with_run_projection(diagnostic, diagnostic)
 
 
 _T = TypeVar("_T")

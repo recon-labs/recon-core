@@ -40,7 +40,8 @@ def selected_profile_target(
             diagnostics=(
                 profile_diagnostic(
                     PROFILE_NOT_FOUND,
-                    f"Selected profile `{selected_profile_name}` was not found.",
+                    "Selected profile was not found.",
+                    private_message=f"Selected profile `{selected_profile_name}` was not found.",
                     path=display_path,
                     resource_type="profile",
                     resource_name=selected_profile_name,
@@ -73,7 +74,8 @@ def selected_profile_target(
             diagnostics=(
                 profile_diagnostic(
                     PROFILE_TARGET_NOT_FOUND,
-                    (
+                    "Selected target was not found in the selected profile.",
+                    private_message=(
                         f"Selected target `{raw_target_name}` was not found for "
                         f"profile `{selected_profile_name}`."
                     ),
@@ -119,7 +121,8 @@ def referenced_connections(
             diagnostics.append(
                 profile_diagnostic(
                     PROFILE_CONNECTION_NOT_FOUND,
-                    (
+                    "A referenced connection was not found in the selected profile target.",
+                    private_message=(
                         f"Connection `{connection_name}` referenced by selected contracts "
                         f"was not found in profile `{profile_name}` target `{target_name}`."
                     ),
@@ -136,7 +139,10 @@ def referenced_connections(
             diagnostics.append(
                 profile_diagnostic(
                     INVALID_PROFILE_CONFIG,
-                    f"Connection `{connection_name}` must define a non-empty string `type`.",
+                    "A referenced connection must define a non-empty string `type`.",
+                    private_message=(
+                        f"Connection `{connection_name}` must define a non-empty string `type`."
+                    ),
                     path=profile_path,
                     resource_type="profile_connection",
                     resource_name=connection_name,
@@ -148,7 +154,11 @@ def referenced_connections(
             diagnostics.append(
                 profile_diagnostic(
                     INVALID_PROFILE_CONFIG,
-                    f"Connection `{connection_name}` field `type` must be a literal adapter type.",
+                    "Connection field `type` must be a literal adapter type.",
+                    private_message=(
+                        f"Connection `{connection_name}` field `type` "
+                        "must be a literal adapter type."
+                    ),
                     path=profile_path,
                     resource_type="profile_connection",
                     resource_name=connection_name,
@@ -173,7 +183,10 @@ def referenced_connections(
                 diagnostics.append(
                     profile_diagnostic(
                         INVALID_PROFILE_CONFIG,
-                        f"Connection `{connection_name}` must define a non-empty string `type`.",
+                        "A referenced connection must define a non-empty string `type`.",
+                        private_message=(
+                            f"Connection `{connection_name}` must define a non-empty string `type`."
+                        ),
                         path=profile_path,
                         resource_type="profile_connection",
                         resource_name=connection_name,

@@ -248,7 +248,7 @@ def test_run_service_runs_valid_artifacts_when_another_artifact_has_empty_checks
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
-        "RC_VALIDATE_NO_COMPILED_CHECKS",
+        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE",
         "RC_RUNTIME_MISSING_ENGINE_CAPABILITY",
     ]
 
@@ -545,11 +545,15 @@ def test_run_invocation_preserves_outcome_and_private_values(
     assert cli.exit_code == public["exit_code"]
     assert public["message"] in cli.output
     if status is not None:
-        assert public["diagnostics"].count(safe_warning.to_dict()) == 1
-        assert cli.output.count("RC_TEST_SAFE_WARNING") == 1
-        assert safe_warning.message in cli.output
-        assert safe_warning.hint in cli.output
-        assert safe_warning.path in cli.output
+        assert outcome.run_result.diagnostics == (safe_warning,)
+        warnings = [d for d in public["diagnostics"] if d["severity"] == "warning"]
+        assert len(warnings) == 1
+        assert warnings[0]["code"] == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+        assert warnings[0]["path"] is None
+        assert "RC_TEST_SAFE_WARNING" not in cli.output
+        assert safe_warning.message not in cli.output
+        assert safe_warning.hint not in cli.output
+        assert safe_warning.path not in cli.output
     else:
         assert "RC_RUNTIME_CHECK_ENGINE_INTERNAL_ERROR" in cli.output
         assert "RC_TEST_SAFE_WARNING" not in cli.output
@@ -630,6 +634,7 @@ def test_invocation_plan_preserves_loaded_order_and_dependencies(tmp_path: Path)
     assert plan.contracts[1].checks == ()
     checks = plan.contracts[0].checks
     assert tuple(c.check_id for c in checks) == ("first", "second")
+    assert tuple(c.name for c in checks) == ("first", "second")
     assert checks[0].plan_id == "plan.ecommerce_recon.customer_revenue.first"
     assert checks[0].prerequisites == ("second",)
     assert checks[1].prerequisites == ()
@@ -934,7 +939,11 @@ def test_invalid_invocation_timeout_stops_before_preparation(
         pytest.fail("Invalid timeout must not start project preparation.")
 
     monkeypatch.setattr(run_service_module, "load_project_context", forbidden)
-    result = RunService(start_path=tmp_path).execute(timeout_seconds=timeout)
+    service = RunService(start_path=tmp_path)
+    outcome = service._execute_invocation(timeout_seconds=timeout)
+    result = service.execute(timeout_seconds=timeout)
+    assert outcome.timeout_seconds is None
+    assert outcome.service_result == result
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.diagnostics
     assert "private-timeout-canary" not in repr(result.to_dict())
@@ -968,8 +977,11 @@ def test_large_explicit_timeout_preserves_existing_outcome(tmp_path: Path) -> No
     service = RunService(start_path=tmp_path)
     expected = service.execute().to_dict()
     event = Event()
+    outcome = service._execute_invocation(timeout_seconds=10**100, cancel_event=event)
+    assert outcome.timeout_seconds == 10**100
     result = service.execute(timeout_seconds=10**100, cancel_event=event)
     assert result.to_dict() == expected
+    assert outcome.service_result.to_dict() == expected
     assert not event.is_set()
     _assert_no_runtime_outputs(tmp_path)
 
@@ -1277,7 +1289,10 @@ def test_stop_after_prerequisite_preserves_result_and_finalizes_dependents(
     assert prior.status is status
     if status is CheckStatus.ERROR:
         assert diagnostic in prior.diagnostics
-        assert diagnostic in outcome.service_result.diagnostics
+        assert diagnostic not in outcome.service_result.diagnostics
+        codes = [d.code for d in outcome.service_result.diagnostics]
+        assert codes.count("RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE") == 1
+        assert codes.count("RC_RUNTIME_RUN_CANCELLED") == 1
     for result in (dependent_result, later):
         assert result.status is CheckStatus.NOT_EXECUTABLE
         assert result.reason_code is CheckReason.RUN_CANCELLED

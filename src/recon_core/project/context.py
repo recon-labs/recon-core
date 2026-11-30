@@ -5,6 +5,7 @@ from pathlib import Path
 
 from recon_core.config import ProjectConfig, load_project_config
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.project.discovery import PROJECT_FILE_NAME, find_project_root
 from recon_core.project.paths import ProjectPaths, resolve_project_paths
 
@@ -38,17 +39,28 @@ def load_project_context(start_path: Path | None = None) -> ProjectContextLoadRe
     project_root = find_project_root(start)
 
     if project_root is None:
+        hint = (
+            "Run this command from a Recon project directory, "
+            "or create one with `recon init <project_name>`."
+        )
+        diagnostic = Diagnostic(
+            code="RC_CONFIG_PROJECT_NOT_FOUND",
+            severity=DiagnosticSeverity.ERROR,
+            message=f"No {PROJECT_FILE_NAME} found from {start}.",
+            resource_type="project",
+            path=str(start),
+            hint=hint,
+        )
         return ProjectContextLoadResult(
             diagnostics=(
-                Diagnostic(
-                    code="RC_CONFIG_PROJECT_NOT_FOUND",
-                    severity=DiagnosticSeverity.ERROR,
-                    message=f"No {PROJECT_FILE_NAME} found from {start}.",
-                    resource_type="project",
-                    path=str(start),
-                    hint=(
-                        "Run this command from a Recon project directory, "
-                        "or create one with `recon init <project_name>`."
+                _with_run_projection(
+                    diagnostic,
+                    Diagnostic(
+                        code=diagnostic.code,
+                        severity=diagnostic.severity,
+                        message=f"No {PROJECT_FILE_NAME} found.",
+                        resource_type="project",
+                        hint=hint,
                     ),
                 ),
             )

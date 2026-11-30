@@ -24,29 +24,20 @@ from recon_core.adapters._project_binding import (
     _local_file_identity,
     _LocalFileIdentity,
 )
-from recon_core.adapters.capabilities import ADAPTER_CAPABILITY_UNSUPPORTED, AdapterCapabilities
+from recon_core.adapters.capabilities import AdapterCapabilities
 from recon_core.adapters.default_renderers import (
     _default_aggregate_runtime_renderers,
     default_runtime_renderers_by_adapter_type,
 )
-from recon_core.adapters.registry import (
-    ADAPTER_API_VERSION_UNSUPPORTED,
-    ADAPTER_METADATA_INVALID,
-    ADAPTER_RESOLUTION_FAILED,
-    ADAPTER_UNKNOWN_TYPE,
-)
+from recon_core.adapters.registry import ADAPTER_METADATA_INVALID
 from recon_core.adapters.runtime_safety import (
     RuntimeSafetyCheckRegistry,
     RuntimeSafetyCheckRequest,
     default_runtime_safety_check_registry,
 )
-from recon_core.adapters.runtime_setup import (
-    ADAPTER_CAPABILITY_DECLARATION_FAILED,
-    ADAPTER_TYPE_MISMATCH,
-)
+from recon_core.adapters.runtime_setup import ADAPTER_CAPABILITY_DECLARATION_FAILED
 from recon_core.artifacts import (
     COMPILED_CHECK_ARTIFACT_INVALID,
-    NO_COMPILED_CHECKS,
     CompiledCheckLoader,
     CompiledCheckLoadResult,
     CompiledContractLoader,
@@ -61,7 +52,6 @@ from recon_core.check_engine import (
     CheckEngine,
     CheckExecutionContext,
     CheckResult,
-    ContractResult,
     RunResult,
     RunStatus,
     is_supported_row_count_plan_shape,
@@ -96,6 +86,11 @@ from recon_core.check_engine.scan_budget import (
 from recon_core.compiler.models import RenderingStatus
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _untrusted_run_diagnostic,
+    _with_run_projection,
+    _with_untrusted_run_projection,
+)
 from recon_core.profiles import load_selected_profile_for_connection_names
 from recon_core.profiles.connection_references import (
     referenced_connection_names_from_compiled_contracts,
@@ -104,7 +99,9 @@ from recon_core.project import ProjectContext, load_project_context
 from recon_core.services._bound_runner import _ProjectBoundRunner
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
+    _collect_run_diagnostics,
     _CompiledRunPlan,
+    _dedupe_diagnostics,
     _ExecutionLedger,
     _InvocationOutcome,
     _RunInvocation,
@@ -197,6 +194,7 @@ class RunService:
             ) or (cancel_event is not None and not isinstance(cancel_event, Event)):
                 result: ServiceResult | RunResult = _invalid_run_control_result()
             else:
+                invocation.timeout_seconds = timeout_seconds
                 if timeout_seconds is not None or cancel_event is not None:
                     invocation.control = _RunControl(
                         started_ns=invocation.started_ns,
@@ -247,29 +245,25 @@ class RunService:
         invocation.stage = _RunStage.COMPILED_CHECKS
         loader = self.loader if self.loader is not None else CompiledCheckLoader()
         load_result = loader.load(context.paths.target_path)
+        if type(loader) is not CompiledCheckLoader:
+            load_result = _untrusted_loaded_checks(load_result)
         if not load_result.succeeded:
+            trusted_loader = type(loader) is CompiledCheckLoader
             invocation.known_empty_scope = (
-                not load_result.artifacts
-                and bool(load_result.diagnostics)
-                and all(
-                    diagnostic.code == NO_COMPILED_CHECKS for diagnostic in load_result.diagnostics
-                )
+                trusted_loader and not load_result.artifacts and load_result._known_empty_scope
             )
-            return _load_failure_result(load_result)
+            return _load_failure_result(load_result, known_empty=invocation.known_empty_scope)
 
         if any(artifact.project_name != context.config.name for artifact in load_result.artifacts):
+            diagnostic = Diagnostic(
+                code=COMPILED_CHECK_ARTIFACT_INVALID,
+                severity=DiagnosticSeverity.ERROR,
+                message="Compiled-check project identity does not match the project.",
+                resource_type="compiled_checks",
+                hint="Compile the intended project before running its checks.",
+            )
             return _load_failure_result(
-                CompiledCheckLoadResult(
-                    diagnostics=(
-                        Diagnostic(
-                            code=COMPILED_CHECK_ARTIFACT_INVALID,
-                            severity=DiagnosticSeverity.ERROR,
-                            message="Compiled-check project identity does not match the project.",
-                            resource_type="compiled_checks",
-                            hint="Compile the intended project before running its checks.",
-                        ),
-                    ),
-                )
+                CompiledCheckLoadResult(diagnostics=(_with_run_projection(diagnostic, diagnostic),))
             )
 
         if (cause := invocation.observe_stop()) is not None:
@@ -284,6 +278,11 @@ class RunService:
             contract_load_result = self.contract_loader.load_for_compiled_checks(
                 context.paths.target_path, load_result.artifacts
             )
+        if (
+            self.contract_loader is not None
+            and type(self.contract_loader) is not CompiledContractLoader
+        ):
+            contract_load_result = _untrusted_loaded_contracts(contract_load_result)
         if not contract_load_result.succeeded:
             return _compiled_contract_load_failure_result(contract_load_result)
 
@@ -348,6 +347,53 @@ class RunService:
             project_name=invocation.project_name,
             execution_context=execution_context,
         )
+
+
+def _untrusted_loaded_diagnostics(
+    records: tuple[Diagnostic, ...], projected: dict[int, Diagnostic]
+) -> tuple[Diagnostic, ...]:
+    for record in records:
+        if id(record) not in projected:
+            projected[id(record)] = _with_untrusted_run_projection(record)
+    return tuple(projected[id(record)] for record in records)
+
+
+def _untrusted_loaded_checks(result: CompiledCheckLoadResult) -> CompiledCheckLoadResult:
+    # An injected loader cannot establish stored-record provenance. Keep each
+    # originating event's identity across all levels of this load result.
+    projected: dict[int, Diagnostic] = {}
+    return replace(
+        result,
+        diagnostics=_untrusted_loaded_diagnostics(result.diagnostics, projected),
+        artifacts=tuple(
+            replace(
+                artifact,
+                diagnostics=_untrusted_loaded_diagnostics(artifact.diagnostics, projected),
+                checks=tuple(
+                    replace(
+                        check,
+                        diagnostics=_untrusted_loaded_diagnostics(check.diagnostics, projected),
+                    )
+                    for check in artifact.checks
+                ),
+            )
+            for artifact in result.artifacts
+        ),
+    )
+
+
+def _untrusted_loaded_contracts(result: CompiledContractLoadResult) -> CompiledContractLoadResult:
+    projected: dict[int, Diagnostic] = {}
+    return replace(
+        result,
+        diagnostics=_untrusted_loaded_diagnostics(result.diagnostics, projected),
+        artifacts=tuple(
+            replace(
+                artifact, diagnostics=_untrusted_loaded_diagnostics(artifact.diagnostics, projected)
+            )
+            for artifact in result.artifacts
+        ),
+    )
 
 
 _ROW_COUNT_RUNTIME_REQUIRED_CAPABILITIES = ("row_count", "cte_support")
@@ -517,32 +563,30 @@ def _prepare_runtime_execution_dependencies(
                 not required_capabilities
                 and setup_result.diagnostics
                 and all(
-                    diagnostic.code == ADAPTER_CAPABILITY_DECLARATION_FAILED
+                    diagnostic._run_public is not None
+                    and diagnostic._run_public.code == ADAPTER_CAPABILITY_DECLARATION_FAILED
                     for diagnostic in setup_result.diagnostics
                 )
             ):
                 continue
+            # One reference to an event may be repeated by a factory. Equal but
+            # independently produced diagnostics are not the same event.
+            unique_diagnostics = {id(d): d for d in setup_result.diagnostics}
             setup_diagnostics.extend(
-                _safe_aggregate_setup_diagnostic(diagnostic, connection_index=connection_index)
-                if aggregate_connection
-                else replace(
-                    diagnostic,
-                    hint=_connection_setup_hint(connection_index, diagnostic.hint),
-                )
-                for diagnostic in setup_result.diagnostics
+                _project_setup_diagnostic(diagnostic, connection_index=connection_index)
+                for diagnostic in unique_diagnostics.values()
             )
             continue
         assert setup_result.adapter is not None
         if verify_binding and not adapter_matches_connection(setup_result.adapter, connection):
-            setup_diagnostics.append(
-                Diagnostic(
-                    code=ADAPTER_METADATA_INVALID,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter binding does not match the approved connection.",
-                    resource_type="adapter",
-                    hint=_connection_setup_hint(connection_index),
-                )
+            diagnostic = Diagnostic(
+                code=ADAPTER_METADATA_INVALID,
+                severity=DiagnosticSeverity.ERROR,
+                message="Adapter binding does not match the approved connection.",
+                resource_type="adapter",
+                hint=_connection_setup_hint(connection_index),
             )
+            setup_diagnostics.append(_with_run_projection(diagnostic, diagnostic))
             continue
         adapters_by_connection[connection_name] = setup_result.adapter
         assert setup_result.capabilities is not None
@@ -550,7 +594,7 @@ def _prepare_runtime_execution_dependencies(
 
     if setup_diagnostics:
         return _RuntimeExecutionDependencies(
-            diagnostics=_dedupe_diagnostics(tuple(setup_diagnostics)),
+            diagnostics=tuple(setup_diagnostics),
             exit_category=ExitCategory.CONFIGURATION_ERROR,
             message="Run adapter configuration failed.",
         )
@@ -1043,27 +1087,14 @@ def _connection_setup_hint(connection_index: int, detail: str | None = None) -> 
     return f"{hint} {detail}" if detail else hint
 
 
-def _safe_aggregate_setup_diagnostic(
-    diagnostic: Diagnostic, *, connection_index: int
-) -> Diagnostic:
-    """Preserve recognized setup categories, never arbitrary adapter fields."""
-    messages = {
-        ADAPTER_RESOLUTION_FAILED: "Aggregate adapter resolution failed.",
-        ADAPTER_UNKNOWN_TYPE: "Aggregate adapter type is not registered.",
-        ADAPTER_API_VERSION_UNSUPPORTED: "Aggregate adapter API version is unsupported.",
-        ADAPTER_METADATA_INVALID: "Aggregate adapter metadata is invalid.",
-        ADAPTER_TYPE_MISMATCH: "Aggregate adapter type does not match the connection.",
-        ADAPTER_CAPABILITY_DECLARATION_FAILED: "Aggregate adapter capability declaration failed.",
-        ADAPTER_CAPABILITY_UNSUPPORTED: "Aggregate adapter required capability is unsupported.",
-        "RC_ADAPTER_DEPENDENCY_MISSING": "Aggregate adapter dependency is missing.",
-    }
-    code = diagnostic.code if diagnostic.code in messages else ADAPTER_RESOLUTION_FAILED
-    return Diagnostic(
-        code=code,
-        severity=DiagnosticSeverity.ERROR,
-        message=messages[code],
-        resource_type="adapter",
-        hint=_connection_setup_hint(connection_index),
+def _project_setup_diagnostic(diagnostic: Diagnostic, *, connection_index: int) -> Diagnostic:
+    """Keep owner-attested setup text or suppress an unverified factory record."""
+    public = diagnostic._run_public
+    if public is None:
+        public = _untrusted_run_diagnostic(diagnostic)
+    return _with_run_projection(
+        diagnostic,
+        replace(public, hint=_connection_setup_hint(connection_index, public.hint)),
     )
 
 
@@ -1109,9 +1140,11 @@ def _same_connection_context(left: ConnectionConfig, right: ConnectionConfig) ->
     return left.type == right.type and left.config == right.config
 
 
-def _load_failure_result(load_result: CompiledCheckLoadResult) -> ServiceResult:
+def _load_failure_result(
+    load_result: CompiledCheckLoadResult, *, known_empty: bool = False
+) -> ServiceResult:
     message = "Compiled-check artifacts could not be loaded."
-    if any(diagnostic.code == NO_COMPILED_CHECKS for diagnostic in load_result.diagnostics):
+    if known_empty:
         message = "No compiled checks are available."
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
@@ -1132,33 +1165,31 @@ def _compiled_contract_load_failure_result(
 
 def _invalid_run_control_result() -> ServiceResult:
     message = "Run timeout must be a positive integer and cancellation must use an Event."
+    diagnostic = Diagnostic(
+        code="RC_CONFIG_RUN_CONTROL_INVALID",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        hint="Supply a positive integer timeout or omit it; use a caller-owned Event.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.CONFIGURATION_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_CONFIG_RUN_CONTROL_INVALID",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                hint="Supply a positive integer timeout or omit it; use a caller-owned Event.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
 def _unsupported_run_control_result() -> ServiceResult:
     message = "Required invocation control is unavailable for this execution path."
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RUN_CONTROL_UNAVAILABLE",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        hint="Use a supported invocation execution path.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_RUNTIME_RUN_CONTROL_UNAVAILABLE",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                hint="Use a supported invocation execution path.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -1169,12 +1200,21 @@ def _stopped_run_result(cause: _StopCause) -> ServiceResult:
 
 def _with_stop_result(result: ServiceResult, cause: _StopCause) -> ServiceResult:
     diagnostic = cause.diagnostic()
+    # The sealed invocation establishes one stop event, not arbitrary equal text.
+    diagnostics: list[Diagnostic] = []
+    stop_seen = False
+    for record in result.diagnostics + (diagnostic,):
+        if record._run_public == diagnostic._run_public:
+            if stop_seen:
+                continue
+            stop_seen = True
+        diagnostics.append(record)
     if result.exit_category in {ExitCategory.CONFIGURATION_ERROR, ExitCategory.VALIDATION_ERROR}:
-        return replace(result, diagnostics=_dedupe_diagnostics(result.diagnostics + (diagnostic,)))
+        return replace(result, diagnostics=tuple(diagnostics))
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=diagnostic.message,
-        diagnostics=_dedupe_diagnostics(result.diagnostics + (diagnostic,)),
+        diagnostics=tuple(diagnostics),
     )
 
 
@@ -1182,19 +1222,18 @@ def _unexpected_invocation_failure_result(stage: _RunStage) -> ServiceResult:
     if stage is _RunStage.CHECK_EXECUTION:
         return _engine_failure_result()
     message = f"Unexpected runtime failure during {stage.value.replace('_', ' ')}."
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_RUN_INTERNAL_ERROR",
+        severity=DiagnosticSeverity.ERROR,
+        message=message,
+        resource_type="run_invocation",
+        resource_name=stage.value,
+        hint="Inspect the recorded invocation stage locally.",
+    )
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code="RC_RUNTIME_RUN_INTERNAL_ERROR",
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                resource_type="run_invocation",
-                resource_name=stage.value,
-                hint="Inspect the recorded invocation stage locally.",
-            ),
-        ),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -1210,7 +1249,7 @@ def _engine_failure_result() -> ServiceResult:
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message="Run failed during check-engine evaluation.",
-        diagnostics=(diagnostic,),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -1241,42 +1280,6 @@ def _message_for_run_status(status: RunStatus) -> str:
         RunStatus.NOT_EXECUTABLE: "Run completed with non-executable checks.",
         RunStatus.NO_CHECKS: "No compiled checks are available.",
     }[status]
-
-
-def _collect_run_diagnostics(run_result: RunResult) -> tuple[Diagnostic, ...]:
-    diagnostics: list[Diagnostic] = list(run_result.diagnostics)
-    for contract_result in run_result.contract_results:
-        diagnostics.extend(_collect_contract_diagnostics(contract_result))
-    return _dedupe_diagnostics(tuple(diagnostics))
-
-
-def _collect_contract_diagnostics(contract_result: ContractResult) -> tuple[Diagnostic, ...]:
-    diagnostics: list[Diagnostic] = list(contract_result.diagnostics)
-    for check_result in contract_result.check_results:
-        diagnostics.extend(check_result.diagnostics)
-    return tuple(diagnostics)
-
-
-def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-    unique: list[Diagnostic] = []
-    seen: set[tuple[object, ...]] = set()
-    for diagnostic in diagnostics:
-        key = (
-            diagnostic.code,
-            diagnostic.severity,
-            diagnostic.message,
-            diagnostic.resource_type,
-            diagnostic.resource_name,
-            diagnostic.path,
-            diagnostic.line,
-            diagnostic.column,
-            diagnostic.hint,
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(diagnostic)
-    return tuple(unique)
 
 
 def _utc_timestamp() -> str:

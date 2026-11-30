@@ -28,6 +28,7 @@ from recon_core.adapters.models import (
     QueryResult,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 ADAPTER_DEPENDENCY_MISSING = "RC_ADAPTER_DEPENDENCY_MISSING"
@@ -279,17 +280,16 @@ class DuckDbAdapterFactory:
 
     def create(self, connection: ConnectionConfig) -> AdapterResolutionResult:
         if not self._dependency_available():
+            diagnostic = Diagnostic(
+                code=ADAPTER_DEPENDENCY_MISSING,
+                severity=DiagnosticSeverity.ERROR,
+                message="DuckDB adapter dependency is not installed.",
+                resource_type="adapter",
+                resource_name="duckdb",
+                hint="Install Recon Core with `recon-core[duckdb]`.",
+            )
             return AdapterResolutionResult(
-                diagnostics=(
-                    Diagnostic(
-                        code=ADAPTER_DEPENDENCY_MISSING,
-                        severity=DiagnosticSeverity.ERROR,
-                        message="DuckDB adapter dependency is not installed.",
-                        resource_type="adapter",
-                        resource_name="duckdb",
-                        hint="Install Recon Core with `recon-core[duckdb]`.",
-                    ),
-                )
+                diagnostics=(_with_run_projection(diagnostic, diagnostic),)
             )
 
         return AdapterResolutionResult(adapter=DuckDbAdapter(connection=connection))

@@ -92,7 +92,7 @@ def load_selected_profile_for_connection_names(
             diagnostics=(
                 profile_diagnostic(
                     PROFILE_FILE_NOT_FOUND,
-                    f"Profile file not found: {display_path}.",
+                    "Profile file not found: connections/profiles.yml.",
                     path=display_path,
                     resource_type="profile_file",
                     hint="Create connections/profiles.yml for adapter-aware SQL rendering.",

@@ -32,9 +32,15 @@ from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _is_untrusted_run_diagnostic,
+    _with_run_projection,
+    _with_untrusted_run_projection,
+)
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
+    _CleanupStatus,
     _ExecutionLedger,
     _NativeAdmission,
 )
@@ -84,11 +90,12 @@ def _scope_refusal(
 def _safe_error(
     check: LoadedCompiledCheck, contract: LoadedCompiledContractArtifact, code: str, message: str
 ) -> CheckResult:
+    diagnostic = Diagnostic(code=code, severity=DiagnosticSeverity.ERROR, message=message)
     return error_result(
         check,
         contract,
         message=message,
-        diagnostics=(Diagnostic(code=code, severity=DiagnosticSeverity.ERROR, message=message),),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -165,6 +172,9 @@ class _ProjectBoundRunner:
                 message="Check requires one verified adapter connection context.",
                 hint="Use matching supported connection configurations.",
             )
+        self._resource_facts[check.id] = replace(
+            self._resource_facts[check.id], adapter_type="duckdb"
+        )
         identity = self._identities.get(check.id)
         if identity is None:
             return _scope_refusal(check, contract)
@@ -210,6 +220,7 @@ class _ProjectBoundRunner:
                     diagnostic_code=exc.diagnostic.code,
                     message=exc.diagnostic.message,
                     hint="Inspect the selected resource settings locally.",
+                    originating_diagnostic=exc.diagnostic,
                 )
         if source_policy != target_policy:
             return not_executable_result(
@@ -231,6 +242,7 @@ class _ProjectBoundRunner:
                 diagnostic_code=diagnostic.code,
                 message=diagnostic.message,
                 hint=diagnostic.hint or "Start a new invocation when ready.",
+                originating_diagnostic=diagnostic,
             )
         self._session_count += 1
         session_number = self._session_count
@@ -243,7 +255,7 @@ class _ProjectBoundRunner:
             if self._control is not None:
                 session._set_run_control(self._control)
                 self._control.checkpoint()
-            self._execution_ledger.begin()
+            self._execution_ledger.begin(check.id)
             attempted = True
             session.open()
             if self._control is not None:
@@ -277,6 +289,7 @@ class _ProjectBoundRunner:
                     diagnostic_code=exc.diagnostic.code,
                     message=exc.diagnostic.message,
                     hint="Inspect the selected resource settings locally.",
+                    originating_diagnostic=exc.diagnostic,
                 )
             else:
                 result = error_result(
@@ -298,7 +311,7 @@ class _ProjectBoundRunner:
             )
         finally:
             try:
-                cleanup = self._close_owned_session(session, identity)
+                cleanup, cleanup_status = self._close_owned_session(session, identity)
                 self._resource_facts[check.id] = replace(
                     self._resource_facts[check.id],
                     admission=(
@@ -306,7 +319,10 @@ class _ProjectBoundRunner:
                         if binding_verified
                         else _NativeAdmission.UNVERIFIED
                     ),
-                    native=session.resource_facts,
+                    cleanup_status=cleanup_status,
+                )
+                self._resource_facts[check.id] = replace(
+                    self._resource_facts[check.id], native=session.resource_facts
                 )
             finally:
                 if attempted:
@@ -316,13 +332,30 @@ class _ProjectBoundRunner:
             cause = self._control.observe()
             if cause is not None:
                 diagnostic = cause.diagnostic()
-                if diagnostic not in result.diagnostics:
+                if not any(d._run_public == diagnostic._run_public for d in result.diagnostics):
                     result = replace(result, diagnostics=result.diagnostics + (diagnostic,))
 
-        # Preserve distinct fixed, non-identifying per-session diagnostics across
-        # the service's diagnostic deduplication boundary.
+        # Attribute only owner-proven events. Repeated references must retain
+        # identity; an arbitrary reported diagnostic must not gain provenance.
+        attributed: dict[int, tuple[Diagnostic, Diagnostic]] = {}
+
         def attribute(diagnostic: Diagnostic) -> Diagnostic:
-            return replace(diagnostic, hint=f"Native session #{session_number}: inspect locally.")
+            if _is_untrusted_run_diagnostic(diagnostic):
+                return diagnostic
+            if id(diagnostic) in attributed:
+                return attributed[id(diagnostic)][1]
+            public = diagnostic._run_public
+            if public is None:
+                result_diagnostic = _with_untrusted_run_projection(diagnostic)
+            else:
+                hint = f"Native session #{session_number}: inspect locally."
+                if public.hint:
+                    hint = f"{hint} {public.hint}"
+                result_diagnostic = _with_run_projection(
+                    replace(diagnostic, hint=hint), replace(public, hint=hint)
+                )
+            attributed[id(diagnostic)] = (diagnostic, result_diagnostic)
+            return result_diagnostic
 
         if result.status is CheckStatus.ERROR:
             result = replace(
@@ -340,21 +373,21 @@ class _ProjectBoundRunner:
                 ),
             )
         if session.advisories:
-            result = replace(result, diagnostics=result.diagnostics + session.advisories)
+            result = replace(
+                result,
+                diagnostics=result.diagnostics + tuple(attribute(d) for d in session.advisories),
+            )
         if not cleanup:
             return result
         cleanup = tuple(attribute(diagnostic) for diagnostic in cleanup)
         primary = result.diagnostics
         if result.status is CheckStatus.FAIL:
-            primary += (
-                attribute(
-                    Diagnostic(
-                        code="RC_RUNTIME_CHECK_FAILURE_BEFORE_CLEANUP",
-                        severity=DiagnosticSeverity.ERROR,
-                        message="Check evaluated to a failing outcome before cleanup failed.",
-                    )
-                ),
+            diagnostic = Diagnostic(
+                code="RC_RUNTIME_CHECK_FAILURE_BEFORE_CLEANUP",
+                severity=DiagnosticSeverity.ERROR,
+                message="Check evaluated to a failing outcome before cleanup failed.",
             )
+            primary += (attribute(_with_run_projection(diagnostic, diagnostic)),)
         return CheckResult(
             check_id=check.id,
             name=check.name,
@@ -368,7 +401,7 @@ class _ProjectBoundRunner:
 
     def _close_owned_session(
         self, session: _OwnedSession, identity: _LocalFileIdentity
-    ) -> tuple[Diagnostic, ...]:
+    ) -> tuple[tuple[Diagnostic, ...], _CleanupStatus]:
         cleanup: tuple[Diagnostic, ...] = ()
         cleanup_raised = False
         try:
@@ -378,14 +411,20 @@ class _ProjectBoundRunner:
             # A close/release exception is not proof that native resources were released.
             released = False
             cleanup_raised = True
+        cleanup_status = (
+            _CleanupStatus.UNCONFIRMED
+            if cleanup_raised or (not released and not cleanup)
+            else _CleanupStatus.FAILED
+            if cleanup
+            else _CleanupStatus.COMPLETED
+        )
         if not released:
             self._unreleased.append((identity, session))
             if cleanup_raised or not cleanup:
-                cleanup += (
-                    Diagnostic(
-                        code=ADAPTER_CLOSE_FAILED,
-                        severity=DiagnosticSeverity.ERROR,
-                        message="Native execution cleanup could not be confirmed.",
-                    ),
+                diagnostic = Diagnostic(
+                    code=ADAPTER_CLOSE_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message="Native execution cleanup could not be confirmed.",
                 )
-        return cleanup
+                cleanup += (_with_run_projection(diagnostic, diagnostic),)
+        return cleanup, cleanup_status

@@ -22,6 +22,7 @@ from recon_core.check_engine.dispatch import (
 )
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
+    _runtime_check_diagnostic,
     adapter_exception_diagnostic,
     error_result,
     exception_hint,
@@ -37,6 +38,7 @@ from recon_core.check_engine.execution_support import (
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 ROW_COUNT_RESULT_INVALID = "RC_RUNTIME_ROW_COUNT_RESULT_INVALID"
 
@@ -427,13 +429,16 @@ def _render_compare_counts_query(
             contract,
             message="Row-count execution could not render a SQL query.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_OPERATION_RENDER_FAILED,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering failed for row-count execution.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint=exception_hint("Renderer", exc),
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_OPERATION_RENDER_FAILED,
+                        severity=DiagnosticSeverity.ERROR,
+                        message="Adapter SQL rendering failed for row-count execution.",
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint=exception_hint("Renderer", exc),
+                    ),
+                    public_hint="Inspect the selected SQL renderer and compiled plan locally.",
                 ),
             ),
         )
@@ -445,13 +450,17 @@ def _render_compare_counts_query(
             contract,
             message="Row-count execution did not receive a compare-counts SQL step.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_OPERATION_RENDER_FAILED,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering returned an invalid row-count plan.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint="The final rendered row-count step must be a compare_counts operation.",
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_OPERATION_RENDER_FAILED,
+                        severity=DiagnosticSeverity.ERROR,
+                        message="Adapter SQL rendering returned an invalid row-count plan.",
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint=(
+                            "The final rendered row-count step must be a compare_counts operation."
+                        ),
+                    ),
                 ),
             ),
         )
@@ -461,13 +470,15 @@ def _render_compare_counts_query(
             contract,
             message="Row-count execution did not receive a SQL query.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_RENDERED_SQL_EMPTY,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering returned empty SQL for row-count execution.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint="The final rendered row-count compare step must include SQL.",
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_RENDERED_SQL_EMPTY,
+                        severity=DiagnosticSeverity.ERROR,
+                        message="Adapter SQL rendering returned empty SQL for row-count execution.",
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint="The final rendered row-count compare step must include SQL.",
+                    ),
                 ),
             ),
         )
@@ -496,10 +507,11 @@ def _parse_row_count_result(result: QueryResult) -> tuple[int, int, int] | Diagn
 
 
 def _invalid_result_diagnostic(message: str) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=ROW_COUNT_RESULT_INVALID,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="runtime_result",
         hint="The adapter result was rejected before producing evidence.",
     )
+    return _with_run_projection(diagnostic, diagnostic)

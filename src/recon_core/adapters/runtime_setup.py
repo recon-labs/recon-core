@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.capabilities import AdapterCapabilities, validate_required_capabilities
 from recon_core.adapters.diagnostic_redaction import (
+    _with_adapter_run_projection,
     sanitize_profile_backed_adapter_diagnostics,
 )
 from recon_core.adapters.registry import (
@@ -138,24 +139,31 @@ def _adapter_capabilities(
         capabilities = adapter.capabilities()
     except Exception as exc:
         return None, (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` failed to declare runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint=_capability_exception_hint(exc),
+            _with_adapter_run_projection(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` failed to declare runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint=_capability_exception_hint(exc),
+                ),
+                "Adapter failed to declare runtime capabilities.",
+                public_hint="Inspect adapter capability declaration locally.",
             ),
         )
     if not isinstance(capabilities, AdapterCapabilities):
         return None, (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` returned invalid runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint="Return an AdapterCapabilities instance from adapter.capabilities().",
+            _with_adapter_run_projection(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` returned invalid runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint="Return an AdapterCapabilities instance from adapter.capabilities().",
+                ),
+                "Adapter returned invalid runtime capabilities.",
             ),
         )
     return capabilities, ()
@@ -175,13 +183,17 @@ def _required_capability_diagnostics(
         )
     except Exception as exc:
         return (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` declared invalid runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint=_capability_exception_hint(exc),
+            _with_adapter_run_projection(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` declared invalid runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint=_capability_exception_hint(exc),
+                ),
+                "Adapter declared invalid runtime capabilities.",
+                public_hint="Inspect adapter capability declaration locally.",
             ),
         )
 
@@ -198,19 +210,22 @@ def _unique_capabilities(capabilities: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _adapter_type_mismatch_diagnostic(connection: ConnectionConfig) -> Diagnostic:
-    return Diagnostic(
-        code=ADAPTER_TYPE_MISMATCH,
-        severity=DiagnosticSeverity.ERROR,
-        message=(
-            f"Adapter factory for profile type `{connection.type}` returned adapter "
-            "metadata that does not match the profile connection type."
+    return _with_adapter_run_projection(
+        Diagnostic(
+            code=ADAPTER_TYPE_MISMATCH,
+            severity=DiagnosticSeverity.ERROR,
+            message=(
+                f"Adapter factory for profile type `{connection.type}` returned adapter "
+                "metadata that does not match the profile connection type."
+            ),
+            resource_type="adapter",
+            resource_name=connection.type,
+            hint=(
+                "Register the adapter under its declared adapter type or update the "
+                "adapter's `adapter_type` metadata to match the profile `type`."
+            ),
         ),
-        resource_type="adapter",
-        resource_name=connection.type,
-        hint=(
-            "Register the adapter under its declared adapter type or update the "
-            "adapter's `adapter_type` metadata to match the profile `type`."
-        ),
+        "Adapter metadata does not match the profile connection type.",
     )
 
 

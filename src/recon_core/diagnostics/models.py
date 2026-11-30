@@ -1,6 +1,6 @@
 """Diagnostic models for parse, compile, run, and evidence workflows."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypedDict
 
@@ -36,6 +36,9 @@ class Diagnostic:
     line: int | None = None
     column: int | None = None
     hint: str | None = None
+    # Private owner-attested run view; not a constructor or serialized field.
+    # dataclasses.replace deliberately drops proof unless the owner renews it.
+    _run_public: "Diagnostic | None" = field(default=None, init=False, repr=False, compare=False)
 
     def to_dict(self) -> DiagnosticDict:
         return {

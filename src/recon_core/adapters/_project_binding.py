@@ -10,6 +10,7 @@ from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
 from recon_core.adapters.models import QueryResult, Relation
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 # Temporary compatibility limit, not a calibrated resource ceiling.
@@ -37,12 +38,14 @@ class _BoundSessionError(RuntimeError):
 
 
 def _diagnostic(code: str, message: str) -> Diagnostic:
-    return Diagnostic(
+    """Construct a native-owner diagnostic from the fixed internal failure wording."""
+    diagnostic = Diagnostic(
         code=code,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="adapter",
     )
+    return _with_run_projection(diagnostic, diagnostic)
 
 
 def _proof_error() -> _BoundSessionError:
@@ -77,6 +80,12 @@ class _EstimateAvailability(StrEnum):
     EXCEEDS_ADVISORY = "exceeds_advisory"
 
 
+class _NativeAdvisoryCode(StrEnum):
+    RESOURCE = "RC_RUNTIME_RESOURCE_ADVISORY"
+    ESTIMATE_UNKNOWN = "RC_RUNTIME_ESTIMATED_INPUT_ROWS_UNKNOWN"
+    ESTIMATE_EXCEEDED = "RC_RUNTIME_ESTIMATED_INPUT_ROWS_ADVISORY"
+
+
 @dataclass(frozen=True, slots=True)
 class _NativeControlFact:
     """Authored request, adjusted target, proposed assignment and native report."""
@@ -103,6 +112,10 @@ class _NativeResourceFacts:
     advisory_codes: tuple[str, ...]
     execute_attempts: int = 0
     fetch_attempts: int = 0
+    native_released: bool | None = None
+    scratch_release: bool | None = None
+    native_interrupt_requested: bool | None = None
+    native_calls_returned: bool | None = None
     physical_enforcement_proven: bool = field(default=False, init=False)
 
 
