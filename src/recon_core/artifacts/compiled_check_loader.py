@@ -188,7 +188,13 @@ class CompiledCheckLoader:
                 ),
             )
         except _ArtifactShapeError as error:
-            return None, (_invalid_artifact_diagnostic(artifact_path, str(error)),)
+            return None, (
+                _invalid_artifact_diagnostic(
+                    artifact_path,
+                    "Compiled-check artifact validation failed.",
+                    private_detail=str(error),
+                ),
+            )
 
         return artifact, ()
 
@@ -623,11 +629,13 @@ def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
     )
 
 
-def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
+def _invalid_artifact_diagnostic(
+    path: Path, message: str, *, private_detail: str | None = None
+) -> Diagnostic:
     diagnostic = Diagnostic(
         code=COMPILED_CHECK_ARTIFACT_INVALID,
         severity=DiagnosticSeverity.ERROR,
-        message=message,
+        message=private_detail if private_detail is not None else message,
         resource_type="compiled_check_artifact",
         path=str(path),
         hint="Regenerate compiled check artifacts with `recon compile`.",
@@ -637,7 +645,7 @@ def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
         Diagnostic(
             code=diagnostic.code,
             severity=diagnostic.severity,
-            message="Compiled-check artifact validation failed.",
+            message=message,
             resource_type=diagnostic.resource_type,
             hint=diagnostic.hint,
         ),
