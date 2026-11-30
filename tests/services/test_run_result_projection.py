@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from recon_core._version import __version__
 from recon_core.check_engine.models import (
     CheckReason,
     CheckResult,
@@ -20,7 +21,9 @@ from recon_core.services._run_lifecycle import (
     _PlannedCheck,
     _PlannedContract,
     _RunInvocation,
+    _RunStage,
 )
+from recon_core.services import _run_result_projection as projection_module
 from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -93,6 +96,7 @@ def _outcome(
     result: RunResult | None,
     *,
     known_empty: bool = False,
+    category: ExitCategory = ExitCategory.RUNTIME_ERROR,
 ) -> _InvocationOutcome:
     invocation = _RunInvocation(
         run_id=_RUN_ID,
@@ -106,7 +110,7 @@ def _outcome(
         finished_at=_TIMESTAMP,
         finished_ns=200,
         run_result=result,
-        service_result=ServiceResult(exit_category=ExitCategory.RUNTIME_ERROR),
+        service_result=ServiceResult(exit_category=category),
     )
 
 
@@ -251,3 +255,72 @@ def test_projection_distinguishes_known_empty_from_unavailable_scope() -> None:
     assert unplanned["reconciliation_status"] is None
     assert unplanned["summary"] is None
     assert unplanned["contract_results"] is None
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    ("category", "code"),
+    [
+        (ExitCategory.SUCCESS, 0),
+        (ExitCategory.CHECK_FAILURE, 1),
+        (ExitCategory.VALIDATION_ERROR, 2),
+        (ExitCategory.RUNTIME_ERROR, 3),
+        (ExitCategory.CONFIGURATION_ERROR, 4),
+    ],
+)
+def test_prepared_envelope_uses_owned_lifecycle_and_reserved_references(
+    category: ExitCategory, code: int
+) -> None:
+    check = _planned("first")
+    outcome = _outcome(_plan(check), _result(_passed(check)), category=category)
+    outcome = replace(outcome, stage=_RunStage.RESULT_PROJECTION, timeout_seconds=20)
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    assert envelope["artifact_type"] == "run_results"
+    assert type(envelope["artifact_version"]) is int and envelope["artifact_version"] == 1
+    assert envelope["recon_version"] == __version__
+    assert envelope["generated_at"] == _TIMESTAMP
+    assert envelope["invocation_id"] == outcome.run_id
+    assert envelope["invocation"] == {
+        "started_at": outcome.started_at,
+        "finished_at": outcome.finished_at,
+        "elapsed_ns": 100,
+        "stage": "result_projection",
+        "status": outcome.status.value,
+        "stop_cause": None,
+        "timeout_seconds": 20,
+        "exit_category": category.value,
+        "exit_code": code,
+    }
+    assert envelope["publication"] == {
+        "mode": "local_artifacts",
+        "required": True,
+        "status": "written",
+        "artifact_type": "run_results",
+        "path": "run_results.json",
+    }
+    assert envelope["artifact_refs"] == [
+        {"artifact_type": "run_results", "path": "run_results.json"}
+    ]
+    assert envelope["sink_refs"] == []
+    contracts = envelope["contract_results"]
+    assert contracts is not None
+    assert contracts[0]["check_results"][0]["artifact_refs"] == []
+    assert contracts[0]["check_results"][0]["sink_refs"] == []
+    assert "private-" not in json.dumps(envelope, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ["run_id", "elapsed", "timeout", "timestamp"])
+def test_prepared_envelope_rejects_invalid_lifecycle_metadata(variant: str) -> None:
+    outcome = _outcome(None, None)
+    generated_at = _TIMESTAMP
+    if variant == "run_id":
+        outcome = replace(outcome, run_id="private-run-id")
+    elif variant == "elapsed":
+        outcome = replace(outcome, elapsed_ns=-1)
+    elif variant == "timeout":
+        outcome = replace(outcome, timeout_seconds=True)
+    else:
+        generated_at = "private-timestamp"
+    with pytest.raises(ValueError, match="Invalid run"):
+        projection_module._prepare_run_envelope(outcome, generated_at=generated_at)
