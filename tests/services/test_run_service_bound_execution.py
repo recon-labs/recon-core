@@ -24,6 +24,7 @@ from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _project_run_diagnostic
 from recon_core.services import RunService
+from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -1458,6 +1459,23 @@ def test_invocation_counts_native_attempts_without_inventing_consumption(
     assert facts.actual_disk_bytes is None
     assert facts.actual_transport_bytes is None
     assert facts.actual_cost is None
+    projected = _project_run_scope(outcome)["contract_results"]
+    assert projected is not None
+    first, second = (record["execution"] for record in projected[0]["check_results"])
+    assert first["attempted"] is True
+    assert first["adapter_type"] == "duckdb"
+    assert first["placement"] == "same_context"
+    assert first["capability_admitted"] is True
+    assert first["admission"] == "verified"
+    assert first["native_released"] is True
+    assert first["scratch_release"] is True
+    assert first["cleanup_status"] == "completed"
+    assert first["native_execute_attempts"] == 1
+    assert first["native_fetch_attempts"] == (0 if mode == "native_error" else 1)
+    assert second["attempted"] is (mode != "stop")
+    assert second["native_released"] is (None if mode == "stop" else True)
+    assert second["scratch_release"] is (None if mode == "stop" else True)
+    assert second["cleanup_status"] == ("not_started" if mode == "stop" else "completed")
     assert "private-native-error" not in repr(outcome.service_result)
     assert set(outcome.service_result.to_dict()) == {
         "exit_category",
