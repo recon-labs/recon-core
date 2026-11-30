@@ -1064,9 +1064,7 @@ def _connection_setup_hint(connection_index: int, detail: str | None = None) -> 
     return f"{hint} {detail}" if detail else hint
 
 
-def _project_setup_diagnostic(
-    diagnostic: Diagnostic, *, connection_index: int
-) -> Diagnostic:
+def _project_setup_diagnostic(diagnostic: Diagnostic, *, connection_index: int) -> Diagnostic:
     """Keep owner-attested setup text or suppress an unverified factory record."""
     public = diagnostic._run_public
     if public is None:
