@@ -15,6 +15,8 @@ from recon_core.check_engine.models import (
     aggregate_contract_status,
 )
 from recon_core.config._local_resource_policy import _ResourceSettingFact
+from recon_core.diagnostics import Diagnostic
+from recon_core.diagnostics._run_projection import _project_run_diagnostic
 from recon_core.services.results import ExitCategory, ServiceResult
 
 
@@ -250,6 +252,7 @@ class _InvocationOutcome:
     resource_facts: tuple[_CheckResourceFacts, ...] = field(repr=False)
     scope_facts: _RunScopeFacts
     execution_facts: _ExecutionFacts
+    diagnostic_views: dict[int, Diagnostic] = field(repr=False)
     stop_cause: _StopCause | None = None
     timeout_seconds: int | None = None
 
@@ -303,6 +306,22 @@ class _RunInvocation:
             else _InvocationStatus.FAILED
         )
         resource_facts = tuple(self.resource_facts.values())
+        scope_facts = self.scope_facts or self.inspect_scope(run_result)
+        # Project each originating event once in service order. Nested records
+        # share the same safe view, including its invocation-local ordinal.
+        events = service_result.diagnostics
+        if scope_facts.complete is True and run_result is not None:
+            events = _dedupe_diagnostics(events + _collect_run_diagnostics(run_result))
+        diagnostic_views = {
+            id(record): _project_run_diagnostic(record, ordinal=ordinal)
+            for ordinal, record in enumerate(events, start=1)
+        }
+        service_result = replace(
+            service_result,
+            diagnostics=tuple(
+                diagnostic_views[id(record)] for record in service_result.diagnostics
+            ),
+        )
         return _InvocationOutcome(
             run_id=self.run_id,
             project_name=self.project_name,
@@ -316,7 +335,23 @@ class _RunInvocation:
             run_result=run_result,
             resource_facts=resource_facts,
             execution_facts=self.execution_ledger.snapshot(resource_facts),
-            scope_facts=self.scope_facts or self.inspect_scope(run_result),
+            scope_facts=scope_facts,
+            diagnostic_views=diagnostic_views,
             stop_cause=stop_cause,
             timeout_seconds=self.timeout_seconds,
         )
+
+
+def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+    # Repeated references may occur at multiple result levels. Equal records
+    # from distinct events must not be collapsed, even when unverified.
+    return tuple({id(diagnostic): diagnostic for diagnostic in diagnostics}.values())
+
+
+def _collect_run_diagnostics(run_result: RunResult) -> tuple[Diagnostic, ...]:
+    diagnostics = list(run_result.diagnostics)
+    for contract in run_result.contract_results:
+        diagnostics.extend(contract.diagnostics)
+        for check in contract.check_results:
+            diagnostics.extend(check.diagnostics)
+    return _dedupe_diagnostics(tuple(diagnostics))
