@@ -88,7 +88,6 @@ from recon_core.compiler.models import RenderingStatus
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
-    _is_untrusted_run_diagnostic,
     _project_run_diagnostic,
     _untrusted_run_diagnostic,
     _with_run_projection,
@@ -219,14 +218,11 @@ class RunService:
             stop_cause = invocation.control.seal() if invocation.control is not None else None
         if stop_cause is not None:
             service_result = _with_stop_result(service_result, stop_cause)
-        # C3 owner migration: apply attested views at the existing run boundary.
-        # Remaining legacy producers must be migrated before default-deny is enabled.
+        # Every run diagnostic requires owner provenance, including successful runs.
         service_result = replace(
             service_result,
             diagnostics=tuple(
                 _project_run_diagnostic(diagnostic, ordinal=ordinal)
-                if diagnostic._run_public is not None
-                else diagnostic
                 for ordinal, diagnostic in enumerate(service_result.diagnostics, start=1)
             ),
         )
@@ -273,18 +269,15 @@ class RunService:
             return _load_failure_result(load_result, known_empty=invocation.known_empty_scope)
 
         if any(artifact.project_name != context.config.name for artifact in load_result.artifacts):
+            diagnostic = Diagnostic(
+                code=COMPILED_CHECK_ARTIFACT_INVALID,
+                severity=DiagnosticSeverity.ERROR,
+                message="Compiled-check project identity does not match the project.",
+                resource_type="compiled_checks",
+                hint="Compile the intended project before running its checks.",
+            )
             return _load_failure_result(
-                CompiledCheckLoadResult(
-                    diagnostics=(
-                        Diagnostic(
-                            code=COMPILED_CHECK_ARTIFACT_INVALID,
-                            severity=DiagnosticSeverity.ERROR,
-                            message="Compiled-check project identity does not match the project.",
-                            resource_type="compiled_checks",
-                            hint="Compile the intended project before running its checks.",
-                        ),
-                    ),
-                )
+                CompiledCheckLoadResult(diagnostics=(_with_run_projection(diagnostic, diagnostic),))
             )
 
         if (cause := invocation.observe_stop()) is not None:
@@ -1177,12 +1170,21 @@ def _stopped_run_result(cause: _StopCause) -> ServiceResult:
 
 def _with_stop_result(result: ServiceResult, cause: _StopCause) -> ServiceResult:
     diagnostic = cause.diagnostic()
+    # The sealed invocation establishes one stop event, not arbitrary equal text.
+    diagnostics: list[Diagnostic] = []
+    stop_seen = False
+    for record in result.diagnostics + (diagnostic,):
+        if record._run_public == diagnostic._run_public:
+            if stop_seen:
+                continue
+            stop_seen = True
+        diagnostics.append(record)
     if result.exit_category in {ExitCategory.CONFIGURATION_ERROR, ExitCategory.VALIDATION_ERROR}:
-        return replace(result, diagnostics=_dedupe_diagnostics(result.diagnostics + (diagnostic,)))
+        return replace(result, diagnostics=tuple(diagnostics))
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
         message=diagnostic.message,
-        diagnostics=_dedupe_diagnostics(result.diagnostics + (diagnostic,)),
+        diagnostics=tuple(diagnostics),
     )
 
 
@@ -1265,33 +1267,9 @@ def _collect_contract_diagnostics(contract_result: ContractResult) -> tuple[Diag
 
 
 def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-    unique: list[Diagnostic] = []
-    seen: set[tuple[object, ...]] = set()
-    for diagnostic in diagnostics:
-        # Stored and owner-attested events can occur at multiple result levels.
-        # The invocation stop is one latched event; other events retain identity.
-        public = diagnostic._run_public
-        key = (
-            (id(diagnostic),)
-            if _is_untrusted_run_diagnostic(diagnostic)
-            or (public is not None and public.resource_type != "run_invocation")
-            else (
-                diagnostic.code,
-                diagnostic.severity,
-                diagnostic.message,
-                diagnostic.resource_type,
-                diagnostic.resource_name,
-                diagnostic.path,
-                diagnostic.line,
-                diagnostic.column,
-                diagnostic.hint,
-            )
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(diagnostic)
-    return tuple(unique)
+    # Repeated references may occur at multiple result levels. Equal records
+    # from distinct events must not be collapsed, even when unverified.
+    return tuple({id(diagnostic): diagnostic for diagnostic in diagnostics}.values())
 
 
 def _utc_timestamp() -> str:
