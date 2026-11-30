@@ -1,13 +1,14 @@
 """Internal dispatch boundary for compiled checks."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from recon_core.artifacts import LoadedCompiledCheck
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
-from recon_core.compiler.models import CompiledCheckType, OperationType
+from recon_core.compiler.models import AdapterCapability, CompiledCheckType, OperationType
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 CHECK_NOT_EXECUTABLE = "RC_RUNTIME_CHECK_NOT_EXECUTABLE"
 UNSUPPORTED_CHECK_TYPE = "RC_RUNTIME_UNSUPPORTED_CHECK_TYPE"
@@ -30,6 +31,7 @@ class _DispatchClassification:
     reason: CheckReason
     diagnostic_code: str
     message: str
+    public_message: str
 
 
 class CheckDispatcher:
@@ -61,6 +63,7 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
                 f"Compiled check type `{check.check_type}` is not supported by "
                 "the current check-engine boundary."
             ),
+            public_message="Compiled check type is not supported by the current check engine.",
         )
 
     unsupported_operation = _first_unsupported_operation_type(check)
@@ -72,6 +75,7 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
                 f"Typed operation `{unsupported_operation}` is not supported by "
                 "the current check-engine boundary."
             ),
+            public_message="Typed operation is not supported by the current check engine.",
         )
 
     placement_operation = _operation_with_any_key(
@@ -86,6 +90,9 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
                 f"Check `{check.name}` requires execution placement that is not "
                 "implemented in the current check-engine boundary."
             ),
+            public_message=(
+                "Required execution placement is not supported by the current check engine."
+            ),
         )
 
     materialization_operation = _operation_with_materialization_policy(check)
@@ -97,6 +104,9 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
                 f"Check `{check.name}` requires materialization policy that is not "
                 "implemented in the current check-engine boundary."
             ),
+            public_message=(
+                "Required materialization policy is not supported by the current check engine."
+            ),
         )
 
     missing_capability = _first_required_engine_capability(check)
@@ -104,6 +114,7 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
         return _DispatchClassification(
             reason=CheckReason.MISSING_ENGINE_CAPABILITY,
             diagnostic_code=MISSING_ENGINE_CAPABILITY,
+            public_message=_missing_capability_message(missing_capability),
             message=(
                 f"Check `{check.name}` requires engine capability "
                 f"`{missing_capability}` that is not available in the current "
@@ -115,7 +126,16 @@ def _classify(check: LoadedCompiledCheck) -> _DispatchClassification:
         reason=CheckReason.NOT_IMPLEMENTED_IN_CURRENT_PHASE,
         diagnostic_code=CHECK_NOT_EXECUTABLE,
         message=(f"Check `{check.name}` belongs to a later execution phase and did not run."),
+        public_message="Check belongs to a later execution phase and did not run.",
     )
+
+
+def _missing_capability_message(capability: str) -> str:
+    try:
+        known = AdapterCapability(capability)
+    except ValueError:
+        return "A required engine capability is unavailable in the current check engine."
+    return f"Required engine capability `{known.value}` is unavailable in the current check engine."
 
 
 def _operation_with_any_key(
@@ -169,11 +189,15 @@ def _diagnostic_for(
     check: LoadedCompiledCheck,
     classification: _DispatchClassification,
 ) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=classification.diagnostic_code,
         severity=DiagnosticSeverity.ERROR,
         message=classification.message,
         resource_type="compiled_check",
         resource_name=f"{check.contract_name}.{check.name}",
         hint="Run a later execution phase after its gate and implementation are complete.",
+    )
+    return _with_run_projection(
+        diagnostic,
+        replace(diagnostic, message=classification.public_message, resource_name=None),
     )
