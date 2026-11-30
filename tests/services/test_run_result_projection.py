@@ -7,6 +7,7 @@ import pytest
 
 from recon_core._run_control import _StopCause
 from recon_core._version import __version__
+from recon_core.adapters._project_binding import _NativeControlFact, _NativeResourceFacts
 from recon_core.check_engine.models import (
     CheckReason,
     CheckResult,
@@ -18,7 +19,9 @@ from recon_core.check_engine.models import (
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.services import _run_result_projection as projection_module
 from recon_core.services._run_lifecycle import (
+    _CheckResourceFacts,
     _CompiledRunPlan,
+    _ExecutionLedger,
     _InvocationOutcome,
     _PlannedCheck,
     _PlannedContract,
@@ -349,3 +352,60 @@ def test_prepared_envelope_preserves_sealed_stop_without_inventing_scope(cause: 
     assert envelope["scope"]["planned_check_count"] is None
     assert envelope["contract_results"] is None
     assert envelope["reconciliation_status"] is None
+
+
+def _observed_native(check_id: str, *, execute: int, fetch: int) -> _CheckResourceFacts:
+    control = _NativeControlFact(None, None, None, None, None)
+    return _CheckResourceFacts(
+        check_id,
+        None,
+        None,
+        None,
+        None,
+        native=_NativeResourceFacts(
+            memory=control,
+            threads=control,
+            spill=control,
+            memory_capacity_known=None,
+            cpu_capacity_known=None,
+            spill_capacity_known=None,
+            estimate=None,
+            readback_verified=False,
+            advisory_codes=(),
+            execute_attempts=execute,
+            fetch_attempts=fetch,
+        ),
+    )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_accounting_missing_attempt_evidence_is_not_zero_or_partial() -> None:
+    ledger = _ExecutionLedger()
+    ledger.begin()
+    ledger.end()
+    ledger.begin()
+    ledger.end()
+    facts = ledger.snapshot((_observed_native("first", execute=2, fetch=1),))
+    assert facts.attempted_check_count == 2
+    assert facts.peak_active_native_checks == 1
+    assert facts.native_execute_attempts is None
+    assert facts.native_fetch_attempts is None
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_prepared_envelope_distinguishes_native_counts_from_physical_usage() -> None:
+    outcome = _outcome(None, None)
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    assert envelope["execution"] == {
+        "attempted_check_count": 0,
+        "native_execute_attempts": 0,
+        "native_fetch_attempts": 0,
+        "peak_active_native_checks": 0,
+        "actual_scanned_rows": None,
+        "actual_cpu_ns": None,
+        "actual_disk_bytes": None,
+        "actual_transport_bytes": None,
+        "actual_cost": None,
+        "actual_resource_evidence": "unavailable",
+        "physical_enforcement_proven": False,
+    }
