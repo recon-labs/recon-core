@@ -8,7 +8,12 @@ from threading import Event
 import pytest
 from click.testing import CliRunner
 
-from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig, QueryResult
+from recon_core.adapters import (
+    AdapterRegistry,
+    AdapterResolutionResult,
+    ConnectionConfig,
+    QueryResult,
+)
 from recon_core.artifacts import CompiledCheckLoader, CompiledCheckLoadResult, CompiledContractLoader
 from recon_core.check_engine.execution import _parse_row_count_result
 from recon_core.check_engine.execution_support import adapter_exception_diagnostic
@@ -480,8 +485,10 @@ def test_check_failure_and_query_exception_owner_privacy(tmp_path: Path) -> None
         resource_type="adapter",
         hint="suppressed private-hint",
     )
-    exc = type("PrivateExceptionCanary", (RuntimeError,), {})()
-    exc.diagnostic = spoof
+    class PrivateExceptionCanary(RuntimeError):
+        diagnostic = spoof
+
+    exc = PrivateExceptionCanary()
     query = adapter_exception_diagnostic(
         exc,
         connection=ConnectionConfig(name="private-connection", type="private-adapter", config={}),
