@@ -2,7 +2,12 @@
   <img src="assets/recon-core-logo.png" alt="Recon Core logo" width="48" align="middle"> Recon Core
 </h1>
 <p align="center">Open-source Reconciliation as Code for source-target data equivalence.</p>
-<p align="center">Pre-alpha · Python 3.11+ · <a href="LICENSE">Apache-2.0</a> · <a href="https://github.com/recon-labs/recon-core/actions/workflows/ci.yml">CI</a></p>
+<p align="center">
+  <img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-orange">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-blue">
+  <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue">
+  <img alt="CI" src="https://github.com/recon-labs/recon-core/actions/workflows/ci.yml/badge.svg">
+</p>
 <p align="center"><a href="#try-it-locally">Try it locally</a> · <a href="#how-it-works">How it works</a> · <a href="#documentation">Documentation</a></p>
 
 <p align="center"><img src="assets/recon-editorial-hero.jpg" alt="Your pipeline succeeded. Did your data? Define equivalence. Compile explicit checks. Run locally." width="100%"></p>
