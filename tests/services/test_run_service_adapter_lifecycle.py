@@ -18,7 +18,7 @@ from recon_core.adapters.duckdb import (
     DuckDbAdapterFactory,
 )
 from recon_core.adapters.duckdb import _bound_execution as binding
-from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics import Diagnostic
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
@@ -768,9 +768,7 @@ profiles:
     def fail_cleanup(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
         diagnostics = real_close(session)
         return diagnostics + (
-            binding._diagnostic(
-                "RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."
-            ),
+            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."),
         )
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", fail_cleanup)
@@ -827,9 +825,7 @@ profiles:
     def fail_cleanup(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
         diagnostics = real_close(session)
         return diagnostics + (
-            binding._diagnostic(
-                "RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."
-            ),
+            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."),
         )
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", fail_cleanup)
