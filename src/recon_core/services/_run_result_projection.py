@@ -830,7 +830,9 @@ def _validate_snapshot_scope(
                 and check["severity"] in {"error", "warn", "info"}
                 and check["executed"] is actual_check.executed
                 and check["reason_code"]
-                == (actual_check.reason_code.value if actual_check.reason_code is not None else None)
+                == (
+                    actual_check.reason_code.value if actual_check.reason_code is not None else None
+                )
                 and check["diagnostics"]
                 == _project_diagnostics(actual_check.diagnostics, outcome.diagnostic_views)
                 and check["prerequisite_refs"] == prerequisites
