@@ -365,7 +365,7 @@ def test_run_service_executes_actual_duckdb_key_safety_all_checks_pass(
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
     diagnostics = _without_scope_advisory(result.diagnostics)
-    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED]
+    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED] * 6
     public_text = _service_result_text(result)
     assert "north" not in public_text
     assert "south" not in public_text
@@ -395,7 +395,7 @@ def test_run_service_allows_key_safety_duckdb_local_database_without_duckdb_suff
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
     diagnostics = _without_scope_advisory(result.diagnostics)
-    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED]
+    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED] * 6
     public_text = _service_result_text(result)
     assert "north" not in public_text
     assert "south" not in public_text
@@ -425,7 +425,7 @@ def test_run_service_allows_key_safety_duckdb_base_table_metadata_case_mismatch(
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
     diagnostics = _without_scope_advisory(result.diagnostics)
-    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED]
+    assert [diagnostic.code for diagnostic in diagnostics] == [BOUNDED_LOCAL_SCAN_ALLOWED] * 6
     public_text = _service_result_text(result)
     assert "north" not in public_text
     assert "Source_Customers" not in public_text
@@ -694,6 +694,7 @@ def test_run_service_executes_actual_duckdb_duplicate_plus_null_signals(
         "RC_RUNTIME_NULL_GRAIN_KEYS",
         BOUNDED_LOCAL_SCAN_ALLOWED,
         "RC_RUNTIME_DUPLICATE_GRAIN_KEYS",
+        BOUNDED_LOCAL_SCAN_ALLOWED,
     ]
     public_text = _service_result_text(result)
     assert "secret-null-candidate" not in public_text
@@ -706,18 +707,20 @@ def test_run_service_executes_actual_duckdb_duplicate_plus_null_signals(
 @pytest.mark.parametrize(
     ("source_rows", "target_rows", "expected_exit", "expected_diagnostics"),
     [
-        ((), (), ExitCategory.SUCCESS, (BOUNDED_LOCAL_SCAN_ALLOWED,)),
+        ((), (), ExitCategory.SUCCESS, (BOUNDED_LOCAL_SCAN_ALLOWED,) * 6),
         (
             (),
             ((31, "target-only"),),
             ExitCategory.CHECK_FAILURE,
-            (BOUNDED_LOCAL_SCAN_ALLOWED, "RC_RUNTIME_EXTRA_KEYS"),
+            (BOUNDED_LOCAL_SCAN_ALLOWED,) * 5
+            + ("RC_RUNTIME_EXTRA_KEYS", BOUNDED_LOCAL_SCAN_ALLOWED),
         ),
         (
             ((32, "source-only"),),
             (),
             ExitCategory.CHECK_FAILURE,
-            (BOUNDED_LOCAL_SCAN_ALLOWED, "RC_RUNTIME_MISSING_KEYS"),
+            (BOUNDED_LOCAL_SCAN_ALLOWED,) * 4
+            + ("RC_RUNTIME_MISSING_KEYS", BOUNDED_LOCAL_SCAN_ALLOWED, BOUNDED_LOCAL_SCAN_ALLOWED),
         ),
     ],
 )
