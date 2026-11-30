@@ -106,6 +106,8 @@ class _NativeResourceFacts:
     advisory_codes: tuple[str, ...]
     execute_attempts: int = 0
     fetch_attempts: int = 0
+    native_released: bool | None = None
+    scratch_release: bool | None = None
     physical_enforcement_proven: bool = field(default=False, init=False)
 
 
