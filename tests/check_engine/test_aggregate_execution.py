@@ -321,7 +321,10 @@ def test_valid_aggregate_shape_preserves_rendering_error(tmp_path: Path, status:
     result = _run_check(check, contract, context)
     assert result.status is CheckStatus.ERROR
     assert not result.executed
-    assert [diagnostic.code for diagnostic in result.diagnostics] == ["RC_TEST_RENDER_BLOCKED"]
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "RC_TEST_RENDER_BLOCKED",
+        "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
+    ]
 
 
 _I = _NumericDomain.EXACT_INTEGER
