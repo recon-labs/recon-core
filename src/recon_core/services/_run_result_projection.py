@@ -11,11 +11,13 @@ from recon_core.compiler.ids import (
     is_valid_stable_id_part,
 )
 from recon_core.compiler.models import CompiledCheckType
+from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
 from recon_core.services._run_lifecycle import (
     _CompiledRunPlan,
     _InvocationOutcome,
     _PlannedCheck,
     _PlannedContract,
+    _dedupe_diagnostics,
 )
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
@@ -43,6 +45,7 @@ class _ProjectedCheck(TypedDict):
     prerequisite_refs: list[int]
     blocked_by_refs: list[int]
     missing_prerequisite_count: int
+    diagnostics: list[DiagnosticDict]
 
 
 class _ProjectedContract(TypedDict):
@@ -51,6 +54,7 @@ class _ProjectedContract(TypedDict):
     contract_name: str | None
     status: str
     check_results: list[_ProjectedCheck]
+    diagnostics: list[DiagnosticDict]
 
 
 class _ScopeProjection(TypedDict):
@@ -59,6 +63,7 @@ class _ScopeProjection(TypedDict):
     reconciliation_status: str | None
     summary: dict[str, int] | None
     contract_results: list[_ProjectedContract] | None
+    diagnostics: list[DiagnosticDict]
 
 
 def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
@@ -82,9 +87,10 @@ def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
         "reconciliation_status": None,
         "summary": None,
         "contract_results": None,
+        "diagnostics": [record.to_dict() for record in outcome.service_result.diagnostics],
     }
     if facts.complete is True and plan is not None and result is not None:
-        records = _project_contracts(plan, result, project_name)
+        records = _project_contracts(plan, result, project_name, outcome.diagnostic_views)
         counts = Counter(
             check["status"] for contract in records for check in contract["check_results"]
         )
@@ -133,7 +139,10 @@ def _canonical_check_id(
 
 
 def _project_contracts(
-    plan: _CompiledRunPlan, result: RunResult, project_name: str | None
+    plan: _CompiledRunPlan,
+    result: RunResult,
+    project_name: str | None,
+    diagnostic_views: dict[int, Diagnostic],
 ) -> list[_ProjectedContract]:
     check_refs = {
         check.check_id: index
@@ -153,8 +162,16 @@ def _project_contracts(
                 "contract_id": contract_id,
                 "contract_name": contract_name,
                 "status": actual.status.value,
+                "diagnostics": _project_diagnostics(actual.diagnostics, diagnostic_views),
                 "check_results": [
-                    _project_check(project_name, contract_name, check, check_result, check_refs)
+                    _project_check(
+                        project_name,
+                        contract_name,
+                        check,
+                        check_result,
+                        check_refs,
+                        diagnostic_views,
+                    )
                     for check, check_result in zip(
                         planned.checks, actual.check_results, strict=True
                     )
@@ -170,6 +187,7 @@ def _project_check(
     check: _PlannedCheck,
     result: CheckResult,
     check_refs: dict[str, int],
+    diagnostic_views: dict[int, Diagnostic],
 ) -> _ProjectedCheck:
     check_id = _canonical_check_id(project_name, contract_name, check)
     prerequisite_refs = [
@@ -197,4 +215,11 @@ def _project_check(
         "prerequisite_refs": prerequisite_refs,
         "blocked_by_refs": blocked_by_refs,
         "missing_prerequisite_count": len(check.prerequisites) - len(prerequisite_refs),
+        "diagnostics": _project_diagnostics(result.diagnostics, diagnostic_views),
     }
+
+
+def _project_diagnostics(
+    diagnostics: tuple[Diagnostic, ...], diagnostic_views: dict[int, Diagnostic]
+) -> list[DiagnosticDict]:
+    return [diagnostic_views[id(record)].to_dict() for record in _dedupe_diagnostics(diagnostics)]
