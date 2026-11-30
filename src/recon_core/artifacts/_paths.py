@@ -1,5 +1,7 @@
 """Filesystem safeguards for generated artifact writers."""
 
+import stat
+from os import stat_result
 from pathlib import Path
 
 
@@ -30,8 +32,6 @@ def artifact_output_path(output_dir: Path, artifact_name: str) -> Path:
 def ensure_safe_artifact_write(output_path: Path, *, overwrite: bool) -> None:
     """Reject unintentional overwrites and case-insensitive path collisions."""
     output_dir = output_path.parent
-    output_name_key = output_path.name.casefold()
-
     if not output_dir.exists():
         return
 
@@ -40,24 +40,69 @@ def ensure_safe_artifact_write(output_path: Path, *, overwrite: bool) -> None:
     if output_path.exists() and not output_path.is_file():
         raise FileExistsError(f"Artifact output path is not a file: {output_path}")
 
-    matching_paths = tuple(
-        existing_path
-        for existing_path in output_dir.iterdir()
-        if existing_path.name.casefold() == output_name_key
-    )
-    case_collisions = tuple(
-        existing_path for existing_path in matching_paths if existing_path.name != output_path.name
-    )
+    matching_paths = _matching_artifact_entries(output_path)
 
+    if matching_paths and not overwrite:
+        raise FileExistsError(f"Artifact already exists: {output_path}")
+
+
+def _matching_artifact_entries(output_path: Path) -> tuple[Path, ...]:
+    """Find the reserved name and reject alternate case spellings."""
+    matching_paths = tuple(
+        entry
+        for entry in output_path.parent.iterdir()
+        if entry.name.casefold() == output_path.name.casefold()
+    )
+    case_collisions = tuple(entry for entry in matching_paths if entry.name != output_path.name)
     if case_collisions:
         colliding_names = ", ".join(path.name for path in case_collisions)
         raise FileExistsError(
             f"Artifact filename {output_path.name} has a case-insensitive collision "
-            f"with existing artifact {colliding_names} under {output_dir}."
+            f"with existing artifact {colliding_names} under {output_path.parent}."
         )
+    return matching_paths
 
-    if matching_paths and not overwrite:
-        raise FileExistsError(f"Artifact already exists: {output_path}")
+
+def _is_redirect(info: stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _artifact_identity(info: stat_result) -> tuple[int, int]:
+    if info.st_ino <= 0 or info.st_dev < 0:
+        raise OSError("Artifact filesystem identity unavailable.")
+    return info.st_dev, info.st_ino
+
+
+def _inspect_artifact_directory(
+    path: Path, *, allow_missing: bool = False
+) -> tuple[int, int] | None:
+    """Inspect components without resolving filesystem redirects."""
+    for component in (*reversed(path.parents), path):
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            if allow_missing:
+                continue
+            raise
+        if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
+            raise OSError("Unsafe artifact directory.")
+        if component == path:
+            return _artifact_identity(info)
+    return None
+
+
+def _inspect_regular_artifact(path: Path) -> tuple[int, int] | None:
+    """Inspect the reserved name without following or accepting linked files."""
+    _matching_artifact_entries(path)
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if _is_redirect(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise OSError("Unsafe reserved artifact entry.")
+    return _artifact_identity(info)
 
 
 def _validate_artifact_filename_stem(artifact_name: str) -> None:
