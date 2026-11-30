@@ -1,5 +1,6 @@
 """Filesystem conformance for the reserved run-result destination."""
 
+import json
 import os
 from importlib import import_module
 from pathlib import Path
@@ -154,3 +155,86 @@ def test_preflight_preserves_snapshot_on_unlink_failure(
     with pytest.raises(PermissionError):
         writer._prepare_result_destination(target)
     assert final.read_text(encoding="utf-8") == "old"
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_stages_complete_utf8_before_atomic_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    destination = writer._prepare_result_destination(target)
+    payload = {"invocation_id": "new", "label": "réconciliation", "count": 0}
+    original_replace = os.replace
+    final = target / "run_results.json"
+    observed: list[Path] = []
+
+    def observe(source: Path, destination_path: Path) -> None:
+        stage = Path(source)
+        assert stage.parent == target
+        assert stage != final
+        assert Path(destination_path) == final
+        assert not final.exists()
+        assert json.loads(stage.read_text(encoding="utf-8")) == payload
+        observed.append(stage)
+        original_replace(source, destination_path)
+
+    monkeypatch.setattr(os, "replace", observe)
+    writer._publish_result(destination, payload)
+    assert len(observed) == 1
+    assert not observed[0].exists()
+    assert json.loads(final.read_text(encoding="utf-8")) == payload
+    assert list(target.iterdir()) == [final]
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), object()])
+def test_publication_rejects_non_json_without_final_or_residue(
+    tmp_path: Path, invalid: object
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    destination = writer._prepare_result_destination(target)
+    with pytest.raises(OSError):
+        writer._publish_result(destination, {"invalid": invalid})
+    assert list(target.iterdir()) == []
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_failed_replace_preserves_other_committed_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    first = writer._prepare_result_destination(target)
+    second = writer._prepare_result_destination(target)
+    writer._publish_result(second, {"invocation_id": "second"})
+    final = target / "run_results.json"
+    residue = target / ".run_results.abandoned.tmp"
+    residue.write_text("keep", encoding="utf-8")
+
+    def refuse(source: Path, destination_path: Path) -> None:
+        assert Path(source).parent == target
+        assert Path(destination_path) == final
+        raise PermissionError("Injected replacement denial")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError):
+        writer._publish_result(first, {"invocation_id": "first"})
+    assert json.loads(final.read_text(encoding="utf-8")) == {"invocation_id": "second"}
+    assert residue.read_text(encoding="utf-8") == "keep"
+    assert set(target.iterdir()) == {final, residue}
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_overlapping_runs_commit_in_replace_order(tmp_path: Path) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    first = writer._prepare_result_destination(target)
+    second = writer._prepare_result_destination(target)
+    writer._publish_result(second, {"invocation_id": "second"})
+    writer._publish_result(first, {"invocation_id": "first"})
+    final = target / "run_results.json"
+    assert json.loads(final.read_text(encoding="utf-8")) == {"invocation_id": "first"}
+    writer._prepare_result_destination(target)
+    assert not final.exists()
