@@ -82,3 +82,75 @@ def test_preflight_refuses_file_as_target_directory(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         writer._prepare_result_destination(target)
     assert target.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_preflight_rejects_redirected_parent(tmp_path: Path) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    root = tmp_path.resolve()
+    actual = root / "actual"
+    actual.mkdir()
+    final = actual / "run_results.json"
+    final.write_text("keep", encoding="utf-8")
+    redirect = root / "redirect"
+    try:
+        redirect.symlink_to(actual, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlink creation unavailable in this environment")
+    with pytest.raises(OSError):
+        writer._prepare_result_destination(redirect)
+    assert final.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("change", ["replaced", "disappeared"])
+def test_preflight_observed_concurrent_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    final = target / "run_results.json"
+    final.write_text("old", encoding="utf-8")
+    other = target / "other.json"
+    other.write_text("new", encoding="utf-8")
+    inspect = writer._inspect_regular_artifact
+
+    def observe(path: Path) -> tuple[int, int] | None:
+        identity = inspect(path)
+        if identity is not None and other.exists():
+            if change == "replaced":
+                other.replace(final)
+            else:
+                final.unlink()
+                other.unlink()
+        return identity
+
+    monkeypatch.setattr(writer, "_inspect_regular_artifact", observe)
+    if change == "replaced":
+        with pytest.raises(OSError, match="identity changed"):
+            writer._prepare_result_destination(target)
+        assert final.read_text(encoding="utf-8") == "new"
+    else:
+        writer._prepare_result_destination(target)
+        assert not final.exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_preflight_preserves_snapshot_on_unlink_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    final = target / "run_results.json"
+    final.write_text("old", encoding="utf-8")
+    original_unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path == final:
+            raise PermissionError("Injected unlink denial")
+        original_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with pytest.raises(PermissionError):
+        writer._prepare_result_destination(target)
+    assert final.read_text(encoding="utf-8") == "old"
