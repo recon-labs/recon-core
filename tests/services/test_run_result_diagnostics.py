@@ -353,7 +353,9 @@ def test_runtime_owner_diagnostics_are_attested_and_private(tmp_path: Path, vari
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
-@pytest.mark.parametrize("variant", ["unknown_type", "factory_exception", "factory_spoof"])
+@pytest.mark.parametrize(
+    "variant", ["unknown_type", "factory_exception", "factory_spoof", "equal_distinct"]
+)
 def test_run_adapter_setup_does_not_trust_private_diagnostic_fields(
     tmp_path: Path, variant: str
 ) -> None:
@@ -389,6 +391,12 @@ profiles:
             path="private-path",
             hint="private-hint",
         )
+        if variant == "equal_distinct":
+            # Force existing redaction while retaining two different originating records.
+            diagnostic = replace(diagnostic, message="private-message warehouse.duckdb")
+            return AdapterResolutionResult(
+                diagnostics=(diagnostic, diagnostic, replace(diagnostic))
+            )
         return AdapterResolutionResult(diagnostics=(diagnostic, diagnostic))
 
     registry = AdapterRegistry()
@@ -402,5 +410,8 @@ profiles:
         "unknown_type": "RC_ADAPTER_UNKNOWN_TYPE",
         "factory_exception": "RC_ADAPTER_RESOLUTION_FAILED",
         "factory_spoof": _FALLBACK,
+        "equal_distinct": _FALLBACK,
     }[variant]
-    assert [d.code for d in result.diagnostics] == [expected]
+    count = 2 if variant == "equal_distinct" else 1
+    assert [d.code for d in result.diagnostics] == [expected] * count
+    assert len({d.hint for d in result.diagnostics}) == count
