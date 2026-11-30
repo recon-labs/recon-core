@@ -24,26 +24,18 @@ from recon_core.adapters._project_binding import (
     _local_file_identity,
     _LocalFileIdentity,
 )
-from recon_core.adapters.capabilities import ADAPTER_CAPABILITY_UNSUPPORTED, AdapterCapabilities
+from recon_core.adapters.capabilities import AdapterCapabilities
 from recon_core.adapters.default_renderers import (
     _default_aggregate_runtime_renderers,
     default_runtime_renderers_by_adapter_type,
 )
-from recon_core.adapters.registry import (
-    ADAPTER_API_VERSION_UNSUPPORTED,
-    ADAPTER_METADATA_INVALID,
-    ADAPTER_RESOLUTION_FAILED,
-    ADAPTER_UNKNOWN_TYPE,
-)
+from recon_core.adapters.registry import ADAPTER_METADATA_INVALID
 from recon_core.adapters.runtime_safety import (
     RuntimeSafetyCheckRegistry,
     RuntimeSafetyCheckRequest,
     default_runtime_safety_check_registry,
 )
-from recon_core.adapters.runtime_setup import (
-    ADAPTER_CAPABILITY_DECLARATION_FAILED,
-    ADAPTER_TYPE_MISMATCH,
-)
+from recon_core.adapters.runtime_setup import ADAPTER_CAPABILITY_DECLARATION_FAILED
 from recon_core.artifacts import (
     COMPILED_CHECK_ARTIFACT_INVALID,
     CompiledCheckLoader,
@@ -98,6 +90,7 @@ from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
     _is_untrusted_run_diagnostic,
     _project_run_diagnostic,
+    _untrusted_run_diagnostic,
     _with_run_projection,
     _with_untrusted_run_projection,
 )
@@ -547,32 +540,30 @@ def _prepare_runtime_execution_dependencies(
                 not required_capabilities
                 and setup_result.diagnostics
                 and all(
-                    diagnostic.code == ADAPTER_CAPABILITY_DECLARATION_FAILED
+                    diagnostic._run_public is not None
+                    and diagnostic._run_public.code == ADAPTER_CAPABILITY_DECLARATION_FAILED
                     for diagnostic in setup_result.diagnostics
                 )
             ):
                 continue
+            # One reference to an event may be repeated by a factory. Equal but
+            # independently produced diagnostics are not the same event.
+            unique_diagnostics = {id(d): d for d in setup_result.diagnostics}
             setup_diagnostics.extend(
-                _safe_aggregate_setup_diagnostic(diagnostic, connection_index=connection_index)
-                if aggregate_connection
-                else replace(
-                    diagnostic,
-                    hint=_connection_setup_hint(connection_index, diagnostic.hint),
-                )
-                for diagnostic in setup_result.diagnostics
+                _project_setup_diagnostic(diagnostic, connection_index=connection_index)
+                for diagnostic in unique_diagnostics.values()
             )
             continue
         assert setup_result.adapter is not None
         if verify_binding and not adapter_matches_connection(setup_result.adapter, connection):
-            setup_diagnostics.append(
-                Diagnostic(
-                    code=ADAPTER_METADATA_INVALID,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter binding does not match the approved connection.",
-                    resource_type="adapter",
-                    hint=_connection_setup_hint(connection_index),
-                )
+            diagnostic = Diagnostic(
+                code=ADAPTER_METADATA_INVALID,
+                severity=DiagnosticSeverity.ERROR,
+                message="Adapter binding does not match the approved connection.",
+                resource_type="adapter",
+                hint=_connection_setup_hint(connection_index),
             )
+            setup_diagnostics.append(_with_run_projection(diagnostic, diagnostic))
             continue
         adapters_by_connection[connection_name] = setup_result.adapter
         assert setup_result.capabilities is not None
@@ -580,7 +571,7 @@ def _prepare_runtime_execution_dependencies(
 
     if setup_diagnostics:
         return _RuntimeExecutionDependencies(
-            diagnostics=_dedupe_diagnostics(tuple(setup_diagnostics)),
+            diagnostics=tuple(setup_diagnostics),
             exit_category=ExitCategory.CONFIGURATION_ERROR,
             message="Run adapter configuration failed.",
         )
@@ -1073,27 +1064,16 @@ def _connection_setup_hint(connection_index: int, detail: str | None = None) -> 
     return f"{hint} {detail}" if detail else hint
 
 
-def _safe_aggregate_setup_diagnostic(
+def _project_setup_diagnostic(
     diagnostic: Diagnostic, *, connection_index: int
 ) -> Diagnostic:
-    """Preserve recognized setup categories, never arbitrary adapter fields."""
-    messages = {
-        ADAPTER_RESOLUTION_FAILED: "Aggregate adapter resolution failed.",
-        ADAPTER_UNKNOWN_TYPE: "Aggregate adapter type is not registered.",
-        ADAPTER_API_VERSION_UNSUPPORTED: "Aggregate adapter API version is unsupported.",
-        ADAPTER_METADATA_INVALID: "Aggregate adapter metadata is invalid.",
-        ADAPTER_TYPE_MISMATCH: "Aggregate adapter type does not match the connection.",
-        ADAPTER_CAPABILITY_DECLARATION_FAILED: "Aggregate adapter capability declaration failed.",
-        ADAPTER_CAPABILITY_UNSUPPORTED: "Aggregate adapter required capability is unsupported.",
-        "RC_ADAPTER_DEPENDENCY_MISSING": "Aggregate adapter dependency is missing.",
-    }
-    code = diagnostic.code if diagnostic.code in messages else ADAPTER_RESOLUTION_FAILED
-    return Diagnostic(
-        code=code,
-        severity=DiagnosticSeverity.ERROR,
-        message=messages[code],
-        resource_type="adapter",
-        hint=_connection_setup_hint(connection_index),
+    """Keep owner-attested setup text or suppress an unverified factory record."""
+    public = diagnostic._run_public
+    if public is None:
+        public = _untrusted_run_diagnostic(diagnostic)
+    return _with_run_projection(
+        diagnostic,
+        replace(public, hint=_connection_setup_hint(connection_index, public.hint)),
     )
 
 
