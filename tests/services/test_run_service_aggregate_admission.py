@@ -25,7 +25,7 @@ from recon_core.check_engine import CheckEngine, CheckStatus, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.services import RunService
-from recon_core.services._run_result_projection import _project_run_scope
+from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
@@ -2072,7 +2072,8 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
     }[mode]
     assert observed_targets == expected * 2
     assert observed_threads == ([1, 2, 1] if mode == "auto-threads" else [1, 1, 1]) * 2
-    projected = _project_run_scope(outcome)["contract_results"]
+    envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    projected = envelope["contract_results"]
     assert projected is not None
     for check, (memory, spill), threads in zip(
         projected[0]["check_results"], expected, observed_threads[:3], strict=True
@@ -2142,7 +2143,7 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
         from recon_core.cli.main import main
         from recon_core.adapters.duckdb import _bound_execution as binding
         from recon_core.services import RunService
-        from recon_core.services._run_result_projection import _project_run_scope
+        from recon_core.services._run_result_projection import _prepare_run_envelope
         import recon_core.services.run as run_service_module
         from tests.services._run_service_fixtures import (
             write_duckdb_row_count_run_inputs, write_compiled_checks, row_count_plan,
@@ -2326,7 +2327,8 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
             if mode == "deadline":
                 assert not event.is_set() and outcome.elapsed_ns >= 60_000_000_000
             assert not checks[1].executed
-            projected = _project_run_scope(outcome)["contract_results"][0]["check_results"]
+            envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+            projected = envelope["contract_results"][0]["check_results"]
             first, second = [check["execution"] for check in projected]
             assert first["native_interrupt_requested"] is True
             assert first["native_calls_returned"] is True
