@@ -589,7 +589,9 @@ def test_native_controls_never_emit_unknown_setting_or_advisory_names() -> None:
         "inverted_interval",
     ],
 )
-def test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values(variant: str) -> None:
+def test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values(
+    variant: str,
+) -> None:
     check = _planned("first")
     outcome = _outcome(_plan(check), _result(_passed(check)), category=ExitCategory.SUCCESS)
     envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
