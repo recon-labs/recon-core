@@ -52,7 +52,6 @@ from recon_core.check_engine import (
     CheckEngine,
     CheckExecutionContext,
     CheckResult,
-    ContractResult,
     RunResult,
     RunStatus,
     is_supported_row_count_plan_shape,
@@ -88,7 +87,6 @@ from recon_core.compiler.models import RenderingStatus
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
-    _project_run_diagnostic,
     _untrusted_run_diagnostic,
     _with_run_projection,
     _with_untrusted_run_projection,
@@ -106,6 +104,8 @@ from recon_core.services._run_lifecycle import (
     _InvocationOutcome,
     _RunInvocation,
     _RunStage,
+    _collect_run_diagnostics,
+    _dedupe_diagnostics,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -218,14 +218,6 @@ class RunService:
             stop_cause = invocation.control.seal() if invocation.control is not None else None
         if stop_cause is not None:
             service_result = _with_stop_result(service_result, stop_cause)
-        # Every run diagnostic requires owner provenance, including successful runs.
-        service_result = replace(
-            service_result,
-            diagnostics=tuple(
-                _project_run_diagnostic(diagnostic, ordinal=ordinal)
-                for ordinal, diagnostic in enumerate(service_result.diagnostics, start=1)
-            ),
-        )
         return invocation.finish(
             finished_at=_utc_timestamp(),
             finished_ns=monotonic_ns(),
@@ -1288,26 +1280,6 @@ def _message_for_run_status(status: RunStatus) -> str:
         RunStatus.NOT_EXECUTABLE: "Run completed with non-executable checks.",
         RunStatus.NO_CHECKS: "No compiled checks are available.",
     }[status]
-
-
-def _collect_run_diagnostics(run_result: RunResult) -> tuple[Diagnostic, ...]:
-    diagnostics: list[Diagnostic] = list(run_result.diagnostics)
-    for contract_result in run_result.contract_results:
-        diagnostics.extend(_collect_contract_diagnostics(contract_result))
-    return _dedupe_diagnostics(tuple(diagnostics))
-
-
-def _collect_contract_diagnostics(contract_result: ContractResult) -> tuple[Diagnostic, ...]:
-    diagnostics: list[Diagnostic] = list(contract_result.diagnostics)
-    for check_result in contract_result.check_results:
-        diagnostics.extend(check_result.diagnostics)
-    return tuple(diagnostics)
-
-
-def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-    # Repeated references may occur at multiple result levels. Equal records
-    # from distinct events must not be collapsed, even when unverified.
-    return tuple({id(diagnostic): diagnostic for diagnostic in diagnostics}.values())
 
 
 def _utc_timestamp() -> str:
