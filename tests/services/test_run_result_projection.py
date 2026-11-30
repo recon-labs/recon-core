@@ -16,6 +16,13 @@ from recon_core.check_engine.models import (
     RunResult,
     RunStatus,
 )
+from recon_core.config._local_resource_policy import (
+    _merge_local_resource_layers,
+    _parse_duckdb_resource_layer,
+    _ResourceSettingFact,
+    _SettingMode,
+    _SettingScope,
+)
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.services import _run_result_projection as projection_module
 from recon_core.services._run_lifecycle import (
@@ -454,3 +461,102 @@ def test_native_accounting_matches_attempted_ids_and_validates_each_counter(
     assert evidence["native_fetch_attempts"] == fetch
     assert evidence["actual_scanned_rows"] is None
     assert evidence["physical_enforcement_proven"] is False
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_policy_only_projection_preserves_explicit_resets_and_normalized_units() -> None:
+    project = _parse_duckdb_resource_layer(
+        {
+            "managed-memory": {"mib": 128},
+            "threads": 2,
+            "spill": {"mib": 256},
+            "max-database-mib": 64,
+            "warn-estimated-input-rows": 200,
+            "scratch-directory": "private-project-scratch",
+        }
+    )
+    target = _parse_duckdb_resource_layer(
+        {"managed-memory": {"percent": 40}, "warn-estimated-input-rows": "none"}
+    )
+    connection = _parse_duckdb_resource_layer({"threads": "auto", "scratch-directory": "auto"})
+    source = _merge_local_resource_layers(project, target, connection)
+    other = _merge_local_resource_layers(project, target, _parse_duckdb_resource_layer({}))
+    check = _planned("first")
+    facts = _CheckResourceFacts(
+        check.check_id,
+        False,
+        CheckReason.BOUNDED_LOCAL_SCAN_REQUIRED,
+        source._setting_facts,
+        other._setting_facts,
+    )
+    outcome = replace(_outcome(_plan(check), _result(_passed(check))), resource_facts=(facts,))
+    contracts = _project_run_scope(outcome)["contract_results"]
+    assert contracts is not None
+    controls = contracts[0]["check_results"][0]["execution"]["native_controls"]
+    assert controls is not None
+    assert controls["source_policy"] is not None and controls["target_policy"] is not None
+    source_by_name = {fact["setting"]: fact for fact in controls["source_policy"]}
+    target_by_name = {fact["setting"]: fact for fact in controls["target_policy"]}
+    assert [
+        (fact["setting"], fact["scope"], fact["mode"], fact["requested_value"], fact["unit"])
+        for fact in source_by_name.values()
+    ] == [
+        ("managed-memory", "target", "percent", 40, "percent"),
+        ("threads", "connection", "auto", None, None),
+        ("spill", "project", "fixed", 256 << 20, "bytes"),
+        ("max-database-mib", "project", "fixed", 64 << 20, "bytes"),
+        ("warn-estimated-input-rows", "target", "none", None, None),
+        ("scratch-directory", "connection", "auto", None, None),
+    ]
+    assert target_by_name["threads"]["requested_value"] == 2
+    assert target_by_name["threads"]["unit"] == "threads"
+    assert target_by_name["scratch-directory"]["mode"] == "path"
+    assert target_by_name["scratch-directory"]["requested_value"] is None
+    for field in (
+        "memory",
+        "threads",
+        "spill",
+        "memory_capacity_known",
+        "cpu_capacity_known",
+        "spill_capacity_known",
+        "estimate",
+        "readback_verified",
+        "advisory_codes",
+    ):
+        assert controls[field] is None
+    assert controls["physical_enforcement_proven"] is False
+    assert "private-" not in json.dumps(contracts, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_controls_never_emit_unknown_setting_or_advisory_names() -> None:
+    check = _planned("first")
+    facts = _observed_native(check.check_id, execute=0, fetch=0)
+    assert facts.native is not None
+    facts = replace(
+        facts,
+        source_policy=(
+            _ResourceSettingFact("private-setting", _SettingScope.PROJECT, _SettingMode.FIXED, 1),
+        ),
+        native=replace(
+            facts.native,
+            memory=_NativeControlFact(None, 0, 0, 7, 3),
+            advisory_codes=("private-advisory", "RC_RUNTIME_RESOURCE_ADVISORY"),
+        ),
+    )
+    outcome = replace(_outcome(_plan(check), _result(_passed(check))), resource_facts=(facts,))
+    contracts = _project_run_scope(outcome)["contract_results"]
+    assert contracts is not None
+    controls = contracts[0]["check_results"][0]["execution"]["native_controls"]
+    assert controls is not None and controls["source_policy"] is None
+    assert controls["advisory_codes"] == ["RC_RUNTIME_RESOURCE_ADVISORY"]
+    assert controls["threads"] is None and controls["spill"] is None
+    assert controls["memory"] == {
+        "requested": None,
+        "adjusted": 0,
+        "assignment": 0,
+        "reported_lower": None,
+        "reported_upper": None,
+        "unit": "bytes",
+    }
+    assert "private-" not in json.dumps(contracts, allow_nan=False)
