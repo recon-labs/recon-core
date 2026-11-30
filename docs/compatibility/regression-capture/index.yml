@@ -408,6 +408,23 @@ path_surface_routing:
         - diagnostics
         - source_target_privacy
         - run_results
+    - path: src/recon_core/artifacts/run_result_writer.py
+      surfaces:
+        - artifact_lifecycle
+        - generated_artifacts
+        - run_results
+    - path: tests/artifacts/test_run_result_writer.py
+      surfaces:
+        - artifact_lifecycle
+        - generated_artifacts
+        - run_results
+    - path: tests/services/test_run_result_publication.py
+      surfaces:
+        - artifact_lifecycle
+        - execution_result
+        - run_results
+        - source_target_privacy
+        - exit_codes
     - path: tests/services/test_run_result_projection.py
       surfaces:
         - execution_result
