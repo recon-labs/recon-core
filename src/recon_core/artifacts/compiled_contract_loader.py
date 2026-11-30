@@ -14,6 +14,10 @@ from recon_core.artifacts.compiled_check_loader import LoadedCompiledChecksArtif
 from recon_core.artifacts.compiled_contract_writer import COMPILED_CONTRACTS_DIR_NAME
 from recon_core.compiler.models import COMPILED_ARTIFACT_VERSION
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _with_run_projection,
+    _with_untrusted_run_projection,
+)
 
 COMPILED_CONTRACT_ARTIFACT_NOT_FOUND = "RC_RUNTIME_COMPILED_CONTRACT_ARTIFACT_NOT_FOUND"
 COMPILED_CONTRACT_ARTIFACT_INVALID = "RC_RUNTIME_COMPILED_CONTRACT_ARTIFACT_INVALID"
@@ -415,16 +419,18 @@ def _parse_diagnostic(value: object, *, path: str) -> Diagnostic:
             f"Compiled-contract artifact field {path}.severity is invalid."
         ) from error
 
-    return Diagnostic(
-        code=_required_string(diagnostic, "code", f"{path}.code"),
-        severity=severity,
-        message=_required_string(diagnostic, "message", f"{path}.message"),
-        resource_type=_optional_string(diagnostic, "resource_type", f"{path}.resource_type"),
-        resource_name=_optional_string(diagnostic, "resource_name", f"{path}.resource_name"),
-        path=_optional_string(diagnostic, "path", f"{path}.path"),
-        line=_optional_int(diagnostic, "line", f"{path}.line"),
-        column=_optional_int(diagnostic, "column", f"{path}.column"),
-        hint=_optional_string(diagnostic, "hint", f"{path}.hint"),
+    return _with_untrusted_run_projection(
+        Diagnostic(
+            code=_required_string(diagnostic, "code", f"{path}.code"),
+            severity=severity,
+            message=_required_string(diagnostic, "message", f"{path}.message"),
+            resource_type=_optional_string(diagnostic, "resource_type", f"{path}.resource_type"),
+            resource_name=_optional_string(diagnostic, "resource_name", f"{path}.resource_name"),
+            path=_optional_string(diagnostic, "path", f"{path}.path"),
+            line=_optional_int(diagnostic, "line", f"{path}.line"),
+            column=_optional_int(diagnostic, "column", f"{path}.column"),
+            hint=_optional_string(diagnostic, "hint", f"{path}.hint"),
+        )
     )
 
 
@@ -514,7 +520,7 @@ def _as_list(value: object, path: str) -> list[object]:
 
 
 def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=COMPILED_CONTRACT_ARTIFACT_NOT_FOUND,
         severity=DiagnosticSeverity.ERROR,
         message="Expected compiled-contract artifacts are missing.",
@@ -522,14 +528,35 @@ def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
         path=str(path),
         hint="Run `recon compile` before `recon run`.",
     )
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=diagnostic.code,
+            severity=diagnostic.severity,
+            message=diagnostic.message,
+            resource_type=diagnostic.resource_type,
+            hint=diagnostic.hint,
+        ),
+    )
 
 
 def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=COMPILED_CONTRACT_ARTIFACT_INVALID,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="compiled_contract_artifact",
         path=str(path),
         hint="Regenerate compiled contract artifacts with `recon compile`.",
+    )
+
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=diagnostic.code,
+            severity=diagnostic.severity,
+            message="Compiled-contract artifact validation failed.",
+            resource_type=diagnostic.resource_type,
+            hint=diagnostic.hint,
+        ),
     )
