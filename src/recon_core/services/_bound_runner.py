@@ -251,7 +251,7 @@ class _ProjectBoundRunner:
             if self._control is not None:
                 session._set_run_control(self._control)
                 self._control.checkpoint()
-            self._execution_ledger.begin()
+            self._execution_ledger.begin(check.id)
             attempted = True
             session.open()
             if self._control is not None:
