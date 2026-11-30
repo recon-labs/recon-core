@@ -574,6 +574,8 @@ def test_native_controls_never_emit_unknown_setting_or_advisory_names() -> None:
         "nonfinite",
         "wrong_version",
         "unknown_status",
+        "wrong_known_status",
+        "wrong_observed_count",
         "unknown_capability",
         "wrong_exit",
         "wrong_scope_count",
@@ -616,6 +618,13 @@ def test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values(
         candidate["artifact_version"] = 2
     elif variant == "unknown_status":
         record["status"] = "private-status"
+    elif variant == "wrong_known_status":
+        record["status"] = "fail"
+        candidate["summary"]["pass"] = 0
+        candidate["summary"]["fail"] = 1
+        contract["status"] = candidate["reconciliation_status"] = "fail"
+    elif variant == "wrong_observed_count":
+        candidate["execution"]["native_execute_attempts"] = 12
     elif variant == "unknown_capability":
         execution["required_capabilities"] = ["private-capability"]
     elif variant == "wrong_exit":
@@ -668,3 +677,30 @@ def test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values(
     with pytest.raises(ValueError, match="Invalid run result snapshot") as exc:
         projection_module._validate_run_envelope(candidate, outcome=outcome)
     assert "private-" not in str(exc.value)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_snapshot_validation_rejects_known_diagnostic_in_wrong_check() -> None:
+    first = _planned("first")
+    second = _planned("second")
+    record = Diagnostic(
+        code="RC_TEST_UNPROVED",
+        severity=DiagnosticSeverity.WARNING,
+        message="private-warning",
+    )
+    outcome = _outcome(
+        _plan(first, second),
+        _result(replace(_passed(first), diagnostics=(record,)), _passed(second)),
+    )
+    candidate = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    contracts = candidate["contract_results"]
+    assert contracts is not None
+    first_check, second_check = contracts[0]["check_results"]
+    assert len(first_check["diagnostics"]) == 1
+    assert second_check["diagnostics"] == []
+    first_check["diagnostics"], second_check["diagnostics"] = (
+        second_check["diagnostics"],
+        first_check["diagnostics"],
+    )
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection_module._validate_run_envelope(candidate, outcome=outcome)
