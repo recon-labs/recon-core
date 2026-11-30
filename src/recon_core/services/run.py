@@ -357,26 +357,30 @@ class RunService:
         )
 
 
+def _untrusted_loaded_diagnostics(
+    records: tuple[Diagnostic, ...], projected: dict[int, Diagnostic]
+) -> tuple[Diagnostic, ...]:
+    for record in records:
+        if id(record) not in projected:
+            projected[id(record)] = _with_untrusted_run_projection(record)
+    return tuple(projected[id(record)] for record in records)
+
+
 def _untrusted_loaded_checks(result: CompiledCheckLoadResult) -> CompiledCheckLoadResult:
     # An injected loader cannot establish stored-record provenance. Keep each
     # originating event's identity across all levels of this load result.
     projected: dict[int, Diagnostic] = {}
-
-    def mark(records: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-        for record in records:
-            if id(record) not in projected:
-                projected[id(record)] = _with_untrusted_run_projection(record)
-        return tuple(projected[id(record)] for record in records)
-
     return replace(
         result,
-        diagnostics=mark(result.diagnostics),
+        diagnostics=_untrusted_loaded_diagnostics(result.diagnostics, projected),
         artifacts=tuple(
             replace(
                 artifact,
-                diagnostics=mark(artifact.diagnostics),
+                diagnostics=_untrusted_loaded_diagnostics(artifact.diagnostics, projected),
                 checks=tuple(
-                    replace(check, diagnostics=mark(check.diagnostics))
+                    replace(
+                        check, diagnostics=_untrusted_loaded_diagnostics(check.diagnostics, projected)
+                    )
                     for check in artifact.checks
                 ),
             )
@@ -387,18 +391,14 @@ def _untrusted_loaded_checks(result: CompiledCheckLoadResult) -> CompiledCheckLo
 
 def _untrusted_loaded_contracts(result: CompiledContractLoadResult) -> CompiledContractLoadResult:
     projected: dict[int, Diagnostic] = {}
-
-    def mark(records: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-        for record in records:
-            if id(record) not in projected:
-                projected[id(record)] = _with_untrusted_run_projection(record)
-        return tuple(projected[id(record)] for record in records)
-
     return replace(
         result,
-        diagnostics=mark(result.diagnostics),
+        diagnostics=_untrusted_loaded_diagnostics(result.diagnostics, projected),
         artifacts=tuple(
-            replace(artifact, diagnostics=mark(artifact.diagnostics)) for artifact in result.artifacts
+            replace(
+                artifact, diagnostics=_untrusted_loaded_diagnostics(artifact.diagnostics, projected)
+            )
+            for artifact in result.artifacts
         ),
     )
 
