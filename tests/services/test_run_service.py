@@ -1289,7 +1289,14 @@ def test_stop_after_prerequisite_preserves_result_and_finalizes_dependents(
     assert prior.status is status
     if status is CheckStatus.ERROR:
         assert diagnostic in prior.diagnostics
-        assert diagnostic in outcome.service_result.diagnostics
+        assert diagnostic not in outcome.service_result.diagnostics
+        assert sum(
+            d.code == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+            for d in outcome.service_result.diagnostics
+        ) == 1
+        assert sum(
+            d.code == "RC_RUNTIME_RUN_CANCELLED" for d in outcome.service_result.diagnostics
+        ) == 1
     for result in (dependent_result, later):
         assert result.status is CheckStatus.NOT_EXECUTABLE
         assert result.reason_code is CheckReason.RUN_CANCELLED
