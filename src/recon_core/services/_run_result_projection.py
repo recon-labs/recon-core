@@ -321,7 +321,7 @@ def _project_contracts(
     diagnostic_views = outcome.diagnostic_views
     resource_facts = {fact.check_id: fact for fact in outcome.resource_facts}
     attempted_ids = set(outcome.attempted_check_ids)
-    unobserved_attempt = False if outcome.execution_facts.attempted_check_count is not None else None
+    unobserved_attempt = None if outcome.execution_facts.attempted_check_count is None else False
     check_refs = {
         check.check_id: index
         for index, check in enumerate(
