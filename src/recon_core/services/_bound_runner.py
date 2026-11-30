@@ -330,13 +330,13 @@ class _ProjectBoundRunner:
 
         # Attribute only owner-proven events. Repeated references must retain
         # identity; an arbitrary reported diagnostic must not gain provenance.
-        attributed: dict[int, Diagnostic] = {}
+        attributed: dict[int, tuple[Diagnostic, Diagnostic]] = {}
 
         def attribute(diagnostic: Diagnostic) -> Diagnostic:
             if _is_untrusted_run_diagnostic(diagnostic):
                 return diagnostic
             if id(diagnostic) in attributed:
-                return attributed[id(diagnostic)]
+                return attributed[id(diagnostic)][1]
             public = diagnostic._run_public
             if public is None:
                 result_diagnostic = _with_untrusted_run_projection(diagnostic)
@@ -347,7 +347,7 @@ class _ProjectBoundRunner:
                 result_diagnostic = _with_run_projection(
                     replace(diagnostic, hint=hint), replace(public, hint=hint)
                 )
-            attributed[id(diagnostic)] = result_diagnostic
+            attributed[id(diagnostic)] = (diagnostic, result_diagnostic)
             return result_diagnostic
 
         if result.status is CheckStatus.ERROR:
