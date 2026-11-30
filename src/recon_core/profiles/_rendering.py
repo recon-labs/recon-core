@@ -84,7 +84,10 @@ def _render_string(
         diagnostics.append(
             profile_diagnostic(
                 INVALID_PROFILE_CONFIG,
-                f"Connection `{connection_name}` contains unsupported profile template syntax.",
+                "A referenced connection contains unsupported profile template syntax.",
+                private_message=(
+                    f"Connection `{connection_name}` contains unsupported profile template syntax."
+                ),
                 path=profile_path,
                 resource_type="profile_connection",
                 resource_name=connection_name,
@@ -107,7 +110,8 @@ def _render_string(
         diagnostics.append(
             profile_diagnostic(
                 PROFILE_ENV_VAR_MISSING,
-                (
+                "A referenced connection requires a missing environment variable.",
+                private_message=(
                     f"Connection `{connection_name}` references missing environment "
                     f"variable `{env_name}`."
                 ),
