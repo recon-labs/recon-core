@@ -25,7 +25,7 @@ from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _project_run_diagnostic
 from recon_core.services import RunService
-from recon_core.services._run_result_projection import _project_run_scope
+from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -1460,7 +1460,8 @@ def test_invocation_counts_native_attempts_without_inventing_consumption(
     assert facts.actual_disk_bytes is None
     assert facts.actual_transport_bytes is None
     assert facts.actual_cost is None
-    projected = _project_run_scope(outcome)["contract_results"]
+    envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    projected = envelope["contract_results"]
     assert projected is not None
     first, second = (record["execution"] for record in projected[0]["check_results"])
     assert first["attempted"] is True
@@ -1785,7 +1786,8 @@ def test_per_check_release_evidence_distinguishes_cleanup_failures(
         outcome = RunService(start_path=tmp_path)._execute_invocation()
     try:
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
-        records = _project_run_scope(outcome)["contract_results"]
+        envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+        records = envelope["contract_results"]
         assert records is not None
         evidence = records[0]["check_results"][0]["execution"]
         assert evidence["attempted"] is True
