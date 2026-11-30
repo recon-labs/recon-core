@@ -1,7 +1,11 @@
 """Filesystem conformance for the reserved run-result destination."""
 
+import errno
 import json
 import os
+import subprocess
+import sys
+from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 
@@ -238,3 +242,123 @@ def test_publication_overlapping_runs_commit_in_replace_order(tmp_path: Path) ->
     assert json.loads(final.read_text(encoding="utf-8")) == {"invocation_id": "first"}
     writer._prepare_result_destination(target)
     assert not final.exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("fault", ["disk_full", "close", "cleanup"])
+def test_publication_faults_report_owned_cleanup_truthfully(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    destination = writer._prepare_result_destination(target)
+    original_unlink = Path.unlink
+    original_temp = writer.tempfile.NamedTemporaryFile
+
+    def fail_dump(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, "private disk fault")
+
+    @contextmanager
+    def fail_close(*args, **kwargs):
+        with original_temp(*args, **kwargs) as stream:
+            yield stream
+        raise OSError("private close fault")
+
+    def refuse_cleanup(path: Path, missing_ok: bool = False) -> None:
+        if path.name.startswith(".run_results."):
+            raise PermissionError("private cleanup fault")
+        original_unlink(path, missing_ok=missing_ok)
+
+    if fault == "close":
+        monkeypatch.setattr(writer.tempfile, "NamedTemporaryFile", fail_close)
+    else:
+        monkeypatch.setattr(writer.json, "dump", fail_dump)
+    if fault == "cleanup":
+        monkeypatch.setattr(Path, "unlink", refuse_cleanup)
+
+    with pytest.raises(writer._ResultPublicationError) as caught:
+        writer._publish_result(destination, {"invocation_id": "new"})
+    assert caught.value.cleanup_uncertain is (fault == "cleanup")
+    assert "private" not in str(caught.value)
+    assert not destination.final_path.exists()
+    assert len(list(target.iterdir())) == int(fault == "cleanup")
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("change", ["stage", "directory"])
+def test_publication_preserves_unowned_replacements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    root = tmp_path.resolve()
+    target = root / "target"
+    destination = writer._prepare_result_destination(target)
+    original_temp = writer.tempfile.NamedTemporaryFile
+    moved = root / "moved"
+
+    @contextmanager
+    def substitute(*args, **kwargs):
+        with original_temp(*args, **kwargs) as stream:
+            stage = Path(stream.name)
+            yield stream
+        if change == "stage":
+            stage.rename(root / "original-stage")
+            stage.write_text("foreign stage", encoding="utf-8")
+        else:
+            target.rename(moved)
+            target.mkdir()
+            (target / stage.name).write_text("foreign stage", encoding="utf-8")
+
+    monkeypatch.setattr(writer.tempfile, "NamedTemporaryFile", substitute)
+    with pytest.raises(writer._ResultPublicationError) as caught:
+        writer._publish_result(destination, {"invocation_id": "new"})
+    assert caught.value.cleanup_uncertain is True
+    assert not destination.final_path.exists()
+    assert [entry.read_text(encoding="utf-8") for entry in target.iterdir()] == ["foreign stage"]
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_abrupt_exit_leaves_no_partial_final(tmp_path: Path) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    script = """
+import os
+import sys
+from pathlib import Path
+from recon_core.artifacts.run_result_writer import (
+    _prepare_result_destination, _publish_result,
+)
+destination = _prepare_result_destination(Path(sys.argv[1]))
+os.replace = lambda *args: os._exit(73)
+_publish_result(destination, {"invocation_id": "abrupt"})
+"""
+    child = subprocess.run([sys.executable, "-c", script, str(target)], check=False)
+    assert child.returncode == 73
+    final = target / "run_results.json"
+    assert not final.exists()
+    residue = list(target.iterdir())
+    assert len(residue) == 1
+    assert residue[0].name.startswith(".run_results.")
+    destination = writer._prepare_result_destination(target)
+    writer._publish_result(destination, {"invocation_id": "later"})
+    assert residue[0].exists()
+    assert json.loads(final.read_text(encoding="utf-8")) == {"invocation_id": "later"}
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction")
+def test_preflight_rejects_actual_windows_junction(tmp_path: Path) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    root = tmp_path.resolve()
+    actual = root / "actual"
+    actual.mkdir()
+    final = actual / "run_results.json"
+    final.write_text("keep", encoding="utf-8")
+    junction = root / "junction"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(actual)], check=True)
+    try:
+        with pytest.raises(OSError):
+            writer._prepare_result_destination(junction)
+        assert final.read_text(encoding="utf-8") == "keep"
+    finally:
+        junction.rmdir()
