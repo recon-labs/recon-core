@@ -362,3 +362,26 @@ def test_preflight_rejects_actual_windows_junction(tmp_path: Path) -> None:
         assert final.read_text(encoding="utf-8") == "keep"
     finally:
         junction.rmdir()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_requires_open_handle_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    target = tmp_path.resolve()
+    destination = writer._prepare_result_destination(target)
+    foreign = target / "foreign"
+    foreign.write_text("keep", encoding="utf-8")
+    foreign_info = foreign.stat()
+
+    def wrong_identity(fd: int) -> os.stat_result:
+        return foreign_info
+
+    monkeypatch.setattr(writer.os, "fstat", wrong_identity)
+    with pytest.raises(writer._ResultPublicationError) as caught:
+        writer._publish_result(destination, {"invocation_id": "new"})
+    assert caught.value.cleanup_uncertain is True
+    assert not destination.final_path.exists()
+    assert foreign.read_text(encoding="utf-8") == "keep"
+    assert len(list(target.glob(".run_results.*.tmp"))) == 1
