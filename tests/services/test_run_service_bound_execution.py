@@ -15,6 +15,7 @@ from click.testing import CliRunner
 import recon_core.services.run as run_service_module
 from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig
 from recon_core.adapters._local_resource_observation import _LocalObservation
+from recon_core.adapters._project_binding import _NativeResourceFacts
 from recon_core.adapters.duckdb import DuckDbAdapter
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledContractLoader
@@ -1663,3 +1664,52 @@ def test_native_cleanup_cannot_attest_arbitrary_reported_diagnostic(
     assert "private-cleanup" not in repr(result.to_dict())
     assert "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE" in {d.code for d in result.diagnostics}
     assert "RC_ADAPTER_CLOSE_FAILED" not in {d.code for d in result.diagnostics}
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_accounting_does_not_sum_missing_session_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(check_id=name, name=name, operations=row_count_plan())
+            for name in ("first", "second")
+        ],
+    )
+    before = database.read_bytes()
+    original = binding._OwnedDuckDbSession.resource_facts.fget
+    assert original is not None
+    reported: list[_NativeResourceFacts] = []
+
+    def report(session: binding._OwnedDuckDbSession) -> _NativeResourceFacts:
+        assert session.released
+        facts = original(session)
+        reported.append(facts)
+        if len(reported) == 2:
+            raise RuntimeError("private-missing-native-report")
+        return facts
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "resource_facts", property(report))
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    assert len(reported) == 2
+    assert all(f.execute_attempts == f.fetch_attempts == 1 for f in reported)
+    assert outcome.scope_facts.complete is True
+    assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert outcome.run_result is not None
+    assert [c.status for c in outcome.run_result.contract_results[0].check_results] == [
+        CheckStatus.PASS,
+        CheckStatus.ERROR,
+    ]
+    facts = outcome.execution_facts
+    assert facts.attempted_check_count == 2
+    assert facts.peak_active_native_checks == 1
+    assert facts.native_execute_attempts is None
+    assert facts.native_fetch_attempts is None
+    assert "private-missing-native-report" not in repr(outcome.service_result)
+    assert database.read_bytes() == before
