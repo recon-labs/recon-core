@@ -1,8 +1,12 @@
 """Private allowlisted run-result projection; never serialize execution models."""
 
 from collections import Counter
-from typing import Literal, TypedDict
+from datetime import UTC, datetime
+from typing import Final, Literal, Never, TypedDict
+from uuid import UUID
 
+from recon_core._run_control import _StopCause
+from recon_core._version import __version__
 from recon_core.check_engine.models import CheckResult, CheckStatus, RunResult, RunStatus
 from recon_core.compiler.ids import (
     build_check_id,
@@ -16,9 +20,16 @@ from recon_core.services._run_lifecycle import (
     _CompiledRunPlan,
     _dedupe_diagnostics,
     _InvocationOutcome,
+    _InvocationStatus,
     _PlannedCheck,
     _PlannedContract,
+    _RunStage,
 )
+from recon_core.services.results import ExitCategory, exit_code_for
+
+_RUN_RESULTS_TYPE: Final = "run_results"
+_RUN_RESULTS_VERSION: Final = 1
+_RUN_RESULTS_FILENAME: Final = "run_results.json"
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
 
@@ -46,6 +57,8 @@ class _ProjectedCheck(TypedDict):
     blocked_by_refs: list[int]
     missing_prerequisite_count: int
     diagnostics: list[DiagnosticDict]
+    artifact_refs: list[Never]
+    sink_refs: list[Never]
 
 
 class _ProjectedContract(TypedDict):
@@ -64,6 +77,109 @@ class _ScopeProjection(TypedDict):
     summary: dict[str, int] | None
     contract_results: list[_ProjectedContract] | None
     diagnostics: list[DiagnosticDict]
+
+
+class _InvocationProjection(TypedDict):
+    started_at: str
+    finished_at: str
+    elapsed_ns: int
+    stage: str
+    status: str
+    stop_cause: str | None
+    timeout_seconds: int | None
+    exit_category: str
+    exit_code: int
+
+
+class _RunArtifactReference(TypedDict):
+    artifact_type: Literal["run_results"]
+    path: Literal["run_results.json"]
+
+
+class _PublicationProjection(_RunArtifactReference):
+    mode: Literal["local_artifacts"]
+    required: Literal[True]
+    status: Literal["written"]
+
+
+class _PreparedRunEnvelope(_ScopeProjection):
+    """Private snapshot envelope; execution evidence is added before publication."""
+
+    artifact_type: Literal["run_results"]
+    artifact_version: Literal[1]
+    recon_version: str
+    generated_at: str
+    invocation_id: str
+    invocation: _InvocationProjection
+    publication: _PublicationProjection
+    artifact_refs: list[_RunArtifactReference]
+    sink_refs: list[Never]
+
+
+def _prepare_run_envelope(
+    outcome: _InvocationOutcome, *, generated_at: str
+) -> _PreparedRunEnvelope:
+    """Prepare candidate fields, not proof that a snapshot has been committed."""
+    _validate_invocation_metadata(outcome, generated_at)
+    reference: _RunArtifactReference = {
+        "artifact_type": _RUN_RESULTS_TYPE,
+        "path": _RUN_RESULTS_FILENAME,
+    }
+    return {
+        "artifact_type": _RUN_RESULTS_TYPE,
+        "artifact_version": _RUN_RESULTS_VERSION,
+        "recon_version": __version__,
+        "generated_at": generated_at,
+        "invocation_id": outcome.run_id,
+        "invocation": {
+            "started_at": outcome.started_at,
+            "finished_at": outcome.finished_at,
+            "elapsed_ns": outcome.elapsed_ns,
+            "stage": outcome.stage.value,
+            "status": outcome.status.value,
+            "stop_cause": outcome.stop_cause.value if outcome.stop_cause is not None else None,
+            "timeout_seconds": outcome.timeout_seconds,
+            "exit_category": outcome.service_result.exit_category.value,
+            "exit_code": exit_code_for(outcome.service_result.exit_category),
+        },
+        **_project_run_scope(outcome),
+        "publication": {
+            "mode": "local_artifacts",
+            "required": True,
+            "status": "written",
+            **reference,
+        },
+        "artifact_refs": [reference],
+        "sink_refs": [],
+    }
+
+
+def _validate_invocation_metadata(outcome: _InvocationOutcome, generated_at: str) -> None:
+    run_id = outcome.run_id
+    try:
+        if not isinstance(run_id, str) or not run_id.startswith("run-"):
+            raise ValueError
+        if run_id != f"run-{UUID(hex=run_id[4:]).hex}":
+            raise ValueError
+        for timestamp in (outcome.started_at, outcome.finished_at, generated_at):
+            parsed = datetime.fromisoformat(timestamp)
+            if parsed.tzinfo is not UTC or timestamp != parsed.isoformat().replace("+00:00", "Z"):
+                raise ValueError
+    except (ValueError, TypeError):
+        raise ValueError("Invalid run identity or UTC timestamp.") from None
+    if (
+        type(outcome.elapsed_ns) is not int
+        or outcome.elapsed_ns < 0
+        or (
+            outcome.timeout_seconds is not None
+            and (type(outcome.timeout_seconds) is not int or outcome.timeout_seconds <= 0)
+        )
+        or not isinstance(outcome.stage, _RunStage)
+        or not isinstance(outcome.status, _InvocationStatus)
+        or (outcome.stop_cause is not None and not isinstance(outcome.stop_cause, _StopCause))
+        or not isinstance(outcome.service_result.exit_category, ExitCategory)
+    ):
+        raise ValueError("Invalid run lifecycle metadata.")
 
 
 def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
@@ -216,6 +332,8 @@ def _project_check(
         "blocked_by_refs": blocked_by_refs,
         "missing_prerequisite_count": len(check.prerequisites) - len(prerequisite_refs),
         "diagnostics": _project_diagnostics(result.diagnostics, diagnostic_views),
+        "artifact_refs": [],
+        "sink_refs": [],
     }
 
 
