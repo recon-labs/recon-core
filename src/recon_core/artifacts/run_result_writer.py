@@ -47,9 +47,6 @@ def _prepare_result_destination(target_path: Path) -> _ResultDestination:
         raise OSError("Reserved result identity changed.")
     # Portable stat/unlink is not atomic compare-and-delete. Overlap is
     # ordered by actual unlink and replace under the cooperative boundary.
-    try:
-        destination.final_path.unlink()
-    except FileNotFoundError:
-        pass
+    destination.final_path.unlink(missing_ok=True)
     destination.verify()
     return destination
