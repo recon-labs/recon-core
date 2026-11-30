@@ -2,7 +2,18 @@
 
 from collections import Counter
 from datetime import UTC, datetime
-from typing import Final, Literal, Never, TypedDict
+from types import UnionType
+from typing import (
+    Final,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+    Literal,
+    Never,
+    TypedDict,
+    Union,
+)
 from uuid import UUID
 
 from recon_core._run_control import _StopCause
@@ -12,7 +23,14 @@ from recon_core.adapters._project_binding import (
     _NativeAdvisoryCode,
     _NativeControlFact,
 )
-from recon_core.check_engine.models import CheckResult, CheckStatus, RunResult, RunStatus
+from recon_core.check_engine.models import (
+    _aggregate_statuses,
+    CheckReason,
+    CheckResult,
+    CheckStatus,
+    RunResult,
+    RunStatus,
+)
 from recon_core.compiler.ids import (
     build_check_id,
     build_contract_id,
@@ -25,9 +43,10 @@ from recon_core.config._local_resource_policy import (
     _SettingMode,
     _SettingScope,
 )
-from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
+from recon_core.diagnostics.models import Diagnostic, DiagnosticDict, DiagnosticSeverity
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
+    _CleanupStatus,
     _CompiledRunPlan,
     _dedupe_diagnostics,
     _ExecutionFacts,
@@ -211,7 +230,7 @@ def _prepare_run_envelope(
         "artifact_type": _RUN_RESULTS_TYPE,
         "path": _RUN_RESULTS_FILENAME,
     }
-    return {
+    candidate: _PreparedRunEnvelope = {
         "artifact_type": _RUN_RESULTS_TYPE,
         "artifact_version": _RUN_RESULTS_VERSION,
         "recon_version": __version__,
@@ -239,6 +258,8 @@ def _prepare_run_envelope(
         "artifact_refs": [reference],
         "sink_refs": [],
     }
+    _validate_run_envelope(candidate, outcome=outcome)
+    return candidate
 
 
 def _observed_count(value: int | None) -> int | None:
@@ -640,3 +661,297 @@ def _project_native_controls(facts: _CheckResourceFacts | None) -> _NativeContro
             else None
         ),
     }
+
+
+def _matches_snapshot_type(
+    value: object, annotation: object, records: dict[object, dict[str, object]]
+) -> bool:
+    """Check the closed v1 TypedDict shapes; no arbitrary object serialization."""
+    if annotation is int:
+        return type(value) is int and value >= 0
+    if annotation is str or annotation is bool or annotation is type(None):
+        return type(value) is annotation
+    if annotation is Never:
+        return False
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin is Literal:
+        return any(type(value) is type(item) and value == item for item in arguments)
+    if origin is UnionType or origin is Union:
+        return any(_matches_snapshot_type(value, item, records) for item in arguments)
+    if origin is list:
+        return type(value) is list and all(
+            _matches_snapshot_type(item, arguments[0], records) for item in value
+        )
+    if origin is dict:
+        return type(value) is dict and all(
+            _matches_snapshot_type(key, arguments[0], records)
+            and _matches_snapshot_type(item, arguments[1], records)
+            for key, item in value.items()
+        )
+    if is_typeddict(annotation):
+        if annotation not in records:
+            records[annotation] = get_type_hints(annotation)
+        fields = records[annotation]
+        return type(value) is dict and value.keys() == fields.keys() and all(
+            _matches_snapshot_type(value[key], field, records) for key, field in fields.items()
+        )
+    return False
+
+
+def _require_snapshot(valid: bool) -> None:
+    if not valid:
+        # The rejected value itself may contain private execution data.
+        raise ValueError("Invalid run result snapshot.")
+
+
+def _validate_run_envelope(
+    candidate: _PreparedRunEnvelope, *, outcome: _InvocationOutcome
+) -> None:
+    """Validate the prepared v1 candidate at the boundary, not persisted input."""
+    _require_snapshot(_matches_snapshot_type(candidate, _PreparedRunEnvelope, {}))
+    _validate_invocation_metadata(outcome, candidate["generated_at"])
+    invocation = candidate["invocation"]
+    _require_snapshot(
+        candidate["recon_version"] == __version__
+        and candidate["invocation_id"] == outcome.run_id
+        and invocation["started_at"] == outcome.started_at
+        and invocation["finished_at"] == outcome.finished_at
+        and invocation["elapsed_ns"] == outcome.elapsed_ns
+        and invocation["stage"] == outcome.stage.value
+        and invocation["status"] == outcome.status.value
+        and invocation["stop_cause"] == (
+            outcome.stop_cause.value if outcome.stop_cause is not None else None
+        )
+        and invocation["timeout_seconds"] == outcome.timeout_seconds
+        and invocation["exit_category"] == outcome.service_result.exit_category.value
+        and invocation["exit_code"] == exit_code_for(outcome.service_result.exit_category)
+        and candidate["artifact_refs"] == [
+            {"artifact_type": _RUN_RESULTS_TYPE, "path": _RUN_RESULTS_FILENAME}
+        ]
+        and candidate["project_name"] == _canonical_name(outcome.project_name)
+    )
+    # Shape checks are not proof of diagnostic provenance. Compare only against
+    # the already finalized owner-attested views, never infer safety from codes.
+    public_diagnostics = [record.to_dict() for record in outcome.service_result.diagnostics]
+    _require_snapshot(candidate["diagnostics"] == public_diagnostics)
+    known_diagnostics = {
+        _diagnostic_key(record.to_dict())
+        for record in (*outcome.diagnostic_views.values(), *outcome.service_result.diagnostics)
+    }
+    _validate_snapshot_diagnostics(candidate["diagnostics"], known_diagnostics)
+    _validate_snapshot_scope(candidate, outcome, known_diagnostics)
+
+
+def _diagnostic_key(record: DiagnosticDict) -> tuple[object, ...]:
+    return (
+        record["code"],
+        record["severity"],
+        record["message"],
+        record["resource_type"],
+        record["resource_name"],
+        record["path"],
+        record["line"],
+        record["column"],
+        record["hint"],
+    )
+
+
+def _validate_snapshot_diagnostics(
+    records: list[DiagnosticDict], known: set[tuple[object, ...]]
+) -> None:
+    for record in records:
+        _require_snapshot(
+            _diagnostic_key(record) in known
+            and record["severity"] in _DIAGNOSTIC_SEVERITIES
+            and bool(record["code"])
+            and bool(record["message"].strip())
+            and (record["line"] is None or record["line"] > 0)
+            and (record["column"] is None or record["column"] > 0)
+        )
+
+
+def _validate_snapshot_scope(
+    candidate: _PreparedRunEnvelope,
+    outcome: _InvocationOutcome,
+    known_diagnostics: set[tuple[object, ...]],
+) -> None:
+    scope = candidate["scope"]
+    facts = outcome.scope_facts
+    plan = outcome.plan
+    _require_snapshot(
+        scope["kind"] == ("whole_compiled" if plan is not None else "unknown")
+        and scope["planned_contract_count"] == facts.planned_contract_count
+        and scope["planned_check_count"] == facts.planned_check_count
+        and scope["complete"] is facts.complete
+    )
+    contracts = candidate["contract_results"]
+    if contracts is None:
+        _require_snapshot(facts.complete is not True)
+        empty = plan is None and outcome.run_result is None and facts.planned_check_count == 0
+        _require_snapshot(
+            scope["finalized_check_count"] == (0 if empty else None)
+            and scope["executed_check_count"] == (0 if empty else None)
+            and candidate["reconciliation_status"] == (
+                RunStatus.NO_CHECKS.value if empty else None
+            )
+            and candidate["summary"] == (
+                {status.value: 0 for status in CheckStatus} if empty else None
+            )
+        )
+        return
+
+    if plan is None or facts.complete is not True:
+        raise ValueError("Invalid run result snapshot.")
+    _require_snapshot(len(contracts) == len(plan.contracts))
+    check_count = sum(len(contract["check_results"]) for contract in contracts)
+    counts: Counter[str] = Counter()
+    contract_statuses: list[RunStatus] = []
+    executed = 0
+    check_ref = 0
+    check_refs = {
+        check.check_id: index
+        for index, check in enumerate(
+            (check for contract in plan.contracts for check in contract.checks), start=1
+        )
+    }
+    for ordinal, (contract, planned) in enumerate(
+        zip(contracts, plan.contracts, strict=True), start=1
+    ):
+        contract_id = _canonical_contract_id(candidate["project_name"], planned)
+        contract_name = planned.contract_name if contract_id is not None else None
+        _require_snapshot(
+            contract["contract_ref"] == ordinal
+            and contract["contract_id"] == contract_id
+            and contract["contract_name"] == contract_name
+            and len(contract["check_results"]) == len(planned.checks)
+        )
+        _validate_snapshot_diagnostics(contract["diagnostics"], known_diagnostics)
+        statuses: list[RunStatus] = []
+        for check, planned_check in zip(contract["check_results"], planned.checks, strict=True):
+            check_ref += 1
+            check_id = _canonical_check_id(candidate["project_name"], contract_name, planned_check)
+            prerequisites = [
+                check_refs[prerequisite]
+                for prerequisite in planned_check.prerequisites
+                if prerequisite in check_refs
+            ]
+            _require_snapshot(
+                check["check_ref"] == check_ref
+                and check["check_id"] == check_id
+                and check["name"] == (planned_check.name if check_id is not None else None)
+                and check["check_type"] == (
+                    planned_check.check_type
+                    if planned_check.check_type in _KNOWN_CHECK_TYPES else None
+                )
+                and check["status"] in _CHECK_STATUSES
+                and check["severity"] in {"error", "warn", "info"}
+                and (check["reason_code"] is None or check["reason_code"] in _CHECK_REASONS)
+                and check["prerequisite_refs"] == prerequisites
+                and set(check["blocked_by_refs"]).issubset(prerequisites)
+                and check["missing_prerequisite_count"] == (
+                    len(planned_check.prerequisites) - len(prerequisites)
+                )
+            )
+            counts[check["status"]] += 1
+            executed += int(check["executed"])
+            statuses.append(RunStatus(check["status"]))
+            _validate_snapshot_diagnostics(check["diagnostics"], known_diagnostics)
+            _validate_check_execution(check["execution"])
+        status = _aggregate_statuses(tuple(statuses))
+        _require_snapshot(contract["status"] == status.value)
+        contract_statuses.append(status)
+    _require_snapshot(
+        check_ref == check_count == facts.planned_check_count == facts.finalized_check_count
+        and scope["finalized_check_count"] == check_count
+        and scope["executed_check_count"] == executed == facts.executed_check_count
+        and candidate["summary"] == {status.value: counts[status.value] for status in CheckStatus}
+        and candidate["reconciliation_status"] == _aggregate_statuses(tuple(contract_statuses)).value
+    )
+
+
+_CHECK_STATUSES = frozenset(status.value for status in CheckStatus)
+_CHECK_REASONS = frozenset(reason.value for reason in CheckReason)
+_ADMISSIONS = frozenset(admission.value for admission in _NativeAdmission)
+_CLEANUP_STATUSES = frozenset(status.value for status in _CleanupStatus)
+_ESTIMATES = frozenset(estimate.value for estimate in _EstimateAvailability)
+_DIAGNOSTIC_SEVERITIES = frozenset(severity.value for severity in DiagnosticSeverity)
+
+
+def _validate_check_execution(execution: _CheckExecutionProjection) -> None:
+    capabilities = execution["required_capabilities"]
+    _require_snapshot(
+        (capabilities is None or all(name in _KNOWN_CAPABILITIES for name in capabilities))
+        and (capabilities is None) == (execution["unknown_required_capability_count"] is None)
+        and (
+            execution["preliminary_reason"] is None
+            or execution["preliminary_reason"] in _CHECK_REASONS
+        )
+        and (execution["admission"] is None or execution["admission"] in _ADMISSIONS)
+        and (
+            execution["cleanup_status"] is None or execution["cleanup_status"] in _CLEANUP_STATUSES
+        )
+        and (
+            execution["placement"] is None
+            or execution["admission"] == _NativeAdmission.VERIFIED.value
+        )
+    )
+    controls = execution["native_controls"]
+    if controls is None:
+        return
+    for policy in (controls["source_policy"], controls["target_policy"]):
+        if policy is not None:
+            _validate_snapshot_policy(policy)
+    for control, unit in (
+        (controls["memory"], "bytes"),
+        (controls["threads"], "threads"),
+        (controls["spill"], "bytes"),
+    ):
+        if control is not None:
+            lower, upper = control["reported_lower"], control["reported_upper"]
+            _require_snapshot(
+                control["unit"] == unit
+                and (lower is None or upper is None or lower <= upper)
+                and any(
+                    value is not None
+                    for value in (
+                        control["requested"],
+                        control["adjusted"],
+                        control["assignment"],
+                        lower,
+                        upper,
+                    )
+                )
+            )
+    _require_snapshot(
+        (controls["estimate"] is None or controls["estimate"] in _ESTIMATES)
+        and (
+            controls["advisory_codes"] is None
+            or all(code in _KNOWN_NATIVE_ADVISORIES for code in controls["advisory_codes"])
+        )
+    )
+
+
+def _validate_snapshot_policy(policy: list[_PolicySettingProjection]) -> None:
+    seen: set[str] = set()
+    for record in policy:
+        setting = record["setting"]
+        mode = record["mode"]
+        value = record["requested_value"]
+        _require_snapshot(
+            setting not in seen
+            and mode in _SETTING_MODES.get(setting, ())
+            and record["scope"] in _SETTING_SCOPES
+        )
+        seen.add(setting)
+        if mode == _SettingMode.PERCENT.value:
+            _require_snapshot(value is not None and 0 < value <= 100 and record["unit"] == "percent")
+        elif mode == _SettingMode.FIXED.value:
+            _require_snapshot(
+                value is not None and value > 0 and record["unit"] == _FIXED_UNITS[setting]
+            )
+        else:
+            _require_snapshot(value is None and record["unit"] is None)
+
+
+_SETTING_SCOPES = frozenset(scope.value for scope in _SettingScope)
