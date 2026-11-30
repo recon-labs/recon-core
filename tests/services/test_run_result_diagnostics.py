@@ -304,14 +304,14 @@ def test_run_preserves_distinct_equal_engine_diagnostic_events(tmp_path: Path) -
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("variant", ["query", "relation", "invalid_control", "stop"])
-def test_runtime_owner_diagnostics_are_attested_and_private(
-    tmp_path: Path, variant: str
-) -> None:
+def test_runtime_owner_diagnostics_are_attested_and_private(tmp_path: Path, variant: str) -> None:
     write_project(tmp_path)
     if variant == "query":
         write_compiled_checks(
             tmp_path,
-            checks=[_compiled_check_payload(name="private-check-name", operations=row_count_plan())],
+            checks=[
+                _compiled_check_payload(name="private-check-name", operations=row_count_plan())
+            ],
         )
         write_compiled_contract(tmp_path, source_relation=None, source_query="select 'private-sql'")
     elif variant == "relation":
