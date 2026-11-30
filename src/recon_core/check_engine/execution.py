@@ -28,9 +28,9 @@ from recon_core.check_engine.execution_support import (
     has_materialization_policy,
     has_reserved_value,
     missing_sql_renderer_result,
-    _runtime_check_diagnostic,
     not_executable_result,
     relation_from_name,
+    _runtime_check_diagnostic,
     safe_string_attribute,
     same_connection_context,
     strict_int,
@@ -457,7 +457,9 @@ def _render_compare_counts_query(
                         message="Adapter SQL rendering returned an invalid row-count plan.",
                         resource_type="compiled_check",
                         resource_name=f"{check.contract_name}.{check.name}",
-                        hint="The final rendered row-count step must be a compare_counts operation.",
+                        hint=(
+                            "The final rendered row-count step must be a compare_counts operation."
+                        ),
                     ),
                 ),
             ),
