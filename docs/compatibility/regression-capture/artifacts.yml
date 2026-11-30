@@ -49,6 +49,9 @@ captures:
       - tests/artifacts/test_run_result_writer.py::test_publication_abrupt_exit_leaves_no_partial_final
       - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_actual_windows_junction
       - tests/artifacts/test_run_result_writer.py::test_publication_requires_open_handle_identity
+      - tests/services/test_run_result_publication.py::test_public_run_publishes_current_missing_compiled_failure
+      - tests/services/test_run_result_publication.py::test_public_run_preflight_failure_blocks_compiled_loading
+      - tests/services/test_run_result_publication.py::test_public_run_preset_stop_does_not_invalidate_unknown_destination
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
