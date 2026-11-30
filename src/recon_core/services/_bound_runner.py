@@ -32,6 +32,7 @@ from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _is_untrusted_run_diagnostic
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
@@ -322,6 +323,9 @@ class _ProjectBoundRunner:
         # Preserve distinct fixed, non-identifying per-session diagnostics across
         # the service's diagnostic deduplication boundary.
         def attribute(diagnostic: Diagnostic) -> Diagnostic:
+            if _is_untrusted_run_diagnostic(diagnostic):
+                # Persisted text is not evidence of a native session event.
+                return diagnostic
             return replace(diagnostic, hint=f"Native session #{session_number}: inspect locally.")
 
         if result.status is CheckStatus.ERROR:
