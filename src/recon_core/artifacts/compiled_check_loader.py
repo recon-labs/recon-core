@@ -1,7 +1,7 @@
 """Compiled checks artifact loader for the first run boundary."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, cast
 
@@ -83,6 +83,7 @@ class CompiledCheckLoadResult:
 
     artifacts: tuple[LoadedCompiledChecksArtifact, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
+    _known_empty_scope: bool = field(default=False, repr=False, compare=False, kw_only=True)
 
     @property
     def succeeded(self) -> bool:
@@ -118,7 +119,8 @@ class CompiledCheckLoader:
         artifact_paths = tuple(sorted(compiled_checks_dir.glob("*.yml")))
         if not artifact_paths:
             return CompiledCheckLoadResult(
-                diagnostics=(_no_compiled_checks_diagnostic(compiled_checks_dir),)
+                diagnostics=(_no_compiled_checks_diagnostic(compiled_checks_dir),),
+                _known_empty_scope=True,
             )
 
         artifacts: list[LoadedCompiledChecksArtifact] = []
@@ -143,7 +145,8 @@ class CompiledCheckLoader:
         if not any(artifact.checks for artifact in artifacts):
             empty_scope_path = artifacts[0].path if len(artifacts) == 1 else compiled_checks_dir
             return CompiledCheckLoadResult(
-                diagnostics=(_no_compiled_checks_diagnostic(empty_scope_path),)
+                diagnostics=(_no_compiled_checks_diagnostic(empty_scope_path),),
+                _known_empty_scope=True,
             )
 
         return CompiledCheckLoadResult(
@@ -650,7 +653,6 @@ def _no_compiled_checks_diagnostic(path: Path) -> Diagnostic:
         path=str(path),
         hint="Run `recon compile` and confirm at least one check compiles.",
     )
-
     return _with_run_projection(
         diagnostic,
         Diagnostic(
