@@ -390,6 +390,8 @@ class _OwnedDuckDbSession:
         self._lease: _BindingLease | None = None
         self._transaction = False
         self._released = True
+        self._native_released: bool | None = None
+        self._scratch_release: bool | None = None
         self._cleanup: tuple[Diagnostic, ...] | None = None
         self._advisories: tuple[Diagnostic, ...] = ()
         self._resource_targets: _LocalResourceTargets | None = None
@@ -448,6 +450,8 @@ class _OwnedDuckDbSession:
             advisory_codes=tuple(dict.fromkeys(d.code for d in self._advisories)),
             execute_attempts=self._execute_attempts,
             fetch_attempts=self._fetch_attempts,
+            native_released=self._native_released,
+            scratch_release=self._scratch_release,
         )
 
     def _adaptive_native_request(
@@ -830,6 +834,8 @@ class _OwnedDuckDbSession:
         self._lease = None
         self._invalidated = True
         diagnostics: list[Diagnostic] = []
+        had_handles = self._connection is not None or self._guard is not None
+        had_scratch = self._scratch is not None
         if self._connection is not None:
             try:
                 if self._transaction:
@@ -873,6 +879,10 @@ class _OwnedDuckDbSession:
                 )
             else:
                 self._scratch = None
+        if had_handles:
+            self._native_released = self._connection is None and self._guard is None
+        if had_scratch:
+            self._scratch_release = self._scratch is None
         self._released = self._connection is None and self._guard is None and self._scratch is None
         self._cleanup = tuple(diagnostics)
         return self._cleanup
