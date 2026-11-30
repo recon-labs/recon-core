@@ -10,6 +10,7 @@ from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
 from recon_core.adapters.models import QueryResult, Relation
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 # Temporary compatibility limit, not a calibrated resource ceiling.
@@ -37,12 +38,14 @@ class _BoundSessionError(RuntimeError):
 
 
 def _diagnostic(code: str, message: str) -> Diagnostic:
-    return Diagnostic(
+    """Construct a native-owner diagnostic from the fixed internal failure wording."""
+    diagnostic = Diagnostic(
         code=code,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="adapter",
     )
+    return _with_run_projection(diagnostic, diagnostic)
 
 
 def _proof_error() -> _BoundSessionError:
