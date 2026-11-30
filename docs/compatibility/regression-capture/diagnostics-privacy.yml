@@ -128,6 +128,7 @@ captures:
       - tests/services/test_run_result_projection.py::test_native_accounting_missing_attempt_evidence_is_not_zero_or_partial
       - tests/services/test_run_result_projection.py::test_prepared_envelope_distinguishes_native_counts_from_physical_usage
       - tests/services/test_run_result_projection.py::test_native_accounting_matches_attempted_ids_and_validates_each_counter
+      - tests/services/test_run_service_bound_execution.py::test_native_accounting_does_not_sum_missing_session_report
       - tests/services/test_run_result_diagnostics.py::test_run_rejects_persisted_known_code_diagnostic_text
       - tests/services/test_run_result_diagnostics.py::test_run_project_discovery_does_not_publish_start_path
       - tests/services/test_run_result_diagnostics.py::test_run_injected_loader_cannot_claim_known_empty_by_diagnostic_code
