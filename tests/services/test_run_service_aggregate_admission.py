@@ -76,10 +76,8 @@ class _NativeSessionTrace:
             if self.failures.get(index) == "close":
                 # Simulate failed rollback with confirmed release, not a leaked handle.
                 return diagnostics + (
-                    Diagnostic(
-                        code="RC_ADAPTER_CLOSE_FAILED",
-                        severity=DiagnosticSeverity.ERROR,
-                        message="Read-only transaction cleanup failed.",
+                    binding._diagnostic(
+                        "RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."
                     ),
                 )
             return diagnostics
