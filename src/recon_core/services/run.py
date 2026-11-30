@@ -46,7 +46,6 @@ from recon_core.adapters.runtime_setup import (
 )
 from recon_core.artifacts import (
     COMPILED_CHECK_ARTIFACT_INVALID,
-    NO_COMPILED_CHECKS,
     CompiledCheckLoader,
     CompiledCheckLoadResult,
     CompiledContractLoader,
@@ -96,6 +95,11 @@ from recon_core.check_engine.scan_budget import (
 from recon_core.compiler.models import RenderingStatus
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _is_untrusted_run_diagnostic,
+    _project_run_diagnostic,
+    _with_untrusted_run_projection,
+)
 from recon_core.profiles import load_selected_profile_for_connection_names
 from recon_core.profiles.connection_references import (
     referenced_connection_names_from_compiled_contracts,
@@ -221,6 +225,17 @@ class RunService:
             stop_cause = invocation.control.seal() if invocation.control is not None else None
         if stop_cause is not None:
             service_result = _with_stop_result(service_result, stop_cause)
+        # C3 owner migration: apply attested views at the existing run boundary.
+        # Remaining legacy producers must be migrated before default-deny is enabled.
+        service_result = replace(
+            service_result,
+            diagnostics=tuple(
+                _project_run_diagnostic(diagnostic, ordinal=ordinal)
+                if diagnostic._run_public is not None
+                else diagnostic
+                for ordinal, diagnostic in enumerate(service_result.diagnostics, start=1)
+            ),
+        )
         return invocation.finish(
             finished_at=_utc_timestamp(),
             finished_ns=monotonic_ns(),
@@ -249,14 +264,19 @@ class RunService:
         loader = self.loader if self.loader is not None else CompiledCheckLoader()
         load_result = loader.load(context.paths.target_path)
         if not load_result.succeeded:
+            trusted_loader = type(loader) is CompiledCheckLoader
             invocation.known_empty_scope = (
-                not load_result.artifacts
-                and bool(load_result.diagnostics)
-                and all(
-                    diagnostic.code == NO_COMPILED_CHECKS for diagnostic in load_result.diagnostics
-                )
+                trusted_loader and not load_result.artifacts and load_result._known_empty_scope
             )
-            return _load_failure_result(load_result)
+            if not trusted_loader:
+                load_result = replace(
+                    load_result,
+                    diagnostics=tuple(
+                        _with_untrusted_run_projection(diagnostic)
+                        for diagnostic in load_result.diagnostics
+                    ),
+                )
+            return _load_failure_result(load_result, known_empty=invocation.known_empty_scope)
 
         if any(artifact.project_name != context.config.name for artifact in load_result.artifacts):
             return _load_failure_result(
@@ -286,6 +306,14 @@ class RunService:
                 context.paths.target_path, load_result.artifacts
             )
         if not contract_load_result.succeeded:
+            if self.contract_loader is not None:
+                contract_load_result = replace(
+                    contract_load_result,
+                    diagnostics=tuple(
+                        _with_untrusted_run_projection(diagnostic)
+                        for diagnostic in contract_load_result.diagnostics
+                    ),
+                )
             return _compiled_contract_load_failure_result(contract_load_result)
 
         invocation.plan = _CompiledRunPlan.from_artifacts(
@@ -1110,9 +1138,11 @@ def _same_connection_context(left: ConnectionConfig, right: ConnectionConfig) ->
     return left.type == right.type and left.config == right.config
 
 
-def _load_failure_result(load_result: CompiledCheckLoadResult) -> ServiceResult:
+def _load_failure_result(
+    load_result: CompiledCheckLoadResult, *, known_empty: bool = False
+) -> ServiceResult:
     message = "Compiled-check artifacts could not be loaded."
-    if any(diagnostic.code == NO_COMPILED_CHECKS for diagnostic in load_result.diagnostics):
+    if known_empty:
         message = "No compiled checks are available."
     return ServiceResult(
         exit_category=ExitCategory.RUNTIME_ERROR,
@@ -1262,16 +1292,22 @@ def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic
     unique: list[Diagnostic] = []
     seen: set[tuple[object, ...]] = set()
     for diagnostic in diagnostics:
+        # A persisted record may occur at both run and contract level. Collapse
+        # only the same untrusted event object, not equal distinct records.
         key = (
-            diagnostic.code,
-            diagnostic.severity,
-            diagnostic.message,
-            diagnostic.resource_type,
-            diagnostic.resource_name,
-            diagnostic.path,
-            diagnostic.line,
-            diagnostic.column,
-            diagnostic.hint,
+            (id(diagnostic),)
+            if _is_untrusted_run_diagnostic(diagnostic)
+            else (
+                diagnostic.code,
+                diagnostic.severity,
+                diagnostic.message,
+                diagnostic.resource_type,
+                diagnostic.resource_name,
+                diagnostic.path,
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.hint,
+            )
         )
         if key in seen:
             continue
