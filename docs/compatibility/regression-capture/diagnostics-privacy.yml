@@ -138,6 +138,7 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_invalid_result_owner_preserves_reason_without_raw_values
       - tests/services/test_run_result_diagnostics.py::test_scan_policy_owner_preserves_actual_classification
       - tests/services/test_run_result_diagnostics.py::test_check_failure_and_query_exception_owner_privacy
+      - tests/services/test_run_result_diagnostics.py::test_injected_success_diagnostics_default_to_safe_fallback
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
