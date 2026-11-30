@@ -8,6 +8,7 @@ from threading import Event
 import pytest
 from click.testing import CliRunner
 
+from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig
 from recon_core.artifacts import CompiledCheckLoadResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
@@ -349,3 +350,57 @@ def test_runtime_owner_diagnostics_are_attested_and_private(tmp_path: Path, vari
     assert result.exit_category is category
     assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
     assert "private-" not in json.dumps(result.to_dict())
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ["unknown_type", "factory_exception", "factory_spoof"])
+def test_run_adapter_setup_does_not_trust_private_diagnostic_fields(
+    tmp_path: Path, variant: str
+) -> None:
+    adapter_type = "private-unknown-adapter" if variant == "unknown_type" else "duckdb"
+    write_project(tmp_path, profile="local")
+    write_compiled_checks(tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())])
+    write_compiled_contract(tmp_path)
+    write_profiles(
+        tmp_path,
+        f"""
+profiles:
+  local:
+    target: dev
+    outputs:
+      dev:
+        connections:
+          warehouse:
+            type: {adapter_type}
+            database: warehouse.duckdb
+""",
+    )
+    (tmp_path / "warehouse.duckdb").touch()
+
+    def factory(connection: ConnectionConfig) -> AdapterResolutionResult:
+        if variant == "factory_exception":
+            raise type("PrivateExceptionCanary", (RuntimeError,), {})("private-exception")
+        diagnostic = Diagnostic(
+            code="RC_ADAPTER_RESOLUTION_FAILED",
+            severity=DiagnosticSeverity.ERROR,
+            message="private-factory-message",
+            resource_type="private-resource-type",
+            resource_name="private-resource-name",
+            path="private-path",
+            hint="private-hint",
+        )
+        return AdapterResolutionResult(diagnostics=(diagnostic, diagnostic))
+
+    registry = AdapterRegistry()
+    registry.register("duckdb", factory)
+    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    output = json.dumps(result.to_dict())
+    assert "private-" not in output
+    assert "PrivateExceptionCanary" not in output
+    expected = {
+        "unknown_type": "RC_ADAPTER_UNKNOWN_TYPE",
+        "factory_exception": "RC_ADAPTER_RESOLUTION_FAILED",
+        "factory_spoof": _FALLBACK,
+    }[variant]
+    assert [d.code for d in result.diagnostics] == [expected]
