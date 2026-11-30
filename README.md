@@ -1,12 +1,11 @@
-<h1 align="center">
-  <img src="assets/recon-core-logo.png" alt="Recon Core logo" width="80"><br>
-  Recon Core
+<h1>
+  <img src="assets/recon-core-logo.png" alt="Recon Core logo" width="48" align="middle"> Recon Core
 </h1>
-
-<p align="center"><strong>Your pipeline succeeded. Did your data?</strong></p>
 <p align="center">Open-source Reconciliation as Code for source-target data equivalence.</p>
 <p align="center">Pre-alpha · Python 3.11+ · <a href="LICENSE">Apache-2.0</a> · <a href="https://github.com/recon-labs/recon-core/actions/workflows/ci.yml">CI</a></p>
 <p align="center"><a href="#try-it-locally">Try it locally</a> · <a href="#how-it-works">How it works</a> · <a href="#documentation">Documentation</a></p>
+
+<p align="center"><img src="assets/recon-editorial-hero.jpg" alt="Your pipeline succeeded. Did your data? Define equivalence. Compile explicit checks. Run locally." width="100%"></p>
 
 Recon Core lets you define what two data outputs should agree on in a versioned YAML contract, compile that contract into explicit checks, and run those checks. The goal is repeatable, inspectable reconciliation rather than one-off comparisons.
 
@@ -16,7 +15,7 @@ Recon Core lets you define what two data outputs should agree on in a versioned 
 
 Imagine comparing the output of a transformation before and after a change. Both versions contain four orders, the same order IDs and $500 in total revenue. The regional totals disagree.
 
-<p align="center"><img src="assets/recon-equivalence-example.svg" alt="Synthetic comparison: both totals are $500; East is $300 versus $320 and West is $200 versus $180." width="640"></p>
+<p align="center"><img src="assets/recon-equivalence-example.svg" alt="Synthetic comparison: both totals are $500; East is $300 versus $320 and West is $200 versus $180." width="100%"></p>
 
 | Declared comparison | Source | Target |
 | --- | ---: | ---: |
@@ -114,6 +113,13 @@ with duckdb.connect(os.environ["RECON_DUCKDB_PATH"]) as db:
 ```
 
 Save as `correct_demo.py`, run `python correct_demo.py`, then run `recon run` again. The expected outcome is a passing run for the declared comparisons. Read the run status and diagnostics, not just the exit code: warnings and skipped runs can also return zero.
+
+| Synthetic example | Check outcomes | CLI exit |
+| --- | --- | ---: |
+| Before correction | 8 pass; grouped SUM fails | `1` |
+| After correction | All 9 pass | `0` |
+
+The check counts summarize the declared comparisons; they are not a transcript of the CLI output.
 
 ## How it works
 
