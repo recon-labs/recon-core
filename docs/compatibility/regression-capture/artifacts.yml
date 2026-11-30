@@ -37,6 +37,9 @@ captures:
       - tests/artifacts/test_run_result_writer.py::test_preflight_creates_missing_configured_directory
       - tests/artifacts/test_run_result_writer.py::test_preflight_refuses_unsafe_reserved_entry
       - tests/artifacts/test_run_result_writer.py::test_preflight_refuses_file_as_target_directory
+      - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_redirected_parent
+      - tests/artifacts/test_run_result_writer.py::test_preflight_observed_concurrent_change
+      - tests/artifacts/test_run_result_writer.py::test_preflight_preserves_snapshot_on_unlink_failure
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
