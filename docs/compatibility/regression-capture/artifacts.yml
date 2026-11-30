@@ -44,6 +44,10 @@ captures:
       - tests/artifacts/test_run_result_writer.py::test_publication_rejects_non_json_without_final_or_residue
       - tests/artifacts/test_run_result_writer.py::test_publication_failed_replace_preserves_other_committed_snapshot
       - tests/artifacts/test_run_result_writer.py::test_publication_overlapping_runs_commit_in_replace_order
+      - tests/artifacts/test_run_result_writer.py::test_publication_faults_report_owned_cleanup_truthfully
+      - tests/artifacts/test_run_result_writer.py::test_publication_preserves_unowned_replacements
+      - tests/artifacts/test_run_result_writer.py::test_publication_abrupt_exit_leaves_no_partial_final
+      - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_actual_windows_junction
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
