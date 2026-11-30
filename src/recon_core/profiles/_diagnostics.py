@@ -1,6 +1,9 @@
 """Profile loading diagnostics."""
 
+from dataclasses import replace
+
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles.models import ProfileLoadResult
 
 PROFILE_FILE_NOT_FOUND = "RC_CONFIG_PROFILE_FILE_NOT_FOUND"
@@ -43,15 +46,21 @@ def profile_diagnostic(
     line: int | None = None,
     column: int | None = None,
     hint: str | None = None,
+    private_message: str | None = None,
 ) -> Diagnostic:
-    return Diagnostic(
+    public = Diagnostic(
         code=code,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type=resource_type,
-        resource_name=resource_name,
-        path=path,
         line=line,
         column=column,
         hint=hint,
     )
+    diagnostic = replace(
+        public,
+        message=private_message if private_message is not None else message,
+        resource_name=resource_name,
+        path=path,
+    )
+    return _with_run_projection(diagnostic, public)
