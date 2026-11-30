@@ -99,13 +99,13 @@ from recon_core.project import ProjectContext, load_project_context
 from recon_core.services._bound_runner import _ProjectBoundRunner
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
+    _collect_run_diagnostics,
     _CompiledRunPlan,
+    _dedupe_diagnostics,
     _ExecutionLedger,
     _InvocationOutcome,
     _RunInvocation,
     _RunStage,
-    _collect_run_diagnostics,
-    _dedupe_diagnostics,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
 
