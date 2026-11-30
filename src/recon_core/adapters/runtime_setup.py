@@ -1,6 +1,6 @@
 """Runtime adapter setup validation for execution phases."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.capabilities import AdapterCapabilities, validate_required_capabilities
@@ -13,6 +13,7 @@ from recon_core.adapters.registry import (
     validate_adapter_api_compatibility,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.profiles import ConnectionConfig
 
 ADAPTER_TYPE_MISMATCH = "RC_ADAPTER_TYPE_MISMATCH"
@@ -138,24 +139,31 @@ def _adapter_capabilities(
         capabilities = adapter.capabilities()
     except Exception as exc:
         return None, (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` failed to declare runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint=_capability_exception_hint(exc),
+            _runtime_setup_diagnostic(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` failed to declare runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint=_capability_exception_hint(exc),
+                ),
+                "Adapter failed to declare runtime capabilities.",
+                public_hint="Inspect adapter capability declaration locally.",
             ),
         )
     if not isinstance(capabilities, AdapterCapabilities):
         return None, (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` returned invalid runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint="Return an AdapterCapabilities instance from adapter.capabilities().",
+            _runtime_setup_diagnostic(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` returned invalid runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint="Return an AdapterCapabilities instance from adapter.capabilities().",
+                ),
+                "Adapter returned invalid runtime capabilities.",
             ),
         )
     return capabilities, ()
@@ -175,13 +183,17 @@ def _required_capability_diagnostics(
         )
     except Exception as exc:
         return (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=f"Adapter `{adapter_type}` declared invalid runtime capabilities.",
-                resource_type="adapter_capability",
-                resource_name=adapter_type,
-                hint=_capability_exception_hint(exc),
+            _runtime_setup_diagnostic(
+                Diagnostic(
+                    code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=f"Adapter `{adapter_type}` declared invalid runtime capabilities.",
+                    resource_type="adapter_capability",
+                    resource_name=adapter_type,
+                    hint=_capability_exception_hint(exc),
+                ),
+                "Adapter declared invalid runtime capabilities.",
+                public_hint="Inspect adapter capability declaration locally.",
             ),
         )
 
@@ -198,19 +210,22 @@ def _unique_capabilities(capabilities: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _adapter_type_mismatch_diagnostic(connection: ConnectionConfig) -> Diagnostic:
-    return Diagnostic(
-        code=ADAPTER_TYPE_MISMATCH,
-        severity=DiagnosticSeverity.ERROR,
-        message=(
-            f"Adapter factory for profile type `{connection.type}` returned adapter "
-            "metadata that does not match the profile connection type."
+    return _runtime_setup_diagnostic(
+        Diagnostic(
+            code=ADAPTER_TYPE_MISMATCH,
+            severity=DiagnosticSeverity.ERROR,
+            message=(
+                f"Adapter factory for profile type `{connection.type}` returned adapter "
+                "metadata that does not match the profile connection type."
+            ),
+            resource_type="adapter",
+            resource_name=connection.type,
+            hint=(
+                "Register the adapter under its declared adapter type or update the "
+                "adapter's `adapter_type` metadata to match the profile `type`."
+            ),
         ),
-        resource_type="adapter",
-        resource_name=connection.type,
-        hint=(
-            "Register the adapter under its declared adapter type or update the "
-            "adapter's `adapter_type` metadata to match the profile `type`."
-        ),
+        "Adapter metadata does not match the profile connection type.",
     )
 
 
@@ -225,4 +240,18 @@ def _capability_exception_hint(exc: Exception) -> str:
         f"Adapter capability declaration raised {type(exc).__name__}. Raw adapter error "
         "text was suppressed because runtime adapter diagnostics must not expose "
         "rendered connection config."
+    )
+
+
+def _runtime_setup_diagnostic(
+    diagnostic: Diagnostic, public_message: str, *, public_hint: str | None = None
+) -> Diagnostic:
+    return _with_run_projection(
+        diagnostic,
+        replace(
+            diagnostic,
+            message=public_message,
+            resource_name=None,
+            hint=public_hint if public_hint is not None else diagnostic.hint,
+        ),
     )
