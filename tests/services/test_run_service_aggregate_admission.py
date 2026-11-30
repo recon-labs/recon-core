@@ -1312,7 +1312,7 @@ def test_aggregate_factory_diagnostics_do_not_publish_private_data(
     registry.register("duckdb", factory)
     result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
-    assert "RC_ADAPTER_RESOLUTION_FAILED" in {d.code for d in result.diagnostics}
+    assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"]
     for token in ("private-factory", "qa.source_customers", "private-group-key"):
         assert token not in _service_result_text(result)
     _assert_no_runtime_outputs(tmp_path)
