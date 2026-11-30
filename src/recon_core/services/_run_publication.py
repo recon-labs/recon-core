@@ -46,7 +46,9 @@ def _finalize_run_publication(
     category = primary.exit_category
     diagnostics = primary.diagnostics
     scope = outcome.scope_facts
-    known_empty = scope.planned_check_count == 0 and outcome.plan is None
+    known_empty = (
+        scope.planned_check_count == 0 and outcome.plan is None and outcome.run_result is None
+    )
     trusted_result = outcome.run_result if scope.complete is True else None
     reconciliation = (
         trusted_result.status.value
@@ -80,6 +82,7 @@ def _finalize_run_publication(
         f"{primary.message or 'Run finished.'}\n"
         f"Invocation: {outcome.run_id}; execution: {outcome.status.value}; "
         f"reconciliation: {reconciliation}; primary: {primary.exit_category.value}; "
+        f"command: {category.value}; "
         f"planned: {_count_label(scope.planned_check_count)}; "
         f"finalized: {_count_label(finalized)}; executed: {_count_label(executed)}; "
         f"attempted: {_count_label(outcome.execution_facts.attempted_check_count)}.\n"
