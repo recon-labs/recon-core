@@ -1259,7 +1259,9 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
     real_open = binding._OwnedDuckDbSession.open
     real_close = binding._OwnedDuckDbSession.close
     real_fetch = binding._ControlledReadCursor.fetchmany
-    cleanup_error = binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed.")
+    cleanup_error = binding._diagnostic(
+        "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
+    )
 
     def open_session(session: binding._OwnedDuckDbSession) -> None:
         real_open(session)
