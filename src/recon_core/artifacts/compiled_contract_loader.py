@@ -549,7 +549,6 @@ def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
         path=str(path),
         hint="Regenerate compiled contract artifacts with `recon compile`.",
     )
-
     return _with_run_projection(
         diagnostic,
         Diagnostic(
