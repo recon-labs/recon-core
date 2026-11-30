@@ -248,7 +248,7 @@ def test_run_service_runs_valid_artifacts_when_another_artifact_has_empty_checks
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
-        "RC_VALIDATE_NO_COMPILED_CHECKS",
+        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE",
         "RC_RUNTIME_MISSING_ENGINE_CAPABILITY",
     ]
 
