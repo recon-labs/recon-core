@@ -6,6 +6,7 @@ from enum import StrEnum
 from recon_core._run_control import _RunControl, _StopCause
 from recon_core.adapters._project_binding import _NativeResourceFacts
 from recon_core.artifacts import LoadedCompiledChecksArtifact
+from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import (
     CheckReason,
     CheckStatus,
@@ -22,6 +23,7 @@ from recon_core.services.results import ExitCategory, ServiceResult
 
 class _RunStage(StrEnum):
     PROJECT_CONFIGURATION = "project_configuration"
+    RESULT_PUBLICATION_PREFLIGHT = "result_publication_preflight"
     COMPILED_CHECKS = "compiled_checks"
     COMPILED_CONTRACTS = "compiled_contracts"
     RUNTIME_SETUP = "runtime_setup"
@@ -286,6 +288,7 @@ class _InvocationOutcome:
     attempted_check_ids: tuple[str, ...] = field(default=(), repr=False)
     stop_cause: _StopCause | None = None
     timeout_seconds: int | None = None
+    result_destination: _ResultDestination | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -302,6 +305,8 @@ class _RunInvocation:
     control: _RunControl | None = field(default=None, repr=False)
     timeout_seconds: int | None = None
     execution_ledger: _ExecutionLedger = field(default_factory=_ExecutionLedger, repr=False)
+    publication_required: bool = False
+    result_destination: _ResultDestination | None = field(default=None, repr=False)
 
     def observe_stop(self) -> _StopCause | None:
         return self.control.observe() if self.control is not None else None
@@ -371,6 +376,7 @@ class _RunInvocation:
             attempted_check_ids=tuple(self.execution_ledger.attempted_check_ids),
             stop_cause=stop_cause,
             timeout_seconds=self.timeout_seconds,
+            result_destination=self.result_destination,
         )
 
 
