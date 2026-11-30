@@ -211,6 +211,7 @@ class _ProjectBoundRunner:
                     diagnostic_code=exc.diagnostic.code,
                     message=exc.diagnostic.message,
                     hint="Inspect the selected resource settings locally.",
+                    originating_diagnostic=exc.diagnostic,
                 )
         if source_policy != target_policy:
             return not_executable_result(
@@ -278,6 +279,7 @@ class _ProjectBoundRunner:
                     diagnostic_code=exc.diagnostic.code,
                     message=exc.diagnostic.message,
                     hint="Inspect the selected resource settings locally.",
+                    originating_diagnostic=exc.diagnostic,
                 )
             else:
                 result = error_result(
