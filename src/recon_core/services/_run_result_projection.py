@@ -7,6 +7,11 @@ from uuid import UUID
 
 from recon_core._run_control import _StopCause
 from recon_core._version import __version__
+from recon_core.adapters._project_binding import (
+    _EstimateAvailability,
+    _NativeAdvisoryCode,
+    _NativeControlFact,
+)
 from recon_core.check_engine.models import CheckResult, CheckStatus, RunResult, RunStatus
 from recon_core.compiler.ids import (
     build_check_id,
@@ -15,6 +20,11 @@ from recon_core.compiler.ids import (
     is_valid_stable_id_part,
 )
 from recon_core.compiler.models import AdapterCapability, CompiledCheckType
+from recon_core.config._local_resource_policy import (
+    _ResourceSettingFact,
+    _SettingMode,
+    _SettingScope,
+)
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
@@ -36,6 +46,7 @@ _RUN_RESULTS_FILENAME: Final = "run_results.json"
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
 _KNOWN_CAPABILITIES = frozenset(capability.value for capability in AdapterCapability)
+_KNOWN_NATIVE_ADVISORIES = frozenset(code.value for code in _NativeAdvisoryCode)
 
 
 class _PublicScope(TypedDict):
@@ -46,6 +57,41 @@ class _PublicScope(TypedDict):
     executed_check_count: int | None
     complete: bool | None
     selection: None
+
+
+_ResourceUnit = Literal["bytes", "threads", "rows", "percent"]
+
+
+class _PolicySettingProjection(TypedDict):
+    setting: str
+    scope: str
+    mode: str
+    requested_value: int | None
+    unit: _ResourceUnit | None
+
+
+class _NativeControlProjection(TypedDict):
+    requested: int | None
+    adjusted: int | None
+    assignment: int | None
+    reported_lower: int | None
+    reported_upper: int | None
+    unit: Literal["bytes", "threads"]
+
+
+class _NativeControlsProjection(TypedDict):
+    source_policy: list[_PolicySettingProjection] | None
+    target_policy: list[_PolicySettingProjection] | None
+    memory: _NativeControlProjection | None
+    threads: _NativeControlProjection | None
+    spill: _NativeControlProjection | None
+    memory_capacity_known: bool | None
+    cpu_capacity_known: bool | None
+    spill_capacity_known: bool | None
+    estimate: str | None
+    readback_verified: bool | None
+    physical_enforcement_proven: Literal[False]
+    advisory_codes: list[str] | None
 
 
 class _CheckExecutionProjection(TypedDict):
@@ -63,6 +109,9 @@ class _CheckExecutionProjection(TypedDict):
     cleanup_status: str | None
     native_execute_attempts: int | None
     native_fetch_attempts: int | None
+    native_interrupt_requested: bool | None
+    native_calls_returned: bool | None
+    native_controls: _NativeControlsProjection | None
 
 
 class _ProjectedCheck(TypedDict):
@@ -139,7 +188,7 @@ class _InvocationExecutionProjection(TypedDict):
 
 
 class _PreparedRunEnvelope(_ScopeProjection):
-    """Private snapshot envelope; per-check evidence remains to be completed."""
+    """Private snapshot candidate; not a publication receipt."""
 
     artifact_type: Literal["run_results"]
     artifact_version: Literal[1]
@@ -452,5 +501,140 @@ def _project_check_execution(
         ),
         "native_fetch_attempts": (
             _observed_count(native.fetch_attempts) if native is not None else None
+        ),
+        "native_interrupt_requested": (
+            _observed_bool(native.native_interrupt_requested) if native is not None else None
+        ),
+        "native_calls_returned": (
+            _observed_bool(native.native_calls_returned) if native is not None else None
+        ),
+        "native_controls": _project_native_controls(facts),
+    }
+
+
+def _observed_bool(value: bool | None) -> bool | None:
+    return value if type(value) is bool else None
+
+
+# Publication units describe the normalized policy facts, not additional policy.
+_FIXED_UNITS: dict[str, _ResourceUnit] = {
+    "managed-memory": "bytes",
+    "threads": "threads",
+    "spill": "bytes",
+    "max-database-mib": "bytes",
+    "warn-estimated-input-rows": "rows",
+}
+_SETTING_MODES = {
+    "managed-memory": frozenset({_SettingMode.AUTO, _SettingMode.FIXED, _SettingMode.PERCENT}),
+    "threads": frozenset({_SettingMode.AUTO, _SettingMode.FIXED}),
+    "spill": frozenset({_SettingMode.AUTO, _SettingMode.FIXED, _SettingMode.PERCENT}),
+    "max-database-mib": frozenset({_SettingMode.NONE, _SettingMode.FIXED}),
+    "warn-estimated-input-rows": frozenset({_SettingMode.NONE, _SettingMode.FIXED}),
+    "scratch-directory": frozenset({_SettingMode.AUTO, _SettingMode.PATH}),
+}
+
+
+def _project_policy(
+    facts: tuple[_ResourceSettingFact, ...] | None,
+) -> list[_PolicySettingProjection] | None:
+    if facts is None:
+        return None
+    settings: list[_PolicySettingProjection] = []
+    seen: set[str] = set()
+    for fact in facts:
+        if (
+            fact.setting in seen
+            or not isinstance(fact.scope, _SettingScope)
+            or not isinstance(fact.mode, _SettingMode)
+            or fact.mode not in _SETTING_MODES.get(fact.setting, ())
+        ):
+            return None
+        seen.add(fact.setting)
+        unit: _ResourceUnit | None = None
+        value: int | None = None
+        if fact.mode in {_SettingMode.FIXED, _SettingMode.PERCENT}:
+            value = _observed_count(fact.requested_value)
+            if value is None or value <= 0:
+                return None
+            if fact.mode is _SettingMode.PERCENT:
+                if value > 100:
+                    return None
+                unit = "percent"
+            else:
+                unit = _FIXED_UNITS[fact.setting]
+        settings.append(
+            {
+                "setting": fact.setting,
+                "scope": fact.scope.value,
+                "mode": fact.mode.value,
+                "requested_value": value,
+                "unit": unit,
+            }
+        )
+    return settings
+
+
+def _project_native_control(
+    fact: _NativeControlFact, unit: Literal["bytes", "threads"]
+) -> _NativeControlProjection | None:
+    requested = _observed_count(fact.requested)
+    adjusted = _observed_count(fact.adjusted)
+    assignment = _observed_count(fact.assignment)
+    lower = _observed_count(fact.reported_lower)
+    upper = _observed_count(fact.reported_upper)
+    if lower is not None and upper is not None and lower > upper:
+        lower = upper = None
+    if all(value is None for value in (requested, adjusted, assignment, lower, upper)):
+        return None
+    return {
+        "requested": requested,
+        "adjusted": adjusted,
+        "assignment": assignment,
+        "reported_lower": lower,
+        "reported_upper": upper,
+        "unit": unit,
+    }
+
+
+def _project_native_controls(facts: _CheckResourceFacts | None) -> _NativeControlsProjection | None:
+    if facts is None:
+        return None
+    native = facts.native
+    source_policy = _project_policy(facts.source_policy)
+    target_policy = _project_policy(facts.target_policy)
+    if native is None and source_policy is None and target_policy is None:
+        return None
+    return {
+        "source_policy": source_policy,
+        "target_policy": target_policy,
+        "memory": _project_native_control(native.memory, "bytes") if native is not None else None,
+        "threads": (
+            _project_native_control(native.threads, "threads") if native is not None else None
+        ),
+        "spill": _project_native_control(native.spill, "bytes") if native is not None else None,
+        "memory_capacity_known": (
+            _observed_bool(native.memory_capacity_known) if native is not None else None
+        ),
+        "cpu_capacity_known": (
+            _observed_bool(native.cpu_capacity_known) if native is not None else None
+        ),
+        "spill_capacity_known": (
+            _observed_bool(native.spill_capacity_known) if native is not None else None
+        ),
+        "estimate": (
+            native.estimate.value
+            if native is not None and isinstance(native.estimate, _EstimateAvailability)
+            else None
+        ),
+        "readback_verified": (
+            _observed_bool(native.readback_verified) if native is not None else None
+        ),
+        "physical_enforcement_proven": False,
+        "advisory_codes": (
+            list(
+                dict.fromkeys(code for code in native.advisory_codes if code in _KNOWN_NATIVE_ADVISORIES)
+            )
+            if native is not None
+            else None
         ),
     }
