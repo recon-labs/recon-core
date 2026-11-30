@@ -16,6 +16,7 @@ import recon_core.services.run as run_service_module
 from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig
 from recon_core.adapters._local_resource_observation import _LocalObservation
 from recon_core.adapters._project_binding import _NativeResourceFacts
+from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
 from recon_core.adapters.duckdb import DuckDbAdapter
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledContractLoader
@@ -1731,3 +1732,66 @@ def test_native_accounting_does_not_sum_missing_session_report(
     assert facts.native_fetch_attempts is None
     assert "private-missing-native-report" not in repr(outcome.service_result)
     assert database.read_bytes() == before
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("failure", ["rollback", "scratch"])
+def test_per_check_release_evidence_distinguishes_cleanup_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    before = database.read_bytes()
+    original_open = binding._OwnedDuckDbSession.open
+    original_cleanup = _CheckScratch.cleanup
+    retained: list[_CheckScratch] = []
+
+    class RollbackFailure:
+        def __init__(self, native: Any) -> None:
+            self.native = native
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def execute(self, statement: str, *args: Any) -> Any:
+            if statement == "ROLLBACK":
+                raise RuntimeError("private-rollback")
+            return self.native.execute(statement, *args)
+
+    def open_session(session: binding._OwnedDuckDbSession) -> None:
+        original_open(session)
+        if failure == "rollback":
+            session._connection = RollbackFailure(session._connection)
+
+    def fail_cleanup(scratch: _CheckScratch, *, native_closed: bool) -> None:
+        assert native_closed
+        retained.append(scratch)
+        raise _ScratchError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
+        if failure == "scratch":
+            patch.setattr(_CheckScratch, "cleanup", fail_cleanup)
+        outcome = RunService(start_path=tmp_path)._execute_invocation()
+    try:
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        records = _project_run_scope(outcome)["contract_results"]
+        assert records is not None
+        evidence = records[0]["check_results"][0]["execution"]
+        assert evidence["attempted"] is True
+        assert evidence["admission"] == "verified"
+        assert evidence["native_released"] is True
+        assert evidence["scratch_release"] is (failure == "rollback")
+        assert evidence["cleanup_status"] == "failed"
+        assert evidence["native_execute_attempts"] == 1
+        assert evidence["native_fetch_attempts"] == 1
+        assert "private-rollback" not in repr(records)
+        assert database.read_bytes() == before
+        assert len(retained) == (1 if failure == "scratch" else 0)
+        assert all(scratch.path.exists() for scratch in retained)
+    finally:
+        for scratch in retained:
+            original_cleanup(scratch, native_closed=True)
