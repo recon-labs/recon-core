@@ -545,11 +545,15 @@ def test_run_invocation_preserves_outcome_and_private_values(
     assert cli.exit_code == public["exit_code"]
     assert public["message"] in cli.output
     if status is not None:
-        assert public["diagnostics"].count(safe_warning.to_dict()) == 1
-        assert cli.output.count("RC_TEST_SAFE_WARNING") == 1
-        assert safe_warning.message in cli.output
-        assert safe_warning.hint in cli.output
-        assert safe_warning.path in cli.output
+        assert outcome.run_result.diagnostics == (safe_warning,)
+        warnings = [d for d in public["diagnostics"] if d["severity"] == "warning"]
+        assert len(warnings) == 1
+        assert warnings[0]["code"] == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+        assert warnings[0]["path"] is None
+        assert "RC_TEST_SAFE_WARNING" not in cli.output
+        assert safe_warning.message not in cli.output
+        assert safe_warning.hint not in cli.output
+        assert safe_warning.path not in cli.output
     else:
         assert "RC_RUNTIME_CHECK_ENGINE_INTERNAL_ERROR" in cli.output
         assert "RC_TEST_SAFE_WARNING" not in cli.output
