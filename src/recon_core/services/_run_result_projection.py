@@ -693,8 +693,12 @@ def _matches_snapshot_type(
         if annotation not in records:
             records[annotation] = get_type_hints(annotation)
         fields = records[annotation]
-        return type(value) is dict and value.keys() == fields.keys() and all(
-            _matches_snapshot_type(value[key], field, records) for key, field in fields.items()
+        return (
+            type(value) is dict
+            and value.keys() == fields.keys()
+            and all(
+                _matches_snapshot_type(value[key], field, records) for key, field in fields.items()
+            )
         )
     return False
 
@@ -705,9 +709,7 @@ def _require_snapshot(valid: bool) -> None:
         raise ValueError("Invalid run result snapshot.")
 
 
-def _validate_run_envelope(
-    candidate: _PreparedRunEnvelope, *, outcome: _InvocationOutcome
-) -> None:
+def _validate_run_envelope(candidate: _PreparedRunEnvelope, *, outcome: _InvocationOutcome) -> None:
     """Validate the prepared v1 candidate at the boundary, not persisted input."""
     _require_snapshot(_matches_snapshot_type(candidate, _PreparedRunEnvelope, {}))
     _validate_invocation_metadata(outcome, candidate["generated_at"])
@@ -720,15 +722,13 @@ def _validate_run_envelope(
         and invocation["elapsed_ns"] == outcome.elapsed_ns
         and invocation["stage"] == outcome.stage.value
         and invocation["status"] == outcome.status.value
-        and invocation["stop_cause"] == (
-            outcome.stop_cause.value if outcome.stop_cause is not None else None
-        )
+        and invocation["stop_cause"]
+        == (outcome.stop_cause.value if outcome.stop_cause is not None else None)
         and invocation["timeout_seconds"] == outcome.timeout_seconds
         and invocation["exit_category"] == outcome.service_result.exit_category.value
         and invocation["exit_code"] == exit_code_for(outcome.service_result.exit_category)
-        and candidate["artifact_refs"] == [
-            {"artifact_type": _RUN_RESULTS_TYPE, "path": _RUN_RESULTS_FILENAME}
-        ]
+        and candidate["artifact_refs"]
+        == [{"artifact_type": _RUN_RESULTS_TYPE, "path": _RUN_RESULTS_FILENAME}]
         and candidate["project_name"] == _canonical_name(outcome.project_name)
     )
     # Shape checks are not proof of diagnostic provenance. Compare only against
@@ -792,12 +792,9 @@ def _validate_snapshot_scope(
         _require_snapshot(
             scope["finalized_check_count"] == (0 if empty else None)
             and scope["executed_check_count"] == (0 if empty else None)
-            and candidate["reconciliation_status"] == (
-                RunStatus.NO_CHECKS.value if empty else None
-            )
-            and candidate["summary"] == (
-                {status.value: 0 for status in CheckStatus} if empty else None
-            )
+            and candidate["reconciliation_status"] == (RunStatus.NO_CHECKS.value if empty else None)
+            and candidate["summary"]
+            == ({status.value: 0 for status in CheckStatus} if empty else None)
         )
         return
 
@@ -840,18 +837,19 @@ def _validate_snapshot_scope(
                 check["check_ref"] == check_ref
                 and check["check_id"] == check_id
                 and check["name"] == (planned_check.name if check_id is not None else None)
-                and check["check_type"] == (
+                and check["check_type"]
+                == (
                     planned_check.check_type
-                    if planned_check.check_type in _KNOWN_CHECK_TYPES else None
+                    if planned_check.check_type in _KNOWN_CHECK_TYPES
+                    else None
                 )
                 and check["status"] in _CHECK_STATUSES
                 and check["severity"] in {"error", "warn", "info"}
                 and (check["reason_code"] is None or check["reason_code"] in _CHECK_REASONS)
                 and check["prerequisite_refs"] == prerequisites
                 and set(check["blocked_by_refs"]).issubset(prerequisites)
-                and check["missing_prerequisite_count"] == (
-                    len(planned_check.prerequisites) - len(prerequisites)
-                )
+                and check["missing_prerequisite_count"]
+                == (len(planned_check.prerequisites) - len(prerequisites))
             )
             counts[check["status"]] += 1
             executed += int(check["executed"])
