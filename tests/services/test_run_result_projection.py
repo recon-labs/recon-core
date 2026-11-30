@@ -704,3 +704,40 @@ def test_snapshot_validation_rejects_known_diagnostic_in_wrong_check() -> None:
     )
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection_module._validate_run_envelope(candidate, outcome=outcome)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant", ["native_count", "control_value", "invented_blocker", "removed_blocker"]
+)
+def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> None:
+    first = _planned("first")
+    second = _planned("second", prerequisites=(first.check_id,))
+    actual_second = _passed(second)
+    if variant == "removed_blocker":
+        actual_second = replace(
+            actual_second,
+            status=CheckStatus.BLOCKED,
+            executed=False,
+            reason_code=CheckReason.PREREQUISITE_MISSING,
+            blocked_by=(first.check_id,),
+        )
+    outcome = _outcome(_plan(first, second), _result(_passed(first), actual_second))
+    facts = _observed_native(first.check_id, execute=2, fetch=1)
+    assert facts.native is not None
+    facts = replace(facts, native=replace(facts.native, memory=_NativeControlFact(2, 2, 2, 1, 3)))
+    outcome = replace(outcome, resource_facts=(facts,))
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    projection_module._validate_run_envelope(envelope, outcome=outcome)
+    candidate = json.loads(json.dumps(envelope))
+    first_record, second_record = candidate["contract_results"][0]["check_results"]
+    if variant == "native_count":
+        first_record["execution"]["native_execute_attempts"] = 5
+    elif variant == "control_value":
+        first_record["execution"]["native_controls"]["memory"]["requested"] = 8
+    elif variant == "invented_blocker":
+        second_record["blocked_by_refs"] = [1]
+    else:
+        second_record["blocked_by_refs"] = []
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection_module._validate_run_envelope(candidate, outcome=outcome)
