@@ -45,6 +45,7 @@ class _PlannedCheck:
     name: str
     check_type: str
     prerequisites: tuple[str, ...]
+    required_capabilities: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +82,7 @@ class _CompiledRunPlan:
                             name=check.name,
                             check_type=check.check_type,
                             prerequisites=check.prerequisites,
+                            required_capabilities=check.plan.required_capabilities,
                         )
                         for check in artifact.checks
                     ),
@@ -182,6 +184,13 @@ class _NativeAdmission(StrEnum):
     VERIFIED = "verified"
 
 
+class _CleanupStatus(StrEnum):
+    NOT_STARTED = "not_started"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    UNCONFIRMED = "unconfirmed"
+
+
 @dataclass(frozen=True, slots=True)
 class _CheckResourceFacts:
     check_id: str
@@ -192,6 +201,8 @@ class _CheckResourceFacts:
     admission: _NativeAdmission = _NativeAdmission.NOT_REACHED
     capability_admitted: bool | None = None
     native: _NativeResourceFacts | None = None
+    adapter_type: str | None = None
+    cleanup_status: _CleanupStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +283,7 @@ class _InvocationOutcome:
     scope_facts: _RunScopeFacts
     execution_facts: _ExecutionFacts
     diagnostic_views: dict[int, Diagnostic] = field(repr=False)
+    attempted_check_ids: tuple[str, ...] = field(default=(), repr=False)
     stop_cause: _StopCause | None = None
     timeout_seconds: int | None = None
 
@@ -356,6 +368,7 @@ class _RunInvocation:
             execution_facts=self.execution_ledger.snapshot(resource_facts),
             scope_facts=scope_facts,
             diagnostic_views=diagnostic_views,
+            attempted_check_ids=tuple(self.execution_ledger.attempted_check_ids),
             stop_cause=stop_cause,
             timeout_seconds=self.timeout_seconds,
         )
