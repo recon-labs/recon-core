@@ -1473,6 +1473,13 @@ def test_invocation_counts_native_attempts_without_inventing_consumption(
     assert first["cleanup_status"] == "completed"
     assert first["native_execute_attempts"] == 1
     assert first["native_fetch_attempts"] == (0 if mode == "native_error" else 1)
+    assert first["native_interrupt_requested"] is False
+    assert first["native_calls_returned"] is True
+    assert second["native_interrupt_requested"] is (None if mode == "stop" else False)
+    assert second["native_calls_returned"] is (None if mode == "stop" else True)
+    controls = first["native_controls"]
+    assert controls is not None and controls["readback_verified"] is True
+    assert controls["physical_enforcement_proven"] is False
     assert second["attempted"] is (mode != "stop")
     assert second["native_released"] is (None if mode == "stop" else True)
     assert second["scratch_release"] is (None if mode == "stop" else True)
