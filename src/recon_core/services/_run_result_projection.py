@@ -14,10 +14,10 @@ from recon_core.compiler.models import CompiledCheckType
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict
 from recon_core.services._run_lifecycle import (
     _CompiledRunPlan,
+    _dedupe_diagnostics,
     _InvocationOutcome,
     _PlannedCheck,
     _PlannedContract,
-    _dedupe_diagnostics,
 )
 
 _KNOWN_CHECK_TYPES = frozenset(kind.value for kind in CompiledCheckType)
