@@ -95,8 +95,7 @@ def _classify_scan_budget(context: ScanBudgetContext, *, label: str) -> ScanBudg
             ),
             resource_type="runtime_policy",
             hint=(
-                f"This classification is internal to the current {label.lower()} "
-                "execution phase."
+                f"This classification is internal to the current {label.lower()} execution phase."
             ),
         )
         return ScanBudgetDecision(
