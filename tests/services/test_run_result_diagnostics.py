@@ -1,6 +1,7 @@
 """Run-only public diagnostic privacy regressions."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
@@ -10,6 +11,10 @@ from click.testing import CliRunner
 from recon_core.artifacts import CompiledCheckLoadResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _project_run_diagnostic,
+    _with_run_projection,
+)
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
@@ -123,3 +128,19 @@ def test_run_preserves_real_stop_diagnostic(tmp_path: Path) -> None:
     assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_CANCELLED"]
     assert result.diagnostics[0].message == "Run cancellation was requested."
     assert result.diagnostics[0].hint == "Start a new invocation when ready."
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_diagnostic_proof_does_not_survive_unreviewed_field_replacement() -> None:
+    original = Diagnostic(
+        "RC_CONFIG_PROJECT_NOT_FOUND", DiagnosticSeverity.ERROR, "private-original"
+    )
+    safe = Diagnostic(original.code, original.severity, "Project not found.")
+    attested = _with_run_projection(original, safe)
+
+    assert attested == original
+    assert attested.to_dict() == original.to_dict()
+    assert _project_run_diagnostic(attested, ordinal=1) == safe
+    replaced = replace(attested, message="private-replacement")
+    assert _project_run_diagnostic(replaced, ordinal=1).code == _FALLBACK
+    assert "private-" not in repr(_project_run_diagnostic(replaced, ordinal=1).to_dict())
