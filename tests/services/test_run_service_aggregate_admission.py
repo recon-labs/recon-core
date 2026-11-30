@@ -1359,7 +1359,7 @@ def test_aggregate_setup_preserves_distinct_connection_failures(
     assert set(calls) == expected
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert engine.result is None
-    failures = [d for d in result.diagnostics if d.code == "RC_ADAPTER_RESOLUTION_FAILED"]
+    failures = [d for d in result.diagnostics if d.code == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"]
     assert len(failures) == len(expected)
     assert len({d.hint for d in failures}) == len(expected)
     for token in ("private-replica", "private-factory-value", "warehouse", str(database)):
