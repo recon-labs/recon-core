@@ -32,7 +32,11 @@ from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
-from recon_core.diagnostics._run_projection import _is_untrusted_run_diagnostic
+from recon_core.diagnostics._run_projection import (
+    _is_untrusted_run_diagnostic,
+    _with_run_projection,
+    _with_untrusted_run_projection,
+)
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
@@ -85,11 +89,12 @@ def _scope_refusal(
 def _safe_error(
     check: LoadedCompiledCheck, contract: LoadedCompiledContractArtifact, code: str, message: str
 ) -> CheckResult:
+    diagnostic = Diagnostic(code=code, severity=DiagnosticSeverity.ERROR, message=message)
     return error_result(
         check,
         contract,
         message=message,
-        diagnostics=(Diagnostic(code=code, severity=DiagnosticSeverity.ERROR, message=message),),
+        diagnostics=(_with_run_projection(diagnostic, diagnostic),),
     )
 
 
@@ -233,6 +238,7 @@ class _ProjectBoundRunner:
                 diagnostic_code=diagnostic.code,
                 message=diagnostic.message,
                 hint=diagnostic.hint or "Start a new invocation when ready.",
+                originating_diagnostic=diagnostic,
             )
         self._session_count += 1
         session_number = self._session_count
@@ -322,13 +328,27 @@ class _ProjectBoundRunner:
                 if diagnostic not in result.diagnostics:
                     result = replace(result, diagnostics=result.diagnostics + (diagnostic,))
 
-        # Preserve distinct fixed, non-identifying per-session diagnostics across
-        # the service's diagnostic deduplication boundary.
+        # Attribute only owner-proven events. Repeated references must retain
+        # identity; an arbitrary reported diagnostic must not gain provenance.
+        attributed: dict[int, Diagnostic] = {}
+
         def attribute(diagnostic: Diagnostic) -> Diagnostic:
             if _is_untrusted_run_diagnostic(diagnostic):
-                # Persisted text is not evidence of a native session event.
                 return diagnostic
-            return replace(diagnostic, hint=f"Native session #{session_number}: inspect locally.")
+            if id(diagnostic) in attributed:
+                return attributed[id(diagnostic)]
+            public = diagnostic._run_public
+            if public is None:
+                result_diagnostic = _with_untrusted_run_projection(diagnostic)
+            else:
+                hint = f"Native session #{session_number}: inspect locally."
+                if public.hint:
+                    hint = f"{hint} {public.hint}"
+                result_diagnostic = _with_run_projection(
+                    replace(diagnostic, hint=hint), replace(public, hint=hint)
+                )
+            attributed[id(diagnostic)] = result_diagnostic
+            return result_diagnostic
 
         if result.status is CheckStatus.ERROR:
             result = replace(
@@ -346,21 +366,21 @@ class _ProjectBoundRunner:
                 ),
             )
         if session.advisories:
-            result = replace(result, diagnostics=result.diagnostics + session.advisories)
+            result = replace(
+                result,
+                diagnostics=result.diagnostics + tuple(attribute(d) for d in session.advisories),
+            )
         if not cleanup:
             return result
         cleanup = tuple(attribute(diagnostic) for diagnostic in cleanup)
         primary = result.diagnostics
         if result.status is CheckStatus.FAIL:
-            primary += (
-                attribute(
-                    Diagnostic(
-                        code="RC_RUNTIME_CHECK_FAILURE_BEFORE_CLEANUP",
-                        severity=DiagnosticSeverity.ERROR,
-                        message="Check evaluated to a failing outcome before cleanup failed.",
-                    )
-                ),
+            diagnostic = Diagnostic(
+                code="RC_RUNTIME_CHECK_FAILURE_BEFORE_CLEANUP",
+                severity=DiagnosticSeverity.ERROR,
+                message="Check evaluated to a failing outcome before cleanup failed.",
             )
+            primary += (attribute(_with_run_projection(diagnostic, diagnostic)),)
         return CheckResult(
             check_id=check.id,
             name=check.name,
@@ -387,11 +407,10 @@ class _ProjectBoundRunner:
         if not released:
             self._unreleased.append((identity, session))
             if cleanup_raised or not cleanup:
-                cleanup += (
-                    Diagnostic(
-                        code=ADAPTER_CLOSE_FAILED,
-                        severity=DiagnosticSeverity.ERROR,
-                        message="Native execution cleanup could not be confirmed.",
-                    ),
+                diagnostic = Diagnostic(
+                    code=ADAPTER_CLOSE_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message="Native execution cleanup could not be confirmed.",
                 )
+                cleanup += (_with_run_projection(diagnostic, diagnostic),)
         return cleanup
