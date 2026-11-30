@@ -190,10 +190,8 @@ def test_cleanup_failure_is_check_local_or_stops_native_execution(
             if not reported:
                 return diagnostics
             return diagnostics + (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Synthetic cleanup failure.",
+                binding._diagnostic(
+                    "RC_ADAPTER_CLOSE_FAILED", "Synthetic cleanup failure."
                 ),
             )
         return diagnostics
@@ -513,10 +511,8 @@ def test_native_failure_isolation_across_database_files(
             # Inject uncertainty after actual release so the test cannot leak a handle.
             session._released = False
             return diagnostics + (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Read-only execution session cleanup failed.",
+                binding._diagnostic(
+                    "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
                 ),
             )
         return diagnostics
@@ -606,7 +602,7 @@ def test_primary_outcome_retained_on_cleanup_failure(
             messages.append("Read-only execution session cleanup failed.")
             session._released = False
         return diagnostics + tuple(
-            Diagnostic(code="RC_ADAPTER_CLOSE_FAILED", severity=DiagnosticSeverity.ERROR, message=m)
+            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", m)
             for m in messages
         )
 
@@ -1056,10 +1052,8 @@ def test_invocation_elapsed_includes_native_cleanup_outcome(
         tick += 250_000_000
         if reported_cleanup_failure:
             diagnostics += (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Read-only execution session cleanup failed.",
+                binding._diagnostic(
+                    "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
                 ),
             )
         return diagnostics
@@ -1267,10 +1261,8 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
     real_open = binding._OwnedDuckDbSession.open
     real_close = binding._OwnedDuckDbSession.close
     real_fetch = binding._ControlledReadCursor.fetchmany
-    cleanup_error = Diagnostic(
-        code="RC_ADAPTER_CLOSE_FAILED",
-        severity=DiagnosticSeverity.ERROR,
-        message="Read-only execution session cleanup failed.",
+    cleanup_error = binding._diagnostic(
+        "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
     )
 
     def open_session(session: binding._OwnedDuckDbSession) -> None:
