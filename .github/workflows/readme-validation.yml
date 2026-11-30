@@ -1,4 +1,4 @@
-name: README complete visual review retry
+name: README final visual coverage
 
 on:
   push:
@@ -117,11 +117,14 @@ jobs:
                   print("LOWER STRUCTURE", json.dumps(details))
                   assert len(details["tables"]) >= 4 and len(details["code"]) == 5
                   assert all(t["text"] > 0 for t in details["code"])
+                  coverage = []
                   for i,y in enumerate(positions):
                       page.evaluate("(y)=>window.scrollTo({top:y,behavior:'instant'})", y)
                       page.wait_for_timeout(350)
                       actual = page.evaluate("window.scrollY")
-                      assert abs(actual-y) <= 3, (actual,y)
+                      max_y = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+                      assert abs(actual-min(y,max_y)) <= 3, (actual,y,max_y)
+                      coverage.append((actual,actual+height))
                       fn = out / (label + "-%02d.jpg" % i)
                       data = page.screenshot(path=str(fn), type="jpeg", quality=50, animations="disabled")
                       encoded = base64.b64encode(data).decode()
@@ -129,6 +132,9 @@ jobs:
                           print("VISUAL_JPEG",fn.name,j//3000,encoded[j:j+3000])
                       print("VISUAL_END",fn.name,len(encoded))
                       print("COVERAGE FRAME",fn.name,actual,actual+height)
+                  assert coverage[0][0] <= top+3 and coverage[-1][1] >= bottom-3, (coverage,top,bottom)
+                  assert all(b[0] <= a[1]-80 for a,b in zip(coverage,coverage[1:])), coverage
+                  print("VERIFIED CONTIGUOUS COVERAGE",json.dumps(coverage))
                   print("FULL ARTICLE CAPTURE COMPLETE",label)
                   rgb = [int(x) for x in re.findall(r"\d+", meta["bg"])[:3]]
                   assert len(rgb) == 3 and ((sum(rgb)/3 < 128) == (theme == "dark")), (theme, meta["bg"])
