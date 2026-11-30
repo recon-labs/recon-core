@@ -600,8 +600,7 @@ def test_primary_outcome_retained_on_cleanup_failure(
             messages.append("Read-only execution session cleanup failed.")
             session._released = False
         return diagnostics + tuple(
-            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", m)
-            for m in messages
+            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", m) for m in messages
         )
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", close_session)
