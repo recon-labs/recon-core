@@ -221,3 +221,81 @@ profiles:
         assert str(tmp_path) not in output
         assert code in output
         assert action in output
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    ("variant", "code", "safe_message"),
+    [
+        ("type", "RC_RUNTIME_UNSUPPORTED_CHECK_TYPE", "check type"),
+        ("operation", "RC_RUNTIME_UNSUPPORTED_TYPED_OPERATION", "operation"),
+        ("capability", "RC_RUNTIME_MISSING_ENGINE_CAPABILITY", "capability"),
+        ("placement", "RC_RUNTIME_UNSUPPORTED_EXECUTION_PLACEMENT", "placement"),
+        ("materialization", "RC_RUNTIME_UNSUPPORTED_MATERIALIZATION_POLICY", "materialization"),
+        ("prerequisite", "RC_RUNTIME_CHECK_BLOCKED_BY_PREREQUISITE", "prerequisite"),
+        ("later", "RC_RUNTIME_CHECK_NOT_EXECUTABLE", "later execution phase"),
+    ],
+)
+def test_run_engine_diagnostics_hide_untrusted_plan_labels(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+    code: str,
+    safe_message: str,
+) -> None:
+    write_project(tmp_path)
+    operation: dict[str, object] = {"type": "row_count", "side": "source"}
+    capabilities = [] if variant == "later" else ["row_count"]
+    if variant == "operation":
+        operation = {"type": "private-operation"}
+    elif variant == "capability":
+        capabilities = ["private-capability"]
+    elif variant == "placement":
+        operation["execution_placement"] = "private-placement"
+    elif variant == "materialization":
+        operation["materialization_policy"] = "private-materialization"
+    check = _compiled_check_payload(
+        name="private-check-name",
+        check_type="private-check-type" if variant == "type" else "row_count_diff",
+        operations=[operation],
+        required_capabilities=capabilities,
+    )
+    if variant == "prerequisite":
+        check["prerequisites"] = ["private-prerequisite"]
+    write_compiled_checks(tmp_path, checks=[check])
+    write_compiled_contract(tmp_path)
+
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 3
+    for output in (json.dumps(result.to_dict()), cli.output):
+        assert "private-" not in output
+        assert code in output
+        assert safe_message in output
+        assert _FALLBACK not in output
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_preserves_distinct_equal_engine_diagnostic_events(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    checks = [
+        _compiled_check_payload(
+            check_id=f"check.ecommerce_recon.customer_revenue.{suffix}",
+            name="private-shared-name",
+            operations=[{"type": "private-operation"}],
+        )
+        for suffix in ("first", "second")
+    ]
+    write_compiled_checks(tmp_path, checks=checks)
+    write_compiled_contract(tmp_path)
+
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "RC_RUNTIME_UNSUPPORTED_TYPED_OPERATION",
+        "RC_RUNTIME_UNSUPPORTED_TYPED_OPERATION",
+    ]
+    assert "private-" not in json.dumps(result.to_dict())
