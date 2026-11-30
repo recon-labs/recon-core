@@ -40,6 +40,10 @@ captures:
       - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_redirected_parent
       - tests/artifacts/test_run_result_writer.py::test_preflight_observed_concurrent_change
       - tests/artifacts/test_run_result_writer.py::test_preflight_preserves_snapshot_on_unlink_failure
+      - tests/artifacts/test_run_result_writer.py::test_publication_stages_complete_utf8_before_atomic_replace
+      - tests/artifacts/test_run_result_writer.py::test_publication_rejects_non_json_without_final_or_residue
+      - tests/artifacts/test_run_result_writer.py::test_publication_failed_replace_preserves_other_committed_snapshot
+      - tests/artifacts/test_run_result_writer.py::test_publication_overlapping_runs_commit_in_replace_order
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
