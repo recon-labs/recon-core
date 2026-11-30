@@ -89,7 +89,9 @@ class AdapterRegistry:
                             hint=_factory_exception_hint(exc),
                         ),
                         "Adapter factory failed.",
-                        public_hint="Inspect the adapter factory and connection configuration locally.",
+                        public_hint=(
+                            "Inspect the adapter factory and connection configuration locally."
+                        ),
                     ),
                 )
             )
@@ -150,9 +152,9 @@ def validate_adapter_api_compatibility(adapter: BaseAdapter) -> tuple[Diagnostic
                     ),
                 ),
                 (
-                "Adapter does not declare a valid API version; "
-                f"Recon Core requires `{ADAPTER_API_VERSION}`."
-            ),
+                    "Adapter does not declare a valid API version; "
+                    f"Recon Core requires `{ADAPTER_API_VERSION}`."
+                ),
             ),
         )
 
