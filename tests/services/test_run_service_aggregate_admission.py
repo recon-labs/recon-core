@@ -25,6 +25,7 @@ from recon_core.check_engine import CheckEngine, CheckStatus, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.services import RunService
+from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
@@ -2029,7 +2030,8 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
     before = observer.execute(query).fetchone()
     try:
         engine = _CapturingAggregateEngine()
-        result = RunService(start_path=tmp_path, engine=engine).execute()
+        outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+        result = outcome.service_result
         assert result.exit_category is ExitCategory.SUCCESS
         assert engine.result is not None
         checks = engine.result.contract_results[0].check_results
@@ -2070,6 +2072,48 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
     }[mode]
     assert observed_targets == expected * 2
     assert observed_threads == ([1, 2, 1] if mode == "auto-threads" else [1, 1, 1]) * 2
+    projected = _project_run_scope(outcome)["contract_results"]
+    assert projected is not None
+    for check, (memory, spill), threads in zip(
+        projected[0]["check_results"], expected, observed_threads[:3], strict=True
+    ):
+        controls = check["execution"]["native_controls"]
+        assert controls is not None
+        assert controls["readback_verified"] is True
+        assert controls["physical_enforcement_proven"] is False
+        assert controls["source_policy"] == controls["target_policy"]
+        assert controls["source_policy"] is not None
+        policy = {setting["setting"]: setting for setting in controls["source_policy"]}
+        assert policy["scratch-directory"] == {
+            "setting": "scratch-directory",
+            "scope": "project",
+            "mode": "path",
+            "requested_value": None,
+            "unit": None,
+        }
+        for name in ("managed-memory", "spill"):
+            assert policy[name]["mode"] == (
+                "percent" if mode == "percent" else "fixed" if mode == "fixed" else "auto"
+            )
+            assert policy[name]["requested_value"] == (
+                75 if mode == "percent" else 192 * mib if mode == "fixed" else None
+            )
+            assert policy[name]["unit"] == (
+                "percent" if mode == "percent" else "bytes" if mode == "fixed" else None
+            )
+        memory_fact = controls["memory"]
+        spill_fact = controls["spill"]
+        thread_fact = controls["threads"]
+        assert memory_fact is not None and spill_fact is not None and thread_fact is not None
+        for fact, assigned in ((memory_fact, memory), (spill_fact, spill), (thread_fact, threads)):
+            assert fact["adjusted"] == fact["assignment"] == assigned
+            lower, upper = fact["reported_lower"], fact["reported_upper"]
+            assert lower is not None and upper is not None and lower <= assigned <= upper
+        assert memory_fact["unit"] == spill_fact["unit"] == "bytes"
+        assert thread_fact["unit"] == "threads"
+        assert controls["advisory_codes"] is not None
+        assert "RC_RUNTIME_RESOURCE_ADVISORY" in controls["advisory_codes"]
+    assert "private-scratch" not in repr(projected)
     assert len(set(observations)) == 6
     assert not list(scratch.iterdir())
     _assert_no_runtime_outputs(tmp_path)
@@ -2098,6 +2142,7 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
         from recon_core.cli.main import main
         from recon_core.adapters.duckdb import _bound_execution as binding
         from recon_core.services import RunService
+        from recon_core.services._run_result_projection import _project_run_scope
         import recon_core.services.run as run_service_module
         from tests.services._run_service_fixtures import (
             write_duckdb_row_count_run_inputs, write_compiled_checks, row_count_plan,
@@ -2281,7 +2326,6 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
             if mode == "deadline":
                 assert not event.is_set() and outcome.elapsed_ns >= 60_000_000_000
             assert not checks[1].executed
-            from recon_core.services._run_result_projection import _project_run_scope
             projected = _project_run_scope(outcome)["contract_results"][0]["check_results"]
             first, second = [check["execution"] for check in projected]
             assert first["native_interrupt_requested"] is True
