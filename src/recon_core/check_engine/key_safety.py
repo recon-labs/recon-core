@@ -29,9 +29,9 @@ from recon_core.check_engine.execution_support import (
     has_materialization_policy,
     has_reserved_value,
     missing_sql_renderer_result,
-    _runtime_check_diagnostic,
     not_executable_result,
     relation_from_name,
+    _runtime_check_diagnostic,
     safe_string_attribute,
     same_connection_context,
     strict_int,
@@ -654,7 +654,9 @@ def _render_key_safety_count_query(
                     Diagnostic(
                         code=ADAPTER_RENDERED_SQL_EMPTY,
                         severity=DiagnosticSeverity.ERROR,
-                        message="Adapter SQL rendering returned empty SQL for key-safety execution.",
+                        message=(
+                            "Adapter SQL rendering returned empty SQL for key-safety execution."
+                        ),
                         resource_type="compiled_check",
                         resource_name=f"{check.contract_name}.{check.name}",
                         hint="The rendered key-safety step must include SQL.",
