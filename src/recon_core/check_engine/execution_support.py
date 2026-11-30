@@ -56,7 +56,7 @@ def adapter_exception_diagnostic(
                 connection=connection,
             )
         ):
-            return diagnostic
+            return _attest_query_failure(diagnostic)
         sanitized = sanitize_profile_backed_adapter_diagnostics(
             (diagnostic,),
             connection=connection,
@@ -66,8 +66,22 @@ def adapter_exception_diagnostic(
             contract=contract,
         ):
             return _fallback_adapter_query_diagnostic(exc, connection=connection)
-        return sanitized
+        return _attest_query_failure(sanitized)
     return _fallback_adapter_query_diagnostic(exc, connection=connection)
+
+
+def _runtime_check_diagnostic(
+    diagnostic: Diagnostic, *, public_hint: str | None = None
+) -> Diagnostic:
+    """Project fixed owner-authored check text without arbitrary check identifiers."""
+    return _with_run_projection(
+        diagnostic,
+        replace(
+            diagnostic,
+            resource_name=None,
+            hint=public_hint if public_hint is not None else diagnostic.hint,
+        ),
+    )
 
 
 def not_executable_result(
@@ -91,7 +105,7 @@ def not_executable_result(
     )
     if originating_diagnostic is None:
         # The internal blocker owners supply fixed messages and codes.
-        diagnostic = _with_run_projection(diagnostic, replace(diagnostic, resource_name=None))
+        diagnostic = _runtime_check_diagnostic(diagnostic)
     elif originating_diagnostic._run_public is not None:
         diagnostic = _with_run_projection(diagnostic, originating_diagnostic._run_public)
     # An unreviewed external diagnostic must not gain owner proof through this helper.
@@ -149,7 +163,7 @@ def missing_sql_renderer_result(
             "running this check."
         ),
     )
-    diagnostic = _with_run_projection(diagnostic, replace(diagnostic, resource_name=None))
+    diagnostic = _runtime_check_diagnostic(diagnostic)
     return error_result(check, contract, message=message, diagnostics=(diagnostic,))
 
 
@@ -243,13 +257,28 @@ def _fallback_adapter_query_diagnostic(
     *,
     connection: ConnectionConfig,
 ) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=ADAPTER_QUERY_FAILED,
         severity=DiagnosticSeverity.ERROR,
         message="Adapter query execution failed.",
         resource_type="adapter",
         resource_name=connection.type,
         hint=exception_hint("Adapter", exc),
+    )
+    return _attest_query_failure(diagnostic)
+
+
+def _attest_query_failure(diagnostic: Diagnostic) -> Diagnostic:
+    # The caught query exception establishes failure, not the supplied code or text.
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=ADAPTER_QUERY_FAILED,
+            severity=DiagnosticSeverity.ERROR,
+            message="Adapter query execution failed.",
+            resource_type="adapter",
+            hint="Inspect the adapter and query execution locally.",
+        ),
     )
 
 
