@@ -40,6 +40,7 @@ from recon_core.diagnostics._run_projection import (
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
+    _CleanupStatus,
     _ExecutionLedger,
     _NativeAdmission,
 )
@@ -171,6 +172,9 @@ class _ProjectBoundRunner:
                 message="Check requires one verified adapter connection context.",
                 hint="Use matching supported connection configurations.",
             )
+        self._resource_facts[check.id] = replace(
+            self._resource_facts[check.id], adapter_type="duckdb"
+        )
         identity = self._identities.get(check.id)
         if identity is None:
             return _scope_refusal(check, contract)
@@ -307,7 +311,7 @@ class _ProjectBoundRunner:
             )
         finally:
             try:
-                cleanup = self._close_owned_session(session, identity)
+                cleanup, cleanup_status = self._close_owned_session(session, identity)
                 self._resource_facts[check.id] = replace(
                     self._resource_facts[check.id],
                     admission=(
@@ -315,7 +319,10 @@ class _ProjectBoundRunner:
                         if binding_verified
                         else _NativeAdmission.UNVERIFIED
                     ),
-                    native=session.resource_facts,
+                    cleanup_status=cleanup_status,
+                )
+                self._resource_facts[check.id] = replace(
+                    self._resource_facts[check.id], native=session.resource_facts
                 )
             finally:
                 if attempted:
@@ -394,7 +401,7 @@ class _ProjectBoundRunner:
 
     def _close_owned_session(
         self, session: _OwnedSession, identity: _LocalFileIdentity
-    ) -> tuple[Diagnostic, ...]:
+    ) -> tuple[tuple[Diagnostic, ...], _CleanupStatus]:
         cleanup: tuple[Diagnostic, ...] = ()
         cleanup_raised = False
         try:
@@ -404,6 +411,13 @@ class _ProjectBoundRunner:
             # A close/release exception is not proof that native resources were released.
             released = False
             cleanup_raised = True
+        cleanup_status = (
+            _CleanupStatus.UNCONFIRMED
+            if cleanup_raised or (not released and not cleanup)
+            else _CleanupStatus.FAILED
+            if cleanup
+            else _CleanupStatus.COMPLETED
+        )
         if not released:
             self._unreleased.append((identity, session))
             if cleanup_raised or not cleanup:
@@ -413,4 +427,4 @@ class _ProjectBoundRunner:
                     message="Native execution cleanup could not be confirmed.",
                 )
                 cleanup += (_with_run_projection(diagnostic, diagnostic),)
-        return cleanup
+        return cleanup, cleanup_status
