@@ -234,10 +234,7 @@ class _ExecutionLedger:
         native_by_check = {fact.check_id: fact.native for fact in facts}
         # Each attempted check must have exactly one corresponding native record.
         # A missing record or repeated attempt cannot be treated as observed zero.
-        if (
-            len(native_by_check) != len(facts)
-            or attempted_count != len(self.attempted_check_ids)
-        ):
+        if len(native_by_check) != len(facts) or attempted_count != len(self.attempted_check_ids):
             return _ExecutionFacts(attempted_count, None, None, self.peak)
         native_records: list[_NativeResourceFacts] = []
         for check_id in self.attempted_check_ids:
