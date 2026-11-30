@@ -816,45 +816,26 @@ def _validate_snapshot_scope(
             contract["check_results"], planned.checks, actual.check_results, strict=True
         ):
             check_ref += 1
-            check_id = _canonical_check_id(candidate["project_name"], contract_name, planned_check)
-            prerequisites = [
-                check_refs[prerequisite]
-                for prerequisite in planned_check.prerequisites
-                if prerequisite in check_refs
-            ]
-            _require_snapshot(
-                check["check_ref"] == check_ref
-                and check["check_id"] == check_id
-                and check["name"] == (planned_check.name if check_id is not None else None)
-                and check["check_type"]
-                == (
-                    planned_check.check_type
-                    if planned_check.check_type in _KNOWN_CHECK_TYPES
-                    else None
-                )
-                and check["status"] == actual_check.status.value
-                and check["severity"] == actual_check.severity
-                and check["severity"] in {"error", "warn", "info"}
-                and check["executed"] is actual_check.executed
-                and check["reason_code"]
-                == (
-                    actual_check.reason_code.value if actual_check.reason_code is not None else None
-                )
-                and check["diagnostics"]
-                == _project_diagnostics(actual_check.diagnostics, outcome.diagnostic_views)
-                and check["prerequisite_refs"] == prerequisites
-                and check["blocked_by_refs"]
-                == _project_blocked_refs(planned_check, actual_check, check_refs)
-                and check["execution"]
-                == _project_check_execution(
+            expected = _project_check(
+                candidate["project_name"],
+                contract_name,
+                planned_check,
+                actual_check,
+                check_refs,
+                outcome.diagnostic_views,
+                _project_check_execution(
                     planned_check,
                     resource_facts.get(planned_check.check_id),
                     attempted=(
                         True if planned_check.check_id in attempted_ids else unobserved_attempt
                     ),
-                )
-                and check["missing_prerequisite_count"]
-                == (len(planned_check.prerequisites) - len(prerequisites))
+                ),
+            )
+            _require_snapshot(
+                check == expected
+                and check["check_ref"] == check_ref
+                and check["severity"] in {"error", "warn", "info"}
+                and check["executed"] is actual_check.executed
             )
             counts[check["status"]] += 1
             executed += int(check["executed"])
