@@ -325,7 +325,7 @@ class _ProjectBoundRunner:
             cause = self._control.observe()
             if cause is not None:
                 diagnostic = cause.diagnostic()
-                if diagnostic not in result.diagnostics:
+                if not any(d._run_public == diagnostic._run_public for d in result.diagnostics):
                     result = replace(result, diagnostics=result.diagnostics + (diagnostic,))
 
         # Attribute only owner-proven events. Repeated references must retain
