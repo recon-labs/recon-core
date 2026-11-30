@@ -100,6 +100,11 @@ def _inspect_regular_artifact(path: Path) -> tuple[int, int] | None:
         info = path.lstat()
     except FileNotFoundError:
         return None
+    return _regular_artifact_identity(info)
+
+
+def _regular_artifact_identity(info: stat_result) -> tuple[int, int]:
+    """Require a regular single-link artifact with a known filesystem identity."""
     if _is_redirect(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise OSError("Unsafe reserved artifact entry.")
     return _artifact_identity(info)
