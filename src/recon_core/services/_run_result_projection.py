@@ -632,7 +632,9 @@ def _project_native_controls(facts: _CheckResourceFacts | None) -> _NativeContro
         "physical_enforcement_proven": False,
         "advisory_codes": (
             list(
-                dict.fromkeys(code for code in native.advisory_codes if code in _KNOWN_NATIVE_ADVISORIES)
+                dict.fromkeys(
+                    code for code in native.advisory_codes if code in _KNOWN_NATIVE_ADVISORIES
+                )
             )
             if native is not None
             else None
