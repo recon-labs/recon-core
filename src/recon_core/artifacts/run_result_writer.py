@@ -9,6 +9,7 @@ from pathlib import Path
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _inspect_regular_artifact,
+    _regular_artifact_identity,
 )
 
 _RUN_RESULTS_FILENAME = "run_results.json"
@@ -98,9 +99,9 @@ def _publish_result(destination: _ResultDestination, snapshot: object) -> None:
         ) as stream:
             stage = Path(stream.name)
             destination.verify()
-            identity = _inspect_regular_artifact(stage)
-            if identity is None:
-                raise OSError("Result staging identity unavailable.")
+            identity = _regular_artifact_identity(os.fstat(stream.fileno()))
+            if _inspect_regular_artifact(stage) != identity:
+                raise OSError("Result staging identity unavailable or changed.")
             json.dump(snapshot, stream, ensure_ascii=False, allow_nan=False)
             stream.write("\n")
             stream.flush()
