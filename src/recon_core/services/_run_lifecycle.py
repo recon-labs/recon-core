@@ -213,13 +213,13 @@ class _ExecutionFacts:
 class _ExecutionLedger:
     """Invocation-local observation at the owned native check boundary."""
 
-    attempted: int = 0
+    attempted_check_ids: list[str] = field(default_factory=list, repr=False)
     active: int = 0
     peak: int = 0
     known: bool = True
 
-    def begin(self) -> None:
-        self.attempted += 1
+    def begin(self, check_id: str) -> None:
+        self.attempted_check_ids.append(check_id)
         self.active += 1
         self.peak = max(self.peak, self.active)
 
@@ -229,12 +229,34 @@ class _ExecutionLedger:
     def snapshot(self, facts: tuple[_CheckResourceFacts, ...]) -> _ExecutionFacts:
         if not self.known:
             return _ExecutionFacts(None, None, None, None)
+        attempted_ids = set(self.attempted_check_ids)
+        attempted_count = len(attempted_ids)
+        native_by_check = {fact.check_id: fact.native for fact in facts}
+        # Each attempted check must have exactly one corresponding native record.
+        # A missing record or repeated attempt cannot be treated as observed zero.
+        if (
+            len(native_by_check) != len(facts)
+            or attempted_count != len(self.attempted_check_ids)
+        ):
+            return _ExecutionFacts(attempted_count, None, None, self.peak)
+        native_records: list[_NativeResourceFacts] = []
+        for check_id in self.attempted_check_ids:
+            native = native_by_check.get(check_id)
+            if native is None:
+                return _ExecutionFacts(attempted_count, None, None, self.peak)
+            native_records.append(native)
         return _ExecutionFacts(
-            self.attempted,
-            sum(f.native.execute_attempts for f in facts if f.native is not None),
-            sum(f.native.fetch_attempts for f in facts if f.native is not None),
+            attempted_count,
+            _sum_observed_counts(tuple(native.execute_attempts for native in native_records)),
+            _sum_observed_counts(tuple(native.fetch_attempts for native in native_records)),
             self.peak,
         )
+
+
+def _sum_observed_counts(counts: tuple[int, ...]) -> int | None:
+    if any(type(count) is not int or count < 0 for count in counts):
+        return None
+    return sum(counts)
 
 
 @dataclass(frozen=True, slots=True)
