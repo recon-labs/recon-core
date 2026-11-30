@@ -1,67 +1,25 @@
 # Quickstart
 
-## Goal
+Define source-target equivalence in a contract, compile explicit checks, and run the supported checks locally.
 
-This guide shows the intended first Recon workflow.
+Recon Core is pre-alpha. Start with the [complete local example](../../README.md#try-it-locally), which creates a disposable project and two synthetic base tables in one DuckDB file. It demonstrates an expected failing grouped SUM comparison followed by a correction to the synthetic fixture and an expected passing run. No warehouse credentials are needed.
 
-The user defines an equivalence contract, compiles it into an explicit execution plan, runs checks, and reviews evidence.
+## Install and initialize
 
-Current pre-alpha status:
-
-- `recon init`, `recon parse`, and `recon compile` are implemented for the
-  current compiler scope.
-- `recon compile --render-sql` is implemented for DuckDB relation endpoints
-  and the current typed check-plan operations.
-- `recon run` loads existing compiled-check artifacts and returns explicit
-  in-memory run/check statuses. It can execute relation-backed same-context
-  DuckDB `row_count_diff`, grain-key safety, `sum_diff` and
-  `grouped_aggregate_diff` checks when matching compiled-contract artifacts,
-  runtime profiles and verified project-local base-table inputs are available.
-  Grain-key and SUM checks also retain a temporary 64 MiB file cap. It does not write generated result, evidence, report,
-  failure-detail, or state artifacts yet.
-
-Install the DuckDB extra when you want to render SQL in this local workflow:
+Follow [installation](installation.md) to install from source with the DuckDB extra. The CLI creates a new project with the standard resource directories, a profile example and generated artifact paths:
 
 ```bash
-pip install -e ".[dev,duckdb]"
+recon init orders_demo
+cd orders_demo
+cp connections/profiles.yml.example connections/profiles.yml
+export RECON_DUCKDB_PATH="$PWD/demo.duckdb"
 ```
 
-## Create a project
-
-Expected command:
-
-```bash
-recon init ecommerce_recon
-cd ecommerce_recon
-```
-
-Expected starter structure:
-
-```text
-recon_project.yml
-.gitignore
-connections/
-  profiles.yml.example
-contracts/
-check_packs/
-macros/
-sample_policies/
-tolerances/
-schema_policies/
-target/
-reports/
-state/
-```
+Use a fresh project name. Populate the local database and save the contract using the exact steps in the [local example](../../README.md#try-it-locally). Do not run fixture setup or correction scripts on existing databases.
 
 ## Configure connections
 
-Copy the example profile:
-
-```bash
-cp connections/profiles.yml.example connections/profiles.yml
-```
-
-Use environment variables for secrets.
+The generated example profile includes a local profile and a dev target:
 
 ```yaml
 profiles:
@@ -78,187 +36,47 @@ profiles:
             database: "{{ env_var('RECON_DUCKDB_PATH') }}"
 ```
 
-Do not commit real profiles.
+The two aliases refer to the same local DuckDB configuration when using this example. The current renderer requires source and target to resolve to the same adapter connection config; the demo uses distinct base tables under the warehouse connection. For adapter-aware rendering, only referenced connections in the selected profile target are rendered. Unreferenced environment variables do not need to resolve. A literal local path or an env_var default can also be used.
 
-The generated example profile uses `RECON_DUCKDB_PATH` for both named DuckDB
-connections. Before running adapter-aware SQL rendering or the current
-relation-backed row-count execution path with that example, set it to the same
-local DuckDB file path:
+Keep real profiles and secrets out of Git.
 
-```bash
-export RECON_DUCKDB_PATH=local.duckdb
-```
-
-You can also edit `connections/profiles.yml` to use a literal local path or an
-`env_var` default instead.
-
-For adapter-aware rendering, Recon renders only the selected profile target
-and the named connections referenced by selected contracts. Missing
-environment variables in unselected targets or unreferenced connections do not
-fail contract-specific invocations.
-For the current DuckDB renderer, source and target connection names may differ,
-but they must resolve to the same DuckDB adapter connection config.
-
-## Create a contract
-
-Create:
-
-```text
-contracts/customer_revenue.yml
-```
-
-```yaml
-version: 1
-
-name: customer_revenue
-
-source:
-  connection: legacy
-  relation: qa.v_customer_revenue_compare
-
-target:
-  connection: warehouse
-  relation: qa.v_customer_revenue_compare
-
-grain:
-  keys:
-    - customer_id
-    - month
-
-columns:
-  numeric:
-    - name: revenue
-      tolerance: 0.01
-
-metrics:
-  - name: revenue_by_month
-    type: sum
-    column: revenue
-    group_by:
-      - month
-    tolerance: 0.01
-
-checks:
-  use:
-    - recon_core.basic_equivalence
-
-sampling:
-  default_policy: full
-
-evidence:
-  level: detailed
-  store_failures: true
-```
-
-## Parse
+## Parse and compile
 
 ```bash
 recon parse
-```
-
-Expected output:
-
-```text
-target/manifest.json
-```
-
-Current `recon parse` validates authored structure and writes a manifest. It
-does not compile checks, run queries, or produce evidence.
-
-## Compile
-
-```bash
-recon compile
-```
-
-Expected output:
-
-```text
-target/compiled_contracts/customer_revenue.yml
-target/compiled_checks/customer_revenue.yml
-```
-
-Use compiled artifacts to inspect exactly what Recon will run. SQL files under
-`target/compiled_sql/` are produced only by optional adapter-aware compile:
-
-```bash
 recon compile --render-sql
 ```
 
-Current compile behavior expands `recon_core.basic_equivalence` and explicit
-`sum` metrics into typed check plans. With `--render-sql`, Recon loads
-`connections/profiles.yml`, validates the adapter boundary, and writes
-DuckDB-rendered SQL for relation-backed source and target endpoints. Explicit
-authored checks, broader adapter execution, run results, and evidence are still
-future work.
+Parse validates authored structure and writes target/manifest.json. It does not compile or execute checks. Compile expands the supported check pack and explicit SUM metrics into typed check plans; optional SQL rendering loads the selected profiles and renders supported DuckDB plans. Inspect the generated artifacts for the example:
+
+```text
+target/manifest.json
+target/compiled_contracts/orders_equivalence.yml
+target/compiled_checks/orders_equivalence.yml
+target/compiled_sql/
+```
+
+Without --render-sql, SQL artifacts are not requested. Generated check plans show declared execution intent, not proof of comparison outcomes.
 
 ## Run
-
-Current `recon run` consumes compiled-check artifacts from
-`target/compiled_checks/`, joins them to matching compiled-contract metadata,
-and reports explicit in-memory results. Supported same-context DuckDB
-row-count, grain-key safety and explicit SUM checks require an existing regular
-database file inside the project, no retained sidecars, and verified local
-base tables. Each eligible check uses a fresh owned read-only transaction.
-The temporary 64 MiB file cap applies only to grain-key and SUM checks; row
-count has no file-size cap. This is a footprint restriction, not a calibrated
-resource limit. Unsupported scope is reported as non-executable, not passing
-evidence.
-
-For the current local execution boundary, use a populated project-local
-database, close conflicting writable connections, and reference base tables
-rather than views. In-memory, attached/external and outside-project inputs
-remain outside this temporary execution scope; broader safe scope support
-requires further implementation.
 
 ```bash
 recon run
 ```
 
-Current `recon run` does not parse authored contracts or recompile contracts. It
-executes supported same-context DuckDB row-count, grain-key safety and explicit
-SUM checks only after binding both relations in the owned read-only transaction.
-Each session is cleaned up before its result is finalized. Aggregate comparison uses absolute numeric tolerance and
-keeps aggregate values and grouped keys private. It does not write generated
-outputs.
+Current execution consumes compiled checks and matching compiled-contract metadata. Recompile after changing authored resources; run does not parse or compile them automatically.
 
-Future generated result and evidence outputs remain planned for later result
-and evidence work:
+Supported local checks include row count, grain-key null/duplicate/missing/extra checks and explicit scalar/grouped SUM with supported absolute numeric tolerance. An existing regular DuckDB file inside the project, no retained sidecars, verified base tables in the same context and compatible runtime profiles are required. Close conflicting writable connections first. Each eligible check uses a fresh owned read-only transaction; the run is not one global snapshot. Views, external, attached, in-memory and outside-project inputs are not supported in the current run scope.
 
-```text
-target/run_results.json
-target/failures/
-reports/
-```
+All nine supported check families use adaptive native resource settings. There is no default database-size cap. An optional authored footprint ceiling can restrict admission but is not a hard physical resource guarantee. Unsupported scope is blocked or not executable, not passing evidence. For settings, optional deadlines, cooperative cancellation, cleanup and exit-code details, see the [CLI guide](../user-guide/cli.md).
 
-## Review evidence
+The CLI reports a run summary and diagnostics. Read the status as well as the exit code: warnings and skipped runs can also return zero. Aggregate values and group keys remain private. Durable run results, failure-detail artifacts, reports and state outputs are planned, not generated by current run execution.
 
-After run and evidence generation are implemented, review:
+## Safety and next steps
 
-```text
-target/run_results.json
-reports/customer_revenue.html
-```
+- Declare the intended comparison grain and explicit checks. The basic equivalence pack requires grain keys; row-level comparisons require non-null and unique keys. A passing comparison does not establish unchecked properties.
+- Check-pack expansion must be visible in compiled artifacts. Columns are metadata, not implicit execution intent.
+- CDC propagation will require explicit CDC identity and delete behavior. It is not an executable current workflow.
+- Keep credentials, local databases and generated artifacts out of version control.
 
-The report should show:
-
-- which checks ran,
-- which checks passed or failed,
-- whether each check used full data or sampling,
-- which tolerances applied,
-- which schema ignores applied,
-- which rows or metrics failed,
-- which checks were blocked by key safety checks.
-
-## Important safety rules
-
-Recon should not silently compare all columns.
-
-Recon should not run row-level comparisons unless keys are defined, non-null, and unique.
-
-CDC propagation checks should declare `cdc.keys`; Recon should not silently
-reuse `grain.keys` for CDC update or delete validation.
-
-Recon should not hide check-pack expansion.
-
-Recon should show generated behavior in compiled artifacts.
+Read [equivalence contracts](../user-guide/equivalence-contracts.md), [core concepts](../framework/core-concepts.md) and the [public contract inventory](../compatibility/public-contract-inventory.md) for supported and planned semantics.

@@ -21,7 +21,8 @@ schema_policies/
 This is a project and contract fixture for the framework design. `recon parse`
 and `recon compile` are implemented for the current parser and compiler scope.
 `recon run` is implemented for already compiled, relation-backed same-context
-DuckDB row-count and bounded local/dev grain-key safety checks. This fixture
+DuckDB row-count, grain-key safety and explicit scalar and grouped SUM checks
+within the verified project-local base-table execution scope. This fixture
 remains a design example rather than an end-to-end executable cross-adapter run.
 
 Generated artifacts are written under `target/`. Future evidence and state

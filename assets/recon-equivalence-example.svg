@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 330" role="img" aria-labelledby="title desc">
+  <title id="title">Matching totals, different regional revenue</title>
+  <desc id="desc">Synthetic input data: source and target both total 500 dollars. East changes from 300 to 320 dollars and West changes from 200 to 180 dollars.</desc>
+  <rect x="1" y="1" width="638" height="328" rx="20" fill="#fffaf4" stroke="#d3c5b8" stroke-width="2"/>
+  <g font-family="system-ui, sans-serif" fill="#202b32">
+    <text x="28" y="43" font-size="18" font-weight="700" letter-spacing="1.8">SYNTHETIC INPUTS</text>
+    <text x="28" y="83" font-size="30" font-weight="700">Matching totals.</text>
+    <text x="28" y="118" font-size="30" font-weight="700">Different regional revenue.</text>
+    <path d="M28 138 H612" stroke="#d3c5b8"/>
+    <text x="32" y="175" font-size="21" font-weight="600">Region</text>
+    <text x="380" y="175" text-anchor="end" font-size="21" font-weight="600">Source</text>
+    <text x="604" y="175" text-anchor="end" font-size="21" font-weight="600">Target</text>
+    <text x="32" y="218" font-size="26">East</text><text x="380" y="218" text-anchor="end" font-size="26">$300</text><text x="604" y="218" text-anchor="end" font-size="26" fill="#a23922" font-weight="700">$320</text>
+    <text x="32" y="258" font-size="26">West</text><text x="380" y="258" text-anchor="end" font-size="26">$200</text><text x="604" y="258" text-anchor="end" font-size="26" fill="#a23922" font-weight="700">$180</text>
+    <rect x="22" y="276" width="596" height="38" rx="8" fill="#e9e3db"/>
+    <text x="32" y="303" font-size="24" font-weight="700">Total</text><text x="380" y="303" text-anchor="end" font-size="24" font-weight="700">$500</text><text x="604" y="303" text-anchor="end" font-size="24" font-weight="700">$500</text>
+  </g>
+</svg>
