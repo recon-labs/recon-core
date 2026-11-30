@@ -1292,11 +1292,13 @@ def _dedupe_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic
     unique: list[Diagnostic] = []
     seen: set[tuple[object, ...]] = set()
     for diagnostic in diagnostics:
-        # A persisted record may occur at both run and contract level. Collapse
-        # only the same untrusted event object, not equal distinct records.
+        # Stored and owner-attested check events can occur in multiple result
+        # levels. Collapse the same event, not distinct events with equal text.
+        public = diagnostic._run_public
         key = (
             (id(diagnostic),)
             if _is_untrusted_run_diagnostic(diagnostic)
+            or (public is not None and public.resource_type == "compiled_check")
             else (
                 diagnostic.code,
                 diagnostic.severity,
