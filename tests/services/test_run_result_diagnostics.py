@@ -154,7 +154,9 @@ def test_run_configuration_diagnostics_hide_unknown_fields_and_values(
     write_project(tmp_path)
     project = tmp_path / "recon_project.yml"
     project.write_text(
-        project.read_text(encoding="utf-8").replace("config-version: 1", "config-version: 987654321")
+        project.read_text(encoding="utf-8").replace(
+            "config-version: 1", "config-version: 987654321"
+        )
         + "\nprivate-unknown-field: private-value\n",
         encoding="utf-8",
     )
@@ -186,9 +188,7 @@ def test_run_profile_diagnostics_hide_authored_identifiers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str, code: str, action: str
 ) -> None:
     write_project(tmp_path, profile="private-profile")
-    write_compiled_checks(
-        tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())]
-    )
+    write_compiled_checks(tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())])
     write_compiled_contract(
         tmp_path, source_connection="private-connection", target_connection="private-connection"
     )
