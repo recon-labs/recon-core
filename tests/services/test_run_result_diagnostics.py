@@ -95,6 +95,8 @@ def test_run_rejects_persisted_known_code_diagnostic_text(
         assert "987654321" not in output
         assert "RC_RUNTIME_RUN_CANCELLED" not in output
         assert output.count(_FALLBACK) == 2
+        assert "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE" in output
+        assert "recon compile --render-sql" in output
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
