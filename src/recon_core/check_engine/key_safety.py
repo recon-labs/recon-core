@@ -23,6 +23,7 @@ from recon_core.check_engine.dispatch import (
 )
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
+    _runtime_check_diagnostic,
     adapter_exception_diagnostic,
     error_result,
     exception_hint,
@@ -31,7 +32,6 @@ from recon_core.check_engine.execution_support import (
     missing_sql_renderer_result,
     not_executable_result,
     relation_from_name,
-    _runtime_check_diagnostic,
     safe_string_attribute,
     same_connection_context,
     strict_int,
