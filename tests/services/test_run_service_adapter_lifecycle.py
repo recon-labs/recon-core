@@ -768,10 +768,8 @@ profiles:
     def fail_cleanup(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
         diagnostics = real_close(session)
         return diagnostics + (
-            Diagnostic(
-                code=ADAPTER_CLOSE_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message="Read-only transaction cleanup failed.",
+            binding._diagnostic(
+                "RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."
             ),
         )
 
@@ -829,10 +827,8 @@ profiles:
     def fail_cleanup(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
         diagnostics = real_close(session)
         return diagnostics + (
-            Diagnostic(
-                code=ADAPTER_CLOSE_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message="Read-only transaction cleanup failed.",
+            binding._diagnostic(
+                "RC_ADAPTER_CLOSE_FAILED", "Read-only transaction cleanup failed."
             ),
         )
 
