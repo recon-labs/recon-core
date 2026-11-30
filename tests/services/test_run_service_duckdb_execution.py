@@ -202,9 +202,11 @@ profiles:
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
-        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE",
+        "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
     ]
     assert diagnostic_code not in repr(result.to_dict())
+    assert "recon compile --render-sql" in repr(result.to_dict())
     assert factory.adapters == []
     _assert_no_runtime_outputs(tmp_path)
 
@@ -257,9 +259,11 @@ def test_run_service_blocks_key_safety_with_blocked_or_failed_compiled_rendering
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
-        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE",
+        "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
     ]
     assert diagnostic_code not in repr(result.to_dict())
+    assert "recon compile --render-sql" in repr(result.to_dict())
     assert factory.adapters == []
     _assert_no_runtime_outputs(tmp_path)
 
