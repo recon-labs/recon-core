@@ -381,9 +381,9 @@ def _observed_native(check_id: str, *, execute: int, fetch: int) -> _CheckResour
 @pytest.mark.regression_capture("run-result-projection-privacy")
 def test_native_accounting_missing_attempt_evidence_is_not_zero_or_partial() -> None:
     ledger = _ExecutionLedger()
-    ledger.begin()
+    ledger.begin("first")
     ledger.end()
-    ledger.begin()
+    ledger.begin("second")
     ledger.end()
     facts = ledger.snapshot((_observed_native("first", execute=2, fetch=1),))
     assert facts.attempted_check_count == 2
@@ -409,3 +409,47 @@ def test_prepared_envelope_distinguishes_native_counts_from_physical_usage() -> 
         "actual_resource_evidence": "unavailable",
         "physical_enforcement_proven": False,
     }
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    ("variant", "execute", "fetch"),
+    [
+        ("complete", 5, 3),
+        ("foreign", None, None),
+        ("duplicate", None, None),
+        ("invalid_execute", None, 3),
+        ("invalid_fetch", 5, None),
+        ("unknown", None, None),
+    ],
+)
+def test_native_accounting_matches_attempted_ids_and_validates_each_counter(
+    variant: str, execute: int | None, fetch: int | None
+) -> None:
+    ledger = _ExecutionLedger()
+    for check_id in ("first", "second"):
+        ledger.begin(check_id)
+        ledger.end()
+    first = _observed_native("first", execute=2, fetch=1)
+    second = _observed_native("second", execute=3, fetch=2)
+    if variant == "foreign":
+        second = replace(second, check_id="unattempted")
+    elif variant == "duplicate":
+        second = replace(second, check_id="first")
+    elif variant == "invalid_execute":
+        second = _observed_native("second", execute=-1, fetch=2)
+    elif variant == "invalid_fetch":
+        second = _observed_native("second", execute=3, fetch=True)
+    elif variant == "unknown":
+        ledger.known = False
+    facts = ledger.snapshot((first, second))
+    assert facts.native_execute_attempts == execute
+    assert facts.native_fetch_attempts == fetch
+    assert facts.attempted_check_count == (None if variant == "unknown" else 2)
+    assert facts.peak_active_native_checks == (None if variant == "unknown" else 1)
+    outcome = replace(_outcome(None, None), execution_facts=facts)
+    evidence = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)["execution"]
+    assert evidence["native_execute_attempts"] == execute
+    assert evidence["native_fetch_attempts"] == fetch
+    assert evidence["actual_scanned_rows"] is None
+    assert evidence["physical_enforcement_proven"] is False
