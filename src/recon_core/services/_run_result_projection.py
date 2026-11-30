@@ -5,14 +5,14 @@ from datetime import UTC, datetime
 from types import UnionType
 from typing import (
     Final,
-    get_args,
-    get_origin,
-    get_type_hints,
-    is_typeddict,
     Literal,
     Never,
     TypedDict,
     Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
 )
 from uuid import UUID
 
