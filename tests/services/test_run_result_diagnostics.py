@@ -19,6 +19,7 @@ from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
+    _key_safety_check_payload,
     row_count_plan,
     write_compiled_checks,
     write_compiled_contract,
@@ -298,4 +299,53 @@ def test_run_preserves_distinct_equal_engine_diagnostic_events(tmp_path: Path) -
         "RC_RUNTIME_UNSUPPORTED_TYPED_OPERATION",
         "RC_RUNTIME_UNSUPPORTED_TYPED_OPERATION",
     ]
+    assert "private-" not in json.dumps(result.to_dict())
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ["query", "relation", "invalid_control", "stop"])
+def test_runtime_owner_diagnostics_are_attested_and_private(
+    tmp_path: Path, variant: str
+) -> None:
+    write_project(tmp_path)
+    if variant == "query":
+        write_compiled_checks(
+            tmp_path,
+            checks=[_compiled_check_payload(name="private-check-name", operations=row_count_plan())],
+        )
+        write_compiled_contract(tmp_path, source_relation=None, source_query="select 'private-sql'")
+    elif variant == "relation":
+        write_compiled_checks(
+            tmp_path, checks=[_key_safety_check_payload(name="private-check-name")]
+        )
+        write_compiled_contract(tmp_path, source_relation="private..relation")
+    service = RunService(start_path=tmp_path)
+    if variant == "invalid_control":
+        outcome = service._execute_invocation(timeout_seconds=0)
+        code = "RC_CONFIG_RUN_CONTROL_INVALID"
+        category = ExitCategory.CONFIGURATION_ERROR
+    elif variant == "stop":
+        event = Event()
+        event.set()
+        outcome = service._execute_invocation(cancel_event=event)
+        code = "RC_RUNTIME_RUN_CANCELLED"
+        category = ExitCategory.RUNTIME_ERROR
+    else:
+        outcome = service._execute_invocation()
+        code = (
+            "RC_ADAPTER_QUERY_ENDPOINT_UNSUPPORTED"
+            if variant == "query"
+            else "RC_ADAPTER_INVALID_RELATION"
+        )
+        category = ExitCategory.RUNTIME_ERROR
+        assert outcome.run_result is not None
+        records = outcome.run_result.contract_results[0].check_results[0].diagnostics
+        diagnostic = next(record for record in records if record.code == code)
+        projected = _project_run_diagnostic(diagnostic, ordinal=1)
+        assert projected.code == code
+        assert "private-" not in json.dumps(projected.to_dict())
+
+    result = outcome.service_result
+    assert result.exit_category is category
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
     assert "private-" not in json.dumps(result.to_dict())
