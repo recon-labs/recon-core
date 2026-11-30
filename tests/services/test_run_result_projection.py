@@ -560,3 +560,109 @@ def test_native_controls_never_emit_unknown_setting_or_advisory_names() -> None:
         "unit": "bytes",
     }
     assert "private-" not in json.dumps(contracts, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "extra_root",
+        "missing_nested",
+        "bool_count",
+        "float_count",
+        "negative_count",
+        "nonfinite",
+        "wrong_version",
+        "unknown_status",
+        "unknown_capability",
+        "wrong_exit",
+        "wrong_scope_count",
+        "wrong_summary",
+        "wrong_contract_id",
+        "wrong_check_id",
+        "foreign_reference",
+        "unproved_diagnostic",
+        "unknown_admission",
+        "wrong_publication",
+        "unexpected_sink",
+        "invalid_policy_unit",
+        "inverted_interval",
+    ],
+)
+def test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values(variant: str) -> None:
+    check = _planned("first")
+    outcome = _outcome(_plan(check), _result(_passed(check)), category=ExitCategory.SUCCESS)
+    envelope = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    projection_module._validate_run_envelope(envelope, outcome=outcome)
+    candidate = json.loads(json.dumps(envelope))
+    contract = candidate["contract_results"][0]
+    record = contract["check_results"][0]
+    execution = record["execution"]
+    if variant == "extra_root":
+        candidate["private-extra"] = "private-value"
+    elif variant == "missing_nested":
+        del execution["native_calls_returned"]
+    elif variant == "bool_count":
+        candidate["scope"]["planned_check_count"] = True
+    elif variant == "float_count":
+        candidate["scope"]["planned_check_count"] = 1.0
+    elif variant == "negative_count":
+        execution["native_execute_attempts"] = -1
+    elif variant == "nonfinite":
+        execution["native_fetch_attempts"] = float("nan")
+    elif variant == "wrong_version":
+        candidate["artifact_version"] = 2
+    elif variant == "unknown_status":
+        record["status"] = "private-status"
+    elif variant == "unknown_capability":
+        execution["required_capabilities"] = ["private-capability"]
+    elif variant == "wrong_exit":
+        candidate["invocation"]["exit_code"] = 4
+    elif variant == "wrong_scope_count":
+        candidate["scope"]["finalized_check_count"] = 2
+    elif variant == "wrong_summary":
+        candidate["summary"]["pass"] = 0
+        candidate["summary"]["fail"] = 1
+    elif variant == "wrong_contract_id":
+        contract["contract_id"] = "contract.shop.private"
+    elif variant == "wrong_check_id":
+        record["check_id"] = "check.shop.orders.private"
+    elif variant == "foreign_reference":
+        record["prerequisite_refs"] = [2]
+    elif variant == "unproved_diagnostic":
+        record["diagnostics"] = [
+            Diagnostic(
+                code="RC_RUNTIME_RESOURCE_ADVISORY",
+                severity=DiagnosticSeverity.WARNING,
+                message="private-diagnostic",
+            ).to_dict()
+        ]
+    elif variant == "unknown_admission":
+        execution["admission"] = "private-admission"
+    elif variant == "wrong_publication":
+        candidate["publication"]["path"] = "private-path"
+    elif variant == "unexpected_sink":
+        record["sink_refs"] = ["private-sink"]
+    else:
+        facts = _observed_native(check.check_id, execute=0, fetch=0)
+        assert facts.native is not None
+        facts = replace(
+            facts,
+            source_policy=(
+                _ResourceSettingFact("threads", _SettingScope.PROJECT, _SettingMode.FIXED, 2),
+            ),
+            native=replace(facts.native, memory=_NativeControlFact(2, 2, 2, 1, 3)),
+        )
+        outcome = replace(outcome, resource_facts=(facts,))
+        candidate = json.loads(
+            json.dumps(projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP))
+        )
+        execution = candidate["contract_results"][0]["check_results"][0]["execution"]
+        controls = execution["native_controls"]
+        if variant == "invalid_policy_unit":
+            controls["source_policy"][0]["unit"] = "bytes"
+        else:
+            controls["memory"]["reported_lower"] = 4
+    with pytest.raises(ValueError, match="Invalid run result snapshot") as exc:
+        projection_module._validate_run_envelope(candidate, outcome=outcome)
+    assert "private-" not in str(exc.value)
