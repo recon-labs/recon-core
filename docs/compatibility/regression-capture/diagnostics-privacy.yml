@@ -129,6 +129,8 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_run_diagnostic_proof_does_not_survive_unreviewed_field_replacement
       - tests/services/test_run_result_diagnostics.py::test_run_configuration_diagnostics_hide_unknown_fields_and_values
       - tests/services/test_run_result_diagnostics.py::test_run_profile_diagnostics_hide_authored_identifiers
+      - tests/services/test_run_result_diagnostics.py::test_run_engine_diagnostics_hide_untrusted_plan_labels
+      - tests/services/test_run_result_diagnostics.py::test_run_preserves_distinct_equal_engine_diagnostic_events
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
