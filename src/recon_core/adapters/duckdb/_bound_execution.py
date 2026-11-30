@@ -20,6 +20,7 @@ from recon_core.adapters._project_binding import (
     _diagnostic,
     _EstimateAvailability,
     _LocalFileIdentity,
+    _NativeAdvisoryCode,
     _NativeControlFact,
     _NativeResourceFacts,
     _proof_error,
@@ -128,11 +129,13 @@ class _ControlledReadCursor:
         control: _RunControl | None,
         interrupt: Callable[[], bool] | None = None,
         record_fetch: Callable[[], None] | None = None,
+        record_fetch_return: Callable[[], None] | None = None,
     ) -> None:
         self._cursor = cursor
         self._control = control
         self._interrupt = interrupt
         self._record_fetch = record_fetch
+        self._record_fetch_return = record_fetch_return
 
     @property
     def description(self) -> Any:
@@ -144,7 +147,11 @@ class _ControlledReadCursor:
         def fetch() -> Any:
             if self._record_fetch is not None:
                 self._record_fetch()
-            return self._cursor.fetchmany(size)
+            try:
+                return self._cursor.fetchmany(size)
+            finally:
+                if self._record_fetch_return is not None:
+                    self._record_fetch_return()
 
         if self._control is not None:
             if self._interrupt is not None:
@@ -157,7 +164,11 @@ class _ControlledReadCursor:
             self._control.checkpoint()
         if self._record_fetch is not None:
             self._record_fetch()
-        return self._cursor.fetchall()
+        try:
+            return self._cursor.fetchall()
+        finally:
+            if self._record_fetch_return is not None:
+                self._record_fetch_return()
 
 
 def _current_catalog(connection: Any) -> str:
@@ -255,7 +266,7 @@ def _resource_advisories(
 
     def warn(message: str, hint: str) -> None:
         diagnostic = Diagnostic(
-            code="RC_RUNTIME_RESOURCE_ADVISORY",
+            code=_NativeAdvisoryCode.RESOURCE.value,
             severity=DiagnosticSeverity.WARNING,
             message=message,
             resource_type="runtime_policy",
@@ -373,6 +384,9 @@ class _OwnedDuckDbSession:
         self._run_control: _RunControl | None = None
         self._execute_attempts = 0
         self._fetch_attempts = 0
+        self._comparison_returns = 0
+        self._interrupt_attempts = 0
+        self._interrupt_returns = 0
         if (project_root is None) != (resource_policy is None) or sum(
             mode is not None for mode in (native_controls, scratch_base, resource_policy)
         ) > 1:
@@ -422,6 +436,8 @@ class _OwnedDuckDbSession:
                 reported.upper_bytes if reported is not None else None,
             )
 
+        comparison_attempts = self._execute_attempts + self._fetch_attempts
+        any_calls = comparison_attempts > 0 or self._interrupt_attempts > 0
         return _NativeResourceFacts(
             memory=size_fact(
                 targets.requested_memory_bytes if targets is not None else None,
@@ -452,6 +468,13 @@ class _OwnedDuckDbSession:
             fetch_attempts=self._fetch_attempts,
             native_released=self._native_released,
             scratch_release=self._scratch_release,
+            native_interrupt_requested=self._interrupt_attempts > 0 if any_calls else None,
+            native_calls_returned=(
+                self._comparison_returns == comparison_attempts
+                and self._interrupt_returns == self._interrupt_attempts
+                if any_calls
+                else None
+            ),
         )
 
     def _adaptive_native_request(
@@ -697,7 +720,7 @@ class _OwnedDuckDbSession:
             if estimated is None:
                 self._estimate = _EstimateAvailability.UNKNOWN
                 diagnostic = Diagnostic(
-                    code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_UNKNOWN",
+                    code=_NativeAdvisoryCode.ESTIMATE_UNKNOWN.value,
                     severity=DiagnosticSeverity.WARNING,
                     message=(
                         "Catalog input row estimate is unavailable; the configured advisory "
@@ -710,7 +733,7 @@ class _OwnedDuckDbSession:
             elif estimated > threshold:
                 self._estimate = _EstimateAvailability.EXCEEDS_ADVISORY
                 diagnostic = Diagnostic(
-                    code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_ADVISORY",
+                    code=_NativeAdvisoryCode.ESTIMATE_EXCEEDED.value,
                     severity=DiagnosticSeverity.WARNING,
                     message=(
                         "Catalog input row estimate exceeds the configured advisory "
@@ -738,6 +761,9 @@ class _OwnedDuckDbSession:
     def _record_fetch(self) -> None:
         self._fetch_attempts += 1
 
+    def _record_comparison_return(self) -> None:
+        self._comparison_returns += 1
+
     def _verified_reader(
         self, lease: _BindingLease, scope: _BindingScope, query: str, *, describe: bool = False
     ) -> _VerifiedReadConnection:
@@ -759,7 +785,10 @@ class _OwnedDuckDbSession:
 
                 def native_execute() -> Any:
                     self._execute_attempts += 1
-                    return self._connection.execute(statement)
+                    try:
+                        return self._connection.execute(statement)
+                    finally:
+                        self._record_comparison_return()
 
                 cursor = (
                     native_execute()
@@ -767,7 +796,11 @@ class _OwnedDuckDbSession:
                     else control.native_call(native_execute, self.request_interrupt)
                 )
                 return _ControlledReadCursor(
-                    cursor, control, self.request_interrupt, self._record_fetch
+                    cursor,
+                    control,
+                    self.request_interrupt,
+                    self._record_fetch,
+                    self._record_comparison_return,
                 )
             except _RunStoppedError:
                 self._invalidated = True
@@ -821,10 +854,13 @@ class _OwnedDuckDbSession:
 
         if not self._transaction or self._cleanup is not None or self._connection is None:
             return False
+        self._interrupt_attempts += 1
         try:
             self._connection.interrupt()
         except Exception:
             return False
+        finally:
+            self._interrupt_returns += 1
         self._invalidated = True
         return True
 
