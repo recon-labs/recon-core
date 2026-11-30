@@ -47,6 +47,8 @@ from recon_core.check_engine.scan_budget import (
     missing_scan_budget_decision,
 )
 from recon_core.compiler.models import RenderingStatus
+from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 
 class RuntimeExecutionContext(Protocol):
@@ -102,6 +104,13 @@ def rendering_blocked_result_if_needed(check: LoadedCompiledCheck) -> CheckResul
         f"Check `{check.name}` did not run because compiled rendering status is "
         f"`{check.rendering_status}`."
     )
+    diagnostic = Diagnostic(
+        code="RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
+        severity=DiagnosticSeverity.ERROR,
+        message=f"Check did not run because compiled rendering status is `{check.rendering_status}`.",
+        resource_type="compiled_check",
+        hint="Inspect compile diagnostics locally and rerun `recon compile --render-sql`.",
+    )
     return CheckResult(
         check_id=check.id,
         name=check.name,
@@ -111,7 +120,7 @@ def rendering_blocked_result_if_needed(check: LoadedCompiledCheck) -> CheckResul
         executed=False,
         identity=identity_label(check),
         message=message,
-        diagnostics=check.diagnostics,
+        diagnostics=check.diagnostics + (_with_run_projection(diagnostic, diagnostic),),
     )
 
 
