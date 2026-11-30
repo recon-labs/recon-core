@@ -126,6 +126,7 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_run_project_discovery_does_not_publish_start_path
       - tests/services/test_run_result_diagnostics.py::test_run_injected_loader_cannot_claim_known_empty_by_diagnostic_code
       - tests/services/test_run_result_diagnostics.py::test_run_preserves_real_stop_diagnostic
+      - tests/services/test_run_result_diagnostics.py::test_run_diagnostic_proof_does_not_survive_unreviewed_field_replacement
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
