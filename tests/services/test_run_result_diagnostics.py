@@ -22,6 +22,7 @@ from tests.services._run_service_fixtures import (
     row_count_plan,
     write_compiled_checks,
     write_compiled_contract,
+    write_profiles,
     write_project,
 )
 
@@ -144,3 +145,79 @@ def test_run_diagnostic_proof_does_not_survive_unreviewed_field_replacement() ->
     replaced = replace(attested, message="private-replacement")
     assert _project_run_diagnostic(replaced, ordinal=1).code == _FALLBACK
     assert "private-" not in repr(_project_run_diagnostic(replaced, ordinal=1).to_dict())
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_run_configuration_diagnostics_hide_unknown_fields_and_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(tmp_path)
+    project = tmp_path / "recon_project.yml"
+    project.write_text(
+        project.read_text(encoding="utf-8").replace("config-version: 1", "config-version: 987654321")
+        + "\nprivate-unknown-field: private-value\n",
+        encoding="utf-8",
+    )
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 4
+    for output in (json.dumps(result.to_dict()), cli.output):
+        assert "private-" not in output
+        assert "987654321" not in output
+        assert str(tmp_path) not in output
+        assert output.count("RC_CONFIG_INVALID_PROJECT_CONFIG") == 2
+        assert "Unknown project config field" in output
+        assert "Supported versions:" in output
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    ("variant", "code", "action"),
+    [
+        ("profile", "RC_CONFIG_PROFILE_NOT_FOUND", "Add the profile"),
+        ("target", "RC_CONFIG_PROFILE_TARGET_NOT_FOUND", "Add the target"),
+        ("connection", "RC_CONFIG_PROFILE_CONNECTION_NOT_FOUND", "Add the named connection"),
+        ("env", "RC_CONFIG_PROFILE_ENV_VAR_MISSING", "Set the environment variable"),
+    ],
+)
+def test_run_profile_diagnostics_hide_authored_identifiers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str, code: str, action: str
+) -> None:
+    write_project(tmp_path, profile="private-profile")
+    write_compiled_checks(
+        tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())]
+    )
+    write_compiled_contract(
+        tmp_path, source_connection="private-connection", target_connection="private-connection"
+    )
+    profile_name = "other" if variant == "profile" else "private-profile"
+    target_name = "other" if variant == "target" else "private-target"
+    connection_name = "other" if variant == "connection" else "private-connection"
+    write_profiles(
+        tmp_path,
+        f"""
+profiles:
+  {profile_name}:
+    target: private-target
+    outputs:
+      {target_name}:
+        connections:
+          {connection_name}:
+            type: duckdb
+            database: "{{{{ env_var('RECON_PRIVATE_ENV_CANARY') }}}}"
+""",
+    )
+    monkeypatch.delenv("RECON_PRIVATE_ENV_CANARY", raising=False)
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 4
+    for output in (json.dumps(result.to_dict()), cli.output):
+        assert "private-" not in output
+        assert "RECON_PRIVATE_ENV_CANARY" not in output
+        assert str(tmp_path) not in output
+        assert code in output
+        assert action in output
