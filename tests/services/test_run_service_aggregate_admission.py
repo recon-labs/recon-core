@@ -2281,6 +2281,14 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
             if mode == "deadline":
                 assert not event.is_set() and outcome.elapsed_ns >= 60_000_000_000
             assert not checks[1].executed
+            from recon_core.services._run_result_projection import _project_run_scope
+            projected = _project_run_scope(outcome)["contract_results"][0]["check_results"]
+            first, second = [check["execution"] for check in projected]
+            assert first["native_interrupt_requested"] is True
+            assert first["native_calls_returned"] is True
+            assert first["native_released"] is True
+            assert second["native_interrupt_requested"] is None
+            assert second["native_calls_returned"] is None
             assert observer.execute(setting_sql).fetchone() == before
             assert observer.execute("SELECT 42").fetchone() == (42,)
             assert not list(scratch.iterdir())
