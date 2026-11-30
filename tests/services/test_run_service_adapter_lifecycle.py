@@ -51,7 +51,8 @@ def test_run_service_reports_missing_compiled_contract_before_profile_or_adapter
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Compiled-contract artifacts could not be loaded."
@@ -102,7 +103,8 @@ profiles:
     monkeypatch.setattr(
         run_service_module, "load_selected_profile_for_connection_names", observe_profile
     )
-    result = RunService(start_path=tmp_path, adapter_registry=registry, environ={})._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry, environ={})
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run profile configuration failed."
@@ -181,7 +183,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -260,7 +263,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -298,7 +302,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -363,7 +368,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -406,7 +412,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -448,7 +455,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -492,7 +500,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("warehouse_test", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -538,7 +547,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", DuckDbAdapterFactory(dependency_available=lambda: False))
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -594,7 +604,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -632,7 +643,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -675,7 +687,8 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run adapter configuration failed."
@@ -720,7 +733,8 @@ profiles:
         raise RuntimeError("password=super-secret database=warehouse.duckdb")
 
     monkeypatch.setattr(binding, "import_module", fail_open)
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     diagnostic_text = f"{result.diagnostics[0].message} {result.diagnostics[0].hint}"
 
@@ -772,7 +786,8 @@ profiles:
         )
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", fail_cleanup)
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     diagnostic_text = "\n".join(
         f"{diagnostic.message} {diagnostic.hint}" for diagnostic in result.diagnostics
@@ -839,7 +854,8 @@ profiles:
         raise RuntimeError("query leaked password=super-secret")
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_query", fail_query)
-    result = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation().service_result
+    service = RunService(start_path=tmp_path, adapter_registry=registry)
+    result = service._execute_invocation().service_result
 
     diagnostic_text = "\n".join(
         f"{diagnostic.message} {diagnostic.hint}" for diagnostic in result.diagnostics
