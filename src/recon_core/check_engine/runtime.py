@@ -107,7 +107,9 @@ def rendering_blocked_result_if_needed(check: LoadedCompiledCheck) -> CheckResul
     diagnostic = Diagnostic(
         code="RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
         severity=DiagnosticSeverity.ERROR,
-        message=f"Check did not run because compiled rendering status is `{check.rendering_status}`.",
+        message=(
+            f"Check did not run because compiled rendering status is `{check.rendering_status}`."
+        ),
         resource_type="compiled_check",
         hint="Inspect compile diagnostics locally and rerun `recon compile --render-sql`.",
     )
