@@ -721,6 +721,13 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
             executed=False,
             reason_code=CheckReason.PREREQUISITE_MISSING,
             blocked_by=(first.check_id,),
+            diagnostics=(
+                Diagnostic(
+                    code="RC_TEST_BLOCKED",
+                    severity=DiagnosticSeverity.ERROR,
+                    message="Blocked by prerequisite.",
+                ),
+            ),
         )
     outcome = _outcome(_plan(first, second), _result(_passed(first), actual_second))
     facts = _observed_native(first.check_id, execute=2, fetch=1)
