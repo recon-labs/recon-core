@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 import recon_core.adapters.duckdb.runtime_scan_guard as duckdb_scan_guard_module
+import recon_core.services.run as run_service_module
 from recon_core.adapters import (
     AdapterCapabilities,
     AdapterRegistry,
@@ -61,7 +62,7 @@ def test_run_service_reports_missing_compiled_contract_before_profile_or_adapter
 
 
 def test_run_service_reports_referenced_profile_diagnostic_before_adapter_resolution(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_project(tmp_path, profile="local")
     write_profiles(
@@ -87,7 +88,21 @@ profiles:
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
 
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    original = run_service_module.load_selected_profile_for_connection_names
+    observed_names: list[tuple[str, ...]] = []
+
+    def observe_profile(*args: Any, **kwargs: Any) -> Any:
+        observed_names.append(kwargs["referenced_connection_names"])
+        private = original(*args, **kwargs)
+        assert len(private.diagnostics) == 1
+        assert "WAREHOUSE_DB" in private.diagnostics[0].message
+        assert "UNUSED_DB" not in private.diagnostics[0].message
+        return private
+
+    monkeypatch.setattr(
+        run_service_module, "load_selected_profile_for_connection_names", observe_profile
+    )
+    result = RunService(start_path=tmp_path, adapter_registry=registry, environ={}).execute()
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.message == "Run profile configuration failed."
@@ -95,7 +110,10 @@ profiles:
         "RC_CONFIG_PROFILE_ENV_VAR_MISSING"
     ]
     diagnostic_text = f"{result.diagnostics[0].message} {result.diagnostics[0].hint}"
-    assert "WAREHOUSE_DB" in diagnostic_text
+    assert "requires a missing environment variable" in diagnostic_text
+    assert "Set the environment variable" in diagnostic_text
+    assert observed_names == [("warehouse",)]
+    assert "WAREHOUSE_DB" not in diagnostic_text
     assert "UNUSED_DB" not in diagnostic_text
     assert factory.adapters == []
 
