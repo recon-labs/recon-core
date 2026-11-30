@@ -450,14 +450,6 @@ def _project_check(
         for prerequisite in check.prerequisites
         if prerequisite in check_refs
     ]
-    # A result cannot introduce new prerequisite edges. Use only observed blockers
-    # that refer to an existing prerequisite in the validated invocation plan.
-    prerequisite_ids = set(check.prerequisites)
-    blocked_by_refs = [
-        check_refs[blocker]
-        for blocker in result.blocked_by
-        if blocker in prerequisite_ids and blocker in check_refs
-    ]
     return {
         "check_ref": check_refs[check.check_id],
         "check_id": check_id,
@@ -468,13 +460,25 @@ def _project_check(
         "executed": result.executed,
         "reason_code": result.reason_code.value if result.reason_code is not None else None,
         "prerequisite_refs": prerequisite_refs,
-        "blocked_by_refs": blocked_by_refs,
+        "blocked_by_refs": _project_blocked_refs(check, result, check_refs),
         "missing_prerequisite_count": len(check.prerequisites) - len(prerequisite_refs),
         "diagnostics": _project_diagnostics(result.diagnostics, diagnostic_views),
         "execution": execution,
         "artifact_refs": [],
         "sink_refs": [],
     }
+
+
+def _project_blocked_refs(
+    check: _PlannedCheck, result: CheckResult, check_refs: dict[str, int]
+) -> list[int]:
+    # Only observed blockers that belong to the validated prerequisite plan.
+    prerequisite_ids = set(check.prerequisites)
+    return [
+        check_refs[blocker]
+        for blocker in result.blocked_by
+        if blocker in prerequisite_ids and blocker in check_refs
+    ]
 
 
 def _project_diagnostics(
@@ -784,6 +788,9 @@ def _validate_snapshot_scope(
     counts: Counter[str] = Counter()
     executed = 0
     check_ref = 0
+    resource_facts = {fact.check_id: fact for fact in outcome.resource_facts}
+    attempted_ids = set(outcome.attempted_check_ids)
+    unobserved_attempt = None if outcome.execution_facts.attempted_check_count is None else False
     check_refs = {
         check.check_id: index
         for index, check in enumerate(
@@ -836,7 +843,16 @@ def _validate_snapshot_scope(
                 and check["diagnostics"]
                 == _project_diagnostics(actual_check.diagnostics, outcome.diagnostic_views)
                 and check["prerequisite_refs"] == prerequisites
-                and set(check["blocked_by_refs"]).issubset(prerequisites)
+                and check["blocked_by_refs"]
+                == _project_blocked_refs(planned_check, actual_check, check_refs)
+                and check["execution"]
+                == _project_check_execution(
+                    planned_check,
+                    resource_facts.get(planned_check.check_id),
+                    attempted=(
+                        True if planned_check.check_id in attempted_ids else unobserved_attempt
+                    ),
+                )
                 and check["missing_prerequisite_count"]
                 == (len(planned_check.prerequisites) - len(prerequisites))
             )
