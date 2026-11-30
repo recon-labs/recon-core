@@ -61,6 +61,7 @@ from recon_core.adapters.lifecycle import (
 from recon_core.adapters.models import QueryResult, Relation
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 # The lease binds the typed check family as well as the exact relations.
 _AGGREGATE_BINDING_OPERATIONS = frozenset({"sum_diff", "grouped_aggregate_diff"})
@@ -253,15 +254,14 @@ def _resource_advisories(
     advisories: list[Diagnostic] = []
 
     def warn(message: str, hint: str) -> None:
-        advisories.append(
-            Diagnostic(
-                code="RC_RUNTIME_RESOURCE_ADVISORY",
-                severity=DiagnosticSeverity.WARNING,
-                message=message,
-                resource_type="runtime_policy",
-                hint=hint,
-            )
+        diagnostic = Diagnostic(
+            code="RC_RUNTIME_RESOURCE_ADVISORY",
+            severity=DiagnosticSeverity.WARNING,
+            message=message,
+            resource_type="runtime_policy",
+            hint=hint,
         )
+        advisories.append(_with_run_projection(diagnostic, diagnostic))
 
     for dimension, available, hint in (
         ("managed-memory", inputs.memory_headroom_bytes, "Use auto or fixed MiB tuning."),
@@ -692,32 +692,30 @@ class _OwnedDuckDbSession:
             self.verify_lease(self._lease, self._lease.scope)
             if estimated is None:
                 self._estimate = _EstimateAvailability.UNKNOWN
-                self._advisories += (
-                    Diagnostic(
-                        code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_UNKNOWN",
-                        severity=DiagnosticSeverity.WARNING,
-                        message=(
-                            "Catalog input row estimate is unavailable; the configured advisory "
-                            "threshold cannot be evaluated. Execution continues."
-                        ),
-                        resource_type="runtime_policy",
-                        hint="Review workload scope locally; no estimate-based conclusion is made.",
+                diagnostic = Diagnostic(
+                    code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_UNKNOWN",
+                    severity=DiagnosticSeverity.WARNING,
+                    message=(
+                        "Catalog input row estimate is unavailable; the configured advisory "
+                        "threshold cannot be evaluated. Execution continues."
                     ),
+                    resource_type="runtime_policy",
+                    hint="Review workload scope locally; no estimate-based conclusion is made.",
                 )
+                self._advisories += (_with_run_projection(diagnostic, diagnostic),)
             elif estimated > threshold:
                 self._estimate = _EstimateAvailability.EXCEEDS_ADVISORY
-                self._advisories += (
-                    Diagnostic(
-                        code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_ADVISORY",
-                        severity=DiagnosticSeverity.WARNING,
-                        message=(
-                            "Catalog input row estimate exceeds the configured advisory "
-                            "threshold; execution continues."
-                        ),
-                        resource_type="runtime_policy",
-                        hint="Review workload scope or adjust warn-estimated-input-rows.",
+                diagnostic = Diagnostic(
+                    code="RC_RUNTIME_ESTIMATED_INPUT_ROWS_ADVISORY",
+                    severity=DiagnosticSeverity.WARNING,
+                    message=(
+                        "Catalog input row estimate exceeds the configured advisory "
+                        "threshold; execution continues."
                     ),
+                    resource_type="runtime_policy",
+                    hint="Review workload scope or adjust warn-estimated-input-rows.",
                 )
+                self._advisories += (_with_run_projection(diagnostic, diagnostic),)
             else:
                 self._estimate = _EstimateAvailability.WITHIN_ADVISORY
         return self._lease
