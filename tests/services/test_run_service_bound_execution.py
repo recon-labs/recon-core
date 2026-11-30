@@ -1175,7 +1175,9 @@ def test_legacy_setup_preserves_distinct_connection_failures(
     assert outcome.plan is not None and outcome.run_result is None
     assert outcome.service_result.exit_category is ExitCategory.CONFIGURATION_ERROR
     failures = [
-        d for d in outcome.service_result.diagnostics if d.code == "RC_ADAPTER_RESOLUTION_FAILED"
+        d
+        for d in outcome.service_result.diagnostics
+        if d.code == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
     ]
     assert len(failures) == len(expected)
     assert len({d.hint for d in failures}) == len(expected)
