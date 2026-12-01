@@ -31,6 +31,7 @@ from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
     _all_key_safety_checks,
     _assert_no_runtime_outputs,
+    _assert_public_run_result,
     _compiled_check_payload,
     _duckdb_module,
     _key_safety_payload_for,
@@ -1521,10 +1522,16 @@ def test_native_aggregate_cli_privacy_and_artifact_immutability(
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["run"])
     assert result.exit_code == exit_code
+    snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=result.exit_code,
+        public_output=result.output,
+    )
+    final = tmp_path / "target" / "run_results.json"
     after = {
         path.relative_to(tmp_path): path.read_bytes()
         for path in tmp_path.rglob("*")
-        if path.is_file()
+        if path.is_file() and path != final
     }
     assert after == before
     for token in (
@@ -1536,6 +1543,7 @@ def test_native_aggregate_cli_privacy_and_artifact_immutability(
         "private-existing-compile-sql",
     ):
         assert token not in result.output
+        assert token not in repr(snapshot)
         assert token not in caplog.text
 
 
@@ -1704,7 +1712,13 @@ def test_large_native_database_without_default_cap(
     assert checks[0].source_value == checks[0].target_value == 1
     assert len(session_trace.sessions) == len(session_trace.closes) == 9
     monkeypatch.chdir(tmp_path)
-    assert CliRunner().invoke(main, ["run"]).exit_code == 0
+    initial_cli = CliRunner().invoke(main, ["run"])
+    assert initial_cli.exit_code == 0
+    initial_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=initial_cli.exit_code,
+        public_output=initial_cli.output,
+    )
     assert len(session_trace.sessions) == len(session_trace.closes) == 18
 
     _set_project_duckdb_execution(tmp_path, {"max-database-mib": 64})
@@ -1728,10 +1742,16 @@ def test_large_native_database_without_default_cap(
     )
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 3 and "RC_RUNTIME_SCAN_BUDGET_EXCEEDED" in cli.output
+    blocked_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=cli.exit_code,
+        public_output=cli.output,
+    )
+    assert blocked_snapshot["invocation_id"] != initial_snapshot["invocation_id"]
     assert len(session_trace.sessions) == len(session_trace.closes) == 18
     assert database.stat().st_size == before.st_size
     assert database.stat().st_mtime_ns == before.st_mtime_ns
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("local-adaptive-resource-targets")
@@ -1764,10 +1784,15 @@ def test_optional_native_input_row_estimate_is_role_summed(
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 0
+    _assert_public_run_result(
+        tmp_path,
+        exit_code=cli.exit_code,
+        public_output=cli.output,
+    )
     assert ("RC_RUNTIME_ESTIMATED_INPUT_ROWS_ADVISORY" in cli.output) is (threshold < 2)
     assert "qa.source_customers" not in cli.output
     assert "qa.target_customers" not in cli.output
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("duckdb-owned-project-binding")
@@ -1847,6 +1872,13 @@ def test_all_nine_checks_use_owned_transaction_and_qualified_queries(
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 0
+    cli_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=cli.exit_code,
+        public_output=cli.output,
+    )
+    assert cli_snapshot["scope"]["planned_check_count"] == 9
+    assert cli_snapshot["scope"]["executed_check_count"] == 9
     assert len(sessions) == len(guards) == len(scratch_paths) == 18
     assert len(set(scratch_paths)) == 18
     assert all(not path.exists() for path in scratch_paths)
@@ -1881,7 +1913,7 @@ def test_all_nine_checks_use_owned_transaction_and_qualified_queries(
             assert "s.group_key_1 is not distinct from t.group_key_1" in queries[-1]
     assert facts.native_execute_attempts == facts.native_fetch_attempts == comparison_attempts
     assert database.read_bytes() == before
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.parametrize("grouped", [False, True])
@@ -2091,6 +2123,13 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
         monkeypatch.chdir(tmp_path)
         cli = CliRunner().invoke(main, ["run"])
         assert cli.exit_code == 0
+        cli_snapshot = _assert_public_run_result(
+            tmp_path,
+            exit_code=cli.exit_code,
+            public_output=cli.output,
+        )
+        assert cli_snapshot["scope"]["planned_check_count"] == 3
+        assert cli_snapshot["scope"]["executed_check_count"] == 3
         assert "controller scope is incomplete" in cli.output
         assert ("Automatic threads reduced" in cli.output) is (mode == "auto-threads")
         assert observer.execute(query).fetchone() == before
@@ -2159,7 +2198,7 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
     assert "private-scratch" not in repr(projected)
     assert len(set(observations)) == 6
     assert not list(scratch.iterdir())
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("duckdb-worker-process-lifecycle")
@@ -2189,7 +2228,7 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
         import recon_core.services.run as run_service_module
         from tests.services._run_service_fixtures import (
             write_duckdb_row_count_run_inputs, write_compiled_checks, row_count_plan,
-            _compiled_check_payload, _assert_no_runtime_outputs,
+            _compiled_check_payload, _assert_no_runtime_outputs, _assert_public_run_result,
         )
         from tests.services.test_run_service_aggregate_admission import (
             _aggregate_check, _set_project_duckdb_execution,
@@ -2340,8 +2379,13 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
                 assert result.exit_code == 3, result.output
                 assert "RC_RUNTIME_RUN_CANCELLED" in result.output
                 assert signal.getsignal(signal.SIGINT) == previous
+                public_output = result.output
             else:
-                RunService(start_path=base).execute(timeout_seconds=60, cancel_event=event)
+                result = RunService(start_path=base).execute(
+                    timeout_seconds=60, cancel_event=event
+                )
+                assert result.exit_category.value == "runtime_error"
+                public_output = result.message or ""
             done.set()
             watcher.join(20)
             assert not watcher.is_alive()
@@ -2383,7 +2427,21 @@ def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: st
             assert not any(
                 t.name in ("recon-run-control", "recon-cli-run") for t in threading.enumerate()
             )
-            _assert_no_runtime_outputs(base)
+            snapshot = _assert_public_run_result(
+                base,
+                exit_code=3,
+                public_output=public_output,
+            )
+            assert snapshot["invocation_id"] == outcome.run_id
+            published = snapshot["contract_results"][0]["check_results"]
+            first_published, second_published = [
+                check["execution"] for check in published
+            ]
+            assert first_published["native_interrupt_requested"] is True
+            assert first_published["native_calls_returned"] is True
+            assert first_published["native_released"] is True
+            assert second_published["native_interrupt_requested"] is None
+            _assert_no_runtime_outputs(base, allow_run_result=True)
         finally:
             event.set()
             done.set()

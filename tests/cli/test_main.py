@@ -1,6 +1,7 @@
 import importlib
 import json
 import os
+import re
 import signal
 from pathlib import Path
 from threading import Event, Thread, current_thread, main_thread
@@ -20,6 +21,12 @@ from recon_core.services import (
     RunService,
     ServiceResult,
 )
+
+_RUN_INVOCATION_ID = re.compile(r"run-[0-9a-f]{32}")
+
+
+def _normalize_run_invocation_ids(value: str) -> str:
+    return _RUN_INVOCATION_ID.sub("run-<invocation>", value)
 
 
 def test_cli_version_outputs_package_version() -> None:
@@ -173,9 +180,10 @@ def test_run_command_duckdb_check_failure_does_not_print_private_counts_or_relat
 
     assert result.exit_code == 1
     assert "Error: Run completed with failing checks." in result.output
-    assert "2" not in result.output
-    assert "3" not in result.output
-    assert "-1" not in result.output
+    normalized_output = _normalize_run_invocation_ids(result.output)
+    assert "2" not in normalized_output
+    assert "3" not in normalized_output
+    assert "-1" not in normalized_output
     assert "source_customers" not in result.output
     assert "target_customers" not in result.output
     assert "row_count" not in result.output
@@ -586,7 +594,9 @@ def test_run_command_accepts_large_timeout() -> None:
         expected = runner.invoke(main, ["run"])
         actual = runner.invoke(main, ["run", "--timeout-seconds", str(10**100)])
     assert actual.exit_code == expected.exit_code == 3
-    assert actual.output == expected.output
+    assert _normalize_run_invocation_ids(actual.output) == _normalize_run_invocation_ids(
+        expected.output
+    )
 
 
 @pytest.mark.regression_capture("run-timeout-cli-contract")

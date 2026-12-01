@@ -32,6 +32,7 @@ from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
     _assert_no_runtime_outputs,
+    _assert_public_run_result,
     _CapturingPassEngine,
     _compiled_check_payload,
     _FailingEngine,
@@ -545,14 +546,43 @@ def test_run_invocation_preserves_outcome_and_private_values(
     assert outcome.elapsed_ns >= 0
     assert outcome.plan is not None
     assert outcome.plan.contracts[0].checks[0].check_id == check_id
-    public = service.execute().to_dict()
-    assert public == outcome.service_result.to_dict()
+    public_result = service.execute()
+    public = public_result.to_dict()
     assert set(public) == {"exit_category", "exit_code", "message", "diagnostics"}
     assert public["exit_category"] == category.value
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in public["message"]
+    public_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=public["exit_code"],
+        public_output=public["message"],
+    )
+    expected_status = status.value if status is not None else None
+    assert public_snapshot["reconciliation_status"] == expected_status
+    assert public_snapshot["scope"]["planned_check_count"] == 1
+    assert public_snapshot["scope"]["finalized_check_count"] == (None if status is None else 1)
+    assert public_snapshot["scope"]["executed_check_count"] == (
+        None
+        if status is None
+        else 1
+        if status in {CheckStatus.PASS, CheckStatus.FAIL, CheckStatus.WARN}
+        else 0
+    )
+    if status is not None:
+        published_check = public_snapshot["contract_results"][0]["check_results"][0]
+        assert published_check["check_id"] == check_id
+        assert published_check["name"] == "private_plan_canary"
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == public["exit_code"]
-    assert public["message"] in cli.output
+    assert outcome.service_result.message in cli.output
+    cli_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=cli.exit_code,
+        public_output=cli.output,
+    )
+    assert cli_snapshot["reconciliation_status"] == expected_status
+    assert cli_snapshot["invocation_id"] != public_snapshot["invocation_id"]
     if status is not None:
         assert outcome.run_result.diagnostics == (safe_warning,)
         warnings = [d for d in public["diagnostics"] if d["severity"] == "warning"]
@@ -578,6 +608,9 @@ def test_run_invocation_preserves_outcome_and_private_values(
     ):
         assert token not in repr(outcome)
         assert token not in repr(public)
+        if token != "private_plan_canary":
+            assert token not in repr(public_snapshot)
+            assert token not in repr(cli_snapshot)
         assert token not in cli.output
         assert token not in caplog.text
     assert outcome.run_id not in repr(public)
@@ -587,7 +620,11 @@ def test_run_invocation_preserves_outcome_and_private_values(
         for path in tmp_path.rglob("*")
         if path.is_file()
     }
-    assert after == before
+    reserved = Path("target/run_results.json")
+    assert {path: contents for path, contents in after.items() if path != reserved} == {
+        path: contents for path, contents in before.items() if path != reserved
+    }
+    assert after[reserved] != before[reserved]
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")
@@ -823,14 +860,39 @@ def test_unexpected_invocation_failure_is_finalized_without_private_payload(
     assert [d.code for d in outcome.service_result.diagnostics] == [diagnostic_code]
     assert "private-preparation-error" not in repr(outcome)
     assert "super-secret" not in repr(outcome.service_result.to_dict())
-    assert service.execute().to_dict() == outcome.service_result.to_dict()
-    public = outcome.service_result.to_dict()
+    public_result = service.execute()
+    public = public_result.to_dict()
     assert set(public) == {"exit_category", "exit_code", "message", "diagnostics"}
     assert public["exit_code"] == 3
+    assert public_result.exit_category is outcome.service_result.exit_category
+    assert [d.code for d in public_result.diagnostics] == [diagnostic_code]
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in public["message"]
+    final = tmp_path / "target" / "run_results.json"
+    if stage == "project_configuration":
+        assert not final.exists()
+        assert "not written" in public["message"]
+    else:
+        public_snapshot = _assert_public_run_result(
+            tmp_path,
+            exit_code=3,
+            public_output=public["message"],
+        )
+        assert public_snapshot["invocation"]["stage"] == stage
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 3
     assert diagnostic_code in cli.output
+    if stage == "project_configuration":
+        assert not final.exists()
+        assert "not written" in cli.output
+    else:
+        cli_snapshot = _assert_public_run_result(
+            tmp_path,
+            exit_code=3,
+            public_output=cli.output,
+        )
+        assert cli_snapshot["invocation"]["stage"] == stage
     diagnostic = outcome.service_result.diagnostics[0]
     assert diagnostic.severity is DiagnosticSeverity.ERROR
     assert diagnostic.message in cli.output
@@ -838,7 +900,10 @@ def test_unexpected_invocation_failure_is_finalized_without_private_payload(
     for token in ("private-preparation-error", "super-secret", outcome.run_id):
         assert token not in cli.output
         assert token not in caplog.text
-    _assert_no_runtime_outputs(tmp_path)
+    if stage == "project_configuration":
+        _assert_no_runtime_outputs(tmp_path)
+    else:
+        _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("run-loaded-compiled-scope")
@@ -952,7 +1017,11 @@ def test_invalid_invocation_timeout_stops_before_preparation(
     outcome = service._execute_invocation(timeout_seconds=timeout)
     result = service.execute(timeout_seconds=timeout)
     assert outcome.timeout_seconds is None
-    assert outcome.service_result == result
+    assert outcome.service_result.exit_category is result.exit_category
+    assert outcome.service_result.diagnostics == result.diagnostics
+    assert outcome.service_result.message is not None
+    assert result.message is not None
+    assert outcome.service_result.message in result.message
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.diagnostics
     assert "private-timeout-canary" not in repr(result.to_dict())
@@ -984,15 +1053,36 @@ def test_large_explicit_timeout_preserves_existing_outcome(tmp_path: Path) -> No
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
     service = RunService(start_path=tmp_path)
-    expected = service.execute().to_dict()
+    expected_result = service.execute()
+    expected = expected_result.to_dict()
+    expected_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=expected["exit_code"],
+        public_output=expected_result.message or "",
+    )
     event = Event()
     outcome = service._execute_invocation(timeout_seconds=10**100, cancel_event=event)
     assert outcome.timeout_seconds == 10**100
     result = service.execute(timeout_seconds=10**100, cancel_event=event)
-    assert result.to_dict() == expected
-    assert outcome.service_result.to_dict() == expected
+    actual = result.to_dict()
+    actual_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=actual["exit_code"],
+        public_output=result.message or "",
+    )
+    assert actual_snapshot["invocation_id"] != expected_snapshot["invocation_id"]
+    assert actual["message"].replace(actual_snapshot["invocation_id"], "<invocation>") == expected[
+        "message"
+    ].replace(expected_snapshot["invocation_id"], "<invocation>")
+    assert {key: value for key, value in actual.items() if key != "message"} == {
+        key: value for key, value in expected.items() if key != "message"
+    }
+    assert outcome.service_result.exit_category is result.exit_category
+    assert outcome.service_result.diagnostics == result.diagnostics
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in (result.message or "")
     assert not event.is_set()
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")

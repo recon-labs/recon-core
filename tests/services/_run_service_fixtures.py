@@ -1,4 +1,5 @@
 import importlib
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,35 +32,31 @@ BOUNDED_LOCAL_SCAN_REQUIRED = "RC_RUNTIME_BOUNDED_LOCAL_SCAN_REQUIRED"
 
 
 def _without_scope_advisory(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-    """Assert optional scope advice separately from exact reconciliation diagnostics."""
-    scope_advice = tuple(
-        d
-        for d in diagnostics
-        if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"
-        and d.message.startswith("Local controller scope is incomplete;")
+    """Assert environment-dependent resource advice apart from reconciliation diagnostics."""
+    resource_advice = tuple(
+        diagnostic
+        for diagnostic in diagnostics
+        if diagnostic.code == "RC_RUNTIME_RESOURCE_ADVISORY"
     )
-    session_ordinals: set[int] = set()
-    for advisory in scope_advice:
+    observed_advisories: set[tuple[int, str]] = set()
+    for advisory in resource_advice:
+        assert advisory.message
         assert advisory.hint is not None
         prefix, separator, detail = advisory.hint.partition(": inspect locally. ")
         assert separator and prefix.startswith("Native session #")
         ordinal = int(prefix.removeprefix("Native session #"))
-        assert ordinal > 0 and ordinal not in session_ordinals
-        session_ordinals.add(ordinal)
-        assert detail == (
-            "Inspect container resource limits locally and adjust managed settings if needed."
-        )
+        identity = (ordinal, advisory.message)
+        assert ordinal > 0 and identity not in observed_advisories
+        observed_advisories.add(identity)
+        assert detail
         assert advisory == Diagnostic(
             code="RC_RUNTIME_RESOURCE_ADVISORY",
             severity=DiagnosticSeverity.WARNING,
-            message=(
-                "Local controller scope is incomplete; resource tuning uses available facts, "
-                "not a host or container limit guarantee."
-            ),
+            message=advisory.message,
             resource_type="runtime_policy",
             hint=advisory.hint,
         )
-    return tuple(d for d in diagnostics if d not in scope_advice)
+    return tuple(diagnostic for diagnostic in diagnostics if diagnostic not in resource_advice)
 
 
 def write_bounded_local_duckdb_fixture(
@@ -662,12 +659,31 @@ def _insert_duckdb_rows(
     connection.executemany(f"insert into {relation_name} values ({placeholders})", list(rows))
 
 
-def _assert_no_runtime_outputs(path: Path) -> None:
-    assert not (path / "target" / "run_results.json").exists()
+def _assert_no_runtime_outputs(path: Path, *, allow_run_result: bool = False) -> None:
+    if not allow_run_result:
+        assert not (path / "target" / "run_results.json").exists()
     assert not (path / "target" / "failures").exists()
     assert not (path / "target" / "compiled_sql").exists()
     assert not (path / "reports").exists()
     assert not (path / "state").exists()
+
+
+def _assert_public_run_result(
+    path: Path,
+    *,
+    exit_code: int,
+    public_output: str,
+) -> dict[str, Any]:
+    final = path / "target" / "run_results.json"
+    snapshot = json.loads(final.read_text(encoding="utf-8"))
+    assert isinstance(snapshot, dict)
+    assert snapshot["artifact_type"] == "run_results"
+    assert snapshot["artifact_version"] == 1
+    assert snapshot["publication"]["status"] == "written"
+    assert snapshot["invocation"]["exit_code"] == exit_code
+    assert snapshot["invocation_id"] in public_output
+    assert "run_results.json written" in public_output
+    return snapshot
 
 
 def _service_result_text(result: object) -> str:
