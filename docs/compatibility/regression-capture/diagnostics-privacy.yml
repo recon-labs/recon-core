@@ -64,17 +64,17 @@ captures:
         status: covered
         expected_suite: aggregate_result_privacy
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: aggregate_result_privacy
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Current in-memory, CLI, and version 1 snapshot privacy is proven; later evidence and sink surfaces remain separately gated.
       - gate: artifact_publication_carryover
-        status: deferred
+        status: covered
         expected_suite: aggregate_result_privacy
-        rationale: Current run preserves existing files and writes no outputs; generated run-result publication remains runner/results work.
+        rationale: The current run writes only the required safe snapshot and preserves every other pre-existing output.
       - gate: cli_behavior_carryover
-        status: deferred
+        status: covered
         expected_suite: aggregate_result_privacy
-        rationale: Current CLI outcomes are proven; final terminal summary and result-artifact exit-code contract remain runner/results work.
+        rationale: Final CLI summary, result-artifact status, exit mapping, and privacy are covered for pass, fail, and runtime-error aggregate outcomes.
     requirement_refs:
       - docs/compatibility/public-contract-inventory.md: Aggregate metric execution
       - docs/planning/milestone-7-4-prework.md: Acceptance And Conformance Matrix
@@ -113,3 +113,61 @@ captures:
       untrusted nested keys or values. Private scratch paths are not echoed.
       Scoped replacement tests are test-first and pending GREEN; retain
       historical candidate nodes until their verified replacements are integrated.
+
+  - id: run-result-projection-privacy
+    title: Project only canonical loaded identities and structural result facts
+    area: diagnostics-privacy
+    bug_class: diagnostics
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/services/test_run_result_projection.py::test_projection_uses_plan_identity_and_structural_counts
+      - tests/services/test_run_result_projection.py::test_prepared_envelope_uses_owned_lifecycle_and_reserved_references
+      - tests/services/test_run_result_projection.py::test_prepared_envelope_rejects_invalid_lifecycle_metadata
+      - tests/services/test_run_result_projection.py::test_prepared_envelope_preserves_sealed_stop_without_inventing_scope
+      - tests/services/test_run_result_projection.py::test_native_accounting_missing_attempt_evidence_is_not_zero_or_partial
+      - tests/services/test_run_result_projection.py::test_prepared_envelope_distinguishes_native_counts_from_physical_usage
+      - tests/services/test_run_result_projection.py::test_native_accounting_matches_attempted_ids_and_validates_each_counter
+      - tests/services/test_run_service_bound_execution.py::test_native_accounting_does_not_sum_missing_session_report
+      - tests/services/test_run_service_bound_execution.py::test_per_check_release_evidence_distinguishes_cleanup_failures
+      - tests/services/test_run_result_projection.py::test_policy_only_projection_preserves_explicit_resets_and_normalized_units
+      - tests/services/test_run_result_projection.py::test_native_controls_never_emit_unknown_setting_or_advisory_names
+      - tests/services/test_run_result_projection.py::test_strict_v1_validation_rejects_invalid_candidate_without_echoing_values
+      - tests/services/test_run_result_projection.py::test_snapshot_validation_rejects_known_diagnostic_in_wrong_check
+      - tests/services/test_run_result_projection.py::test_snapshot_validation_rejects_fabricated_owner_facts
+      - tests/services/test_run_result_diagnostics.py::test_run_rejects_persisted_known_code_diagnostic_text
+      - tests/services/test_run_result_diagnostics.py::test_run_project_discovery_does_not_publish_start_path
+      - tests/services/test_run_result_diagnostics.py::test_run_injected_loader_cannot_claim_known_empty_by_diagnostic_code
+      - tests/services/test_run_result_diagnostics.py::test_run_preserves_real_stop_diagnostic
+      - tests/services/test_run_result_diagnostics.py::test_run_diagnostic_proof_does_not_survive_unreviewed_field_replacement
+      - tests/services/test_run_result_diagnostics.py::test_run_configuration_diagnostics_hide_unknown_fields_and_values
+      - tests/services/test_run_result_diagnostics.py::test_run_profile_diagnostics_hide_authored_identifiers
+      - tests/services/test_run_result_diagnostics.py::test_run_engine_diagnostics_hide_untrusted_plan_labels
+      - tests/services/test_run_result_diagnostics.py::test_run_preserves_distinct_equal_engine_diagnostic_events
+      - tests/services/test_run_result_diagnostics.py::test_runtime_owner_diagnostics_are_attested_and_private
+      - tests/services/test_run_result_diagnostics.py::test_run_adapter_setup_does_not_trust_private_diagnostic_fields
+      - tests/services/test_run_service_bound_execution.py::test_native_distinct_resource_advisories_are_safe
+      - tests/services/test_run_service_bound_execution.py::test_native_cleanup_cannot_attest_arbitrary_reported_diagnostic
+      - tests/services/test_run_result_diagnostics.py::test_invalid_result_owner_preserves_reason_without_raw_values
+      - tests/services/test_run_result_diagnostics.py::test_scan_policy_owner_preserves_actual_classification
+      - tests/services/test_run_result_diagnostics.py::test_check_failure_and_query_exception_owner_privacy
+      - tests/services/test_run_result_diagnostics.py::test_injected_success_diagnostics_default_to_safe_fallback
+      - tests/services/test_run_result_diagnostics.py::test_injected_loaded_diagnostics_cannot_reuse_owner_proof
+    carryover_gates:
+      - gate: diagnostics_privacy_carryover
+        status: covered
+        expected_suite: run_result_projection_privacy
+        rationale: Diagnostic provenance and public service, CLI, projection, and artifact privacy are covered by the mapped tests.
+      - gate: artifact_publication_carryover
+        status: covered
+        expected_suite: run_result_projection_privacy
+        rationale: The required writer and committed version 1 snapshot are covered without serializing private owner values or internal model dictionaries.
+    requirement_refs:
+      - docs/planning/milestone-8-3-prework.md: C1
+      - docs/planning/milestone-8-3-prework.md: C3
+      - docs/planning/milestone-8-3-prework.md: C8
+    notes: >
+      Never serialize internal check values, messages, comparison identities,
+      policies, data counts or arbitrary references. Use the validated plan
+      and invocation-local ordinals; untrusted diagnostics require separate
+      owner-derived safe projection before public output.

@@ -151,7 +151,7 @@ jobs:
           NUMERIC_SELECTION: ${{ matrix.numeric-selection }}
         run: |
           status=0
-          python -m pytest tests/adapters tests/check_engine tests/services tests/cli --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
+          python -m pytest tests/adapters tests/check_engine tests/services tests/cli tests/artifacts/test_run_result_writer.py --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
           # Older pins retain the same explicit numeric-domain selection as
           # the existing required version CI; M9.5 owns expanded BIGNUM proof.
           if [ -n "$NUMERIC_SELECTION" ]; then

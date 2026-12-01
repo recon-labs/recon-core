@@ -354,6 +354,7 @@ def test_engine_blocks_render_blocked_key_safety_checks_before_adapter_query(
     assert check_result.reason_code is None
     assert [diagnostic.code for diagnostic in check_result.diagnostics] == [
         "RC_ADAPTER_RENDERING_BLOCKED_BY_COMPILE_DIAGNOSTICS",
+        "RC_RUNTIME_COMPILED_RENDERING_UNAVAILABLE",
     ]
     assert adapter.queries == []
 

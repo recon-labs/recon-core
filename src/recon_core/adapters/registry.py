@@ -6,6 +6,7 @@ from typing import Protocol, cast
 
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.diagnostic_redaction import (
+    _with_adapter_run_projection,
     sanitize_profile_backed_adapter_diagnostics,
 )
 from recon_core.adapters.models import (
@@ -59,13 +60,16 @@ class AdapterRegistry:
         if creator is None:
             return AdapterResolutionResult(
                 diagnostics=(
-                    Diagnostic(
-                        code=ADAPTER_UNKNOWN_TYPE,
-                        severity=DiagnosticSeverity.ERROR,
-                        message=f"Unknown adapter type `{connection.type}`.",
-                        resource_type="adapter",
-                        resource_name=connection.type,
-                        hint="Install or register an adapter for this connection type.",
+                    _with_adapter_run_projection(
+                        Diagnostic(
+                            code=ADAPTER_UNKNOWN_TYPE,
+                            severity=DiagnosticSeverity.ERROR,
+                            message=f"Unknown adapter type `{connection.type}`.",
+                            resource_type="adapter",
+                            resource_name=connection.type,
+                            hint="Install or register an adapter for this connection type.",
+                        ),
+                        "Unknown adapter type.",
                     ),
                 )
             )
@@ -75,13 +79,19 @@ class AdapterRegistry:
         except Exception as exc:
             return AdapterResolutionResult(
                 diagnostics=(
-                    Diagnostic(
-                        code=ADAPTER_RESOLUTION_FAILED,
-                        severity=DiagnosticSeverity.ERROR,
-                        message=f"Adapter factory for type `{connection.type}` failed.",
-                        resource_type="adapter",
-                        resource_name=connection.type,
-                        hint=_factory_exception_hint(exc),
+                    _with_adapter_run_projection(
+                        Diagnostic(
+                            code=ADAPTER_RESOLUTION_FAILED,
+                            severity=DiagnosticSeverity.ERROR,
+                            message=f"Adapter factory for type `{connection.type}` failed.",
+                            resource_type="adapter",
+                            resource_name=connection.type,
+                            hint=_factory_exception_hint(exc),
+                        ),
+                        "Adapter factory failed.",
+                        public_hint=(
+                            "Inspect the adapter factory and connection configuration locally."
+                        ),
                     ),
                 )
             )
@@ -126,34 +136,43 @@ def validate_adapter_api_compatibility(adapter: BaseAdapter) -> tuple[Diagnostic
 
     if not isinstance(supported_adapter_api_version, str) or supported_adapter_api_version == "":
         return (
-            Diagnostic(
-                code=ADAPTER_API_VERSION_UNSUPPORTED,
-                severity=DiagnosticSeverity.ERROR,
-                message=(
-                    f"Adapter `{adapter_type}` does not declare a valid supported "
-                    f"adapter API version; Recon Core requires `{ADAPTER_API_VERSION}`."
+            _with_adapter_run_projection(
+                Diagnostic(
+                    code=ADAPTER_API_VERSION_UNSUPPORTED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=(
+                        f"Adapter `{adapter_type}` does not declare a valid supported "
+                        f"adapter API version; Recon Core requires `{ADAPTER_API_VERSION}`."
+                    ),
+                    resource_type="adapter",
+                    resource_name=adapter_type,
+                    hint=(
+                        "Declare the adapter API version supported by this adapter and "
+                        "use an adapter version compatible with this Recon Core version."
+                    ),
                 ),
-                resource_type="adapter",
-                resource_name=adapter_type,
-                hint=(
-                    "Declare the adapter API version supported by this adapter and "
-                    "use an adapter version compatible with this Recon Core version."
+                (
+                    "Adapter does not declare a valid API version; "
+                    f"Recon Core requires `{ADAPTER_API_VERSION}`."
                 ),
             ),
         )
 
     return (
-        Diagnostic(
-            code=ADAPTER_API_VERSION_UNSUPPORTED,
-            severity=DiagnosticSeverity.ERROR,
-            message=(
-                f"Adapter `{adapter_type}` supports adapter API "
-                f"`{supported_adapter_api_version}`, but Recon Core requires "
-                f"`{ADAPTER_API_VERSION}`."
+        _with_adapter_run_projection(
+            Diagnostic(
+                code=ADAPTER_API_VERSION_UNSUPPORTED,
+                severity=DiagnosticSeverity.ERROR,
+                message=(
+                    f"Adapter `{adapter_type}` supports adapter API "
+                    f"`{supported_adapter_api_version}`, but Recon Core requires "
+                    f"`{ADAPTER_API_VERSION}`."
+                ),
+                resource_type="adapter",
+                resource_name=adapter_type,
+                hint="Use an adapter version compatible with this Recon Core version.",
             ),
-            resource_type="adapter",
-            resource_name=adapter_type,
-            hint="Use an adapter version compatible with this Recon Core version.",
+            f"Adapter API version is incompatible; Recon Core requires `{ADAPTER_API_VERSION}`.",
         ),
     )
 
@@ -180,16 +199,19 @@ def resolve_adapter_type(adapter: BaseAdapter) -> AdapterTypeResolution:
 def _invalid_resolution_result(connection: ConnectionConfig) -> AdapterResolutionResult:
     return AdapterResolutionResult(
         diagnostics=(
-            Diagnostic(
-                code=ADAPTER_RESOLUTION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message=(
-                    f"Adapter factory for type `{connection.type}` returned an invalid "
-                    "resolution result."
+            _with_adapter_run_projection(
+                Diagnostic(
+                    code=ADAPTER_RESOLUTION_FAILED,
+                    severity=DiagnosticSeverity.ERROR,
+                    message=(
+                        f"Adapter factory for type `{connection.type}` returned an invalid "
+                        "resolution result."
+                    ),
+                    resource_type="adapter",
+                    resource_name=connection.type,
+                    hint="Fix the adapter factory to return an adapter or a diagnostic.",
                 ),
-                resource_type="adapter",
-                resource_name=connection.type,
-                hint="Fix the adapter factory to return an adapter or a diagnostic.",
+                "Adapter factory returned an invalid resolution result.",
             ),
         )
     )
@@ -244,13 +266,17 @@ def _invalid_adapter_type_diagnostic(
             "Declare `adapter_type` as a non-empty string on the adapter class."
         )
 
-    return Diagnostic(
-        code=ADAPTER_METADATA_INVALID,
-        severity=DiagnosticSeverity.ERROR,
-        message=f"Adapter `{adapter_name}` does not declare a valid `adapter_type`.",
-        resource_type="adapter",
-        resource_name=adapter_name,
-        hint=hint,
+    return _with_adapter_run_projection(
+        Diagnostic(
+            code=ADAPTER_METADATA_INVALID,
+            severity=DiagnosticSeverity.ERROR,
+            message=f"Adapter `{adapter_name}` does not declare a valid `adapter_type`.",
+            resource_type="adapter",
+            resource_name=adapter_name,
+            hint=hint,
+        ),
+        "Adapter does not declare a valid `adapter_type`.",
+        public_hint="Declare `adapter_type` as a non-empty string on the adapter class.",
     )
 
 

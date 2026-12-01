@@ -1,7 +1,7 @@
 """Check-engine orchestration for loaded compiled checks."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -34,6 +34,7 @@ from recon_core.check_engine.runtime import (
 )
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 BLOCKED_BY_PREREQUISITE = _prerequisites.BLOCKED_BY_PREREQUISITE
 CHECK_ENGINE_INTERNAL_ERROR = "RC_RUNTIME_CHECK_ENGINE_INTERNAL_ERROR"
@@ -254,6 +255,7 @@ def _internal_error_result(check: LoadedCompiledCheck) -> CheckResult:
         resource_name=f"{check.contract_name}.{check.name}",
         hint="Retry the command or inspect Recon Core logs if available.",
     )
+    diagnostic = _with_run_projection(diagnostic, replace(diagnostic, resource_name=None))
     return CheckResult(
         check_id=check.id,
         name=check.name,

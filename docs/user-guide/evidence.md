@@ -17,10 +17,11 @@ Evidence should show:
   `blocked`, and `not_executable` outcomes,
 - failure details where configured.
 
-Current implementation writes manifest and compiled YAML artifacts. It also
-writes compiled SQL when `recon compile --render-sql` succeeds for supported
-adapter-backed checks. Run results, failure details, reports, and state outputs
-are planned but not implemented yet.
+Current implementation writes manifest and compiled YAML artifacts, optional
+compiled SQL for supported adapter-backed checks, and a versioned local
+`run_results.json` after a public run. Failure details, reports, evidence rows,
+retained history, result tables, external sinks, and state outputs are planned
+but not implemented yet.
 
 Compiled SQL is not proof that checks ran. It is compile output that can be
 inspected before execution.
@@ -29,6 +30,7 @@ inspected before execution.
 
 ```text
 target/manifest.json
+target/run_results.json
 ```
 
 The manifest is useful for automation, CI, orchestration, and future
@@ -46,23 +48,26 @@ Compiled artifacts explain what Recon will run. Compiled SQL is generated from
 the rendered typed check plans; it is inspectable compile output, not evidence
 that a check has executed.
 
-## Planned Run Evidence
+## Run Results And Planned Evidence
 
-Future run and evidence generation should write:
+The current run snapshot and future evidence generation use:
 
 ```text
 target/run_results.json
-target/failures/
-reports/
+target/failures/        # future
+reports/                # future
 ```
 
-Run results and reports will explain what Recon did run.
+The run-result snapshot explains the safe structural outcome of the latest
+published invocation. Future reports and failure details will provide richer
+evidence under separate privacy and retention policies.
 
-`target/run_results.json` is planned as the first durable machine-readable run
-result artifact. Basic local evidence, reports, and bounded failure details are
-also future work. The current check-engine boundary only defines in-memory
-check-engine/result behavior and does not write run results, evidence, reports,
-failure details, result/evidence sinks, result tables, or state.
+`run_results.json` is the first versioned machine-readable run artifact and is
+written at the configured target path. It contains allowlisted invocation,
+scope, status, diagnostic, and categorical execution metadata; it excludes raw
+comparison values, failure rows, relations, SQL, profiles, host paths, and sink
+writes. Basic local evidence, reports, bounded failure details, retained history,
+result/evidence sinks, result tables, and state remain future work.
 
 ## Local Artifacts, Sinks, And State
 

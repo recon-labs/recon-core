@@ -32,6 +32,7 @@ from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
     _assert_no_runtime_outputs,
+    _assert_public_run_result,
     _CapturingPassEngine,
     _compiled_check_payload,
     _FailingEngine,
@@ -109,11 +110,12 @@ profiles:
     registry.register("duckdb", RecordingDuckDbFactory())
     engine = _CapturingPassEngine()
 
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path,
         adapter_registry=registry,
         engine=engine,
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert engine.execution_context is not None
@@ -126,7 +128,8 @@ profiles:
 def test_run_service_reports_missing_compiled_artifacts(tmp_path: Path) -> None:
     write_project(tmp_path)
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Compiled-check artifacts could not be loaded."
@@ -145,7 +148,8 @@ def test_run_service_loads_compiled_checks_and_returns_not_executable_status(
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -172,7 +176,8 @@ def test_run_service_does_not_mutate_preexisting_run_outputs(tmp_path: Path) -> 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -208,7 +213,8 @@ def test_run_service_reports_empty_compiled_check_scope(tmp_path: Path) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path, checks=[])
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "No compiled checks are available."
@@ -243,12 +249,13 @@ def test_run_service_runs_valid_artifacts_when_another_artifact_has_empty_checks
     )
     write_compiled_contract(tmp_path, contract_name="empty_contract")
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
-        "RC_VALIDATE_NO_COMPILED_CHECKS",
+        "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE",
         "RC_RUNTIME_MISSING_ENGINE_CAPABILITY",
     ]
 
@@ -260,7 +267,8 @@ def test_run_service_maps_engine_check_failure_to_check_failure_exit(
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path, engine=_FailingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=_FailingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.CHECK_FAILURE
     assert result.message == "Run completed with failing checks."
@@ -272,7 +280,8 @@ def test_run_service_sanitizes_engine_boundary_exception(tmp_path: Path) -> None
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path, engine=_RaisingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=_RaisingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -314,7 +323,8 @@ def test_run_service_clock_surrounds_preparation_and_evaluation(
 
     monkeypatch.setattr(run_service_module, "_utc_timestamp", timestamp)
     monkeypatch.setattr(run_service_module, "load_project_context", load)
-    result = RunService(start_path=tmp_path, engine=RecordingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=RecordingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert events == ["timestamp", "project", "engine", "timestamp"]
@@ -374,7 +384,7 @@ def test_run_invocation_retains_identity_on_early_failure(
     assert outcome.elapsed_ns >= 0
     assert outcome.started_at.endswith("Z") and outcome.finished_at.endswith("Z")
     assert outcome.service_result.exit_category is category
-    assert outcome.service_result.to_dict() == service.execute().to_dict()
+    assert outcome.service_result.to_dict() == another.service_result.to_dict()
     assert "super-secret" not in repr(outcome)
     _assert_no_runtime_outputs(tmp_path)
 
@@ -536,20 +546,53 @@ def test_run_invocation_preserves_outcome_and_private_values(
     assert outcome.elapsed_ns >= 0
     assert outcome.plan is not None
     assert outcome.plan.contracts[0].checks[0].check_id == check_id
-    public = service.execute().to_dict()
-    assert public == outcome.service_result.to_dict()
+    public_result = service.execute()
+    public = public_result.to_dict()
     assert set(public) == {"exit_category", "exit_code", "message", "diagnostics"}
     assert public["exit_category"] == category.value
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in public["message"]
+    public_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=public["exit_code"],
+        public_output=public["message"],
+    )
+    expected_status = status.value if status is not None else None
+    assert public_snapshot["reconciliation_status"] == expected_status
+    assert public_snapshot["scope"]["planned_check_count"] == 1
+    assert public_snapshot["scope"]["finalized_check_count"] == (None if status is None else 1)
+    assert public_snapshot["scope"]["executed_check_count"] == (
+        None
+        if status is None
+        else 1
+        if status in {CheckStatus.PASS, CheckStatus.FAIL, CheckStatus.WARN}
+        else 0
+    )
+    if status is not None:
+        published_check = public_snapshot["contract_results"][0]["check_results"][0]
+        assert published_check["check_id"] == check_id
+        assert published_check["name"] == "private_plan_canary"
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == public["exit_code"]
-    assert public["message"] in cli.output
+    assert outcome.service_result.message in cli.output
+    cli_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=cli.exit_code,
+        public_output=cli.output,
+    )
+    assert cli_snapshot["reconciliation_status"] == expected_status
+    assert cli_snapshot["invocation_id"] != public_snapshot["invocation_id"]
     if status is not None:
-        assert public["diagnostics"].count(safe_warning.to_dict()) == 1
-        assert cli.output.count("RC_TEST_SAFE_WARNING") == 1
-        assert safe_warning.message in cli.output
-        assert safe_warning.hint in cli.output
-        assert safe_warning.path in cli.output
+        assert outcome.run_result.diagnostics == (safe_warning,)
+        warnings = [d for d in public["diagnostics"] if d["severity"] == "warning"]
+        assert len(warnings) == 1
+        assert warnings[0]["code"] == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
+        assert warnings[0]["path"] is None
+        assert "RC_TEST_SAFE_WARNING" not in cli.output
+        assert safe_warning.message not in cli.output
+        assert safe_warning.hint not in cli.output
+        assert safe_warning.path not in cli.output
     else:
         assert "RC_RUNTIME_CHECK_ENGINE_INTERNAL_ERROR" in cli.output
         assert "RC_TEST_SAFE_WARNING" not in cli.output
@@ -565,6 +608,9 @@ def test_run_invocation_preserves_outcome_and_private_values(
     ):
         assert token not in repr(outcome)
         assert token not in repr(public)
+        if token != "private_plan_canary":
+            assert token not in repr(public_snapshot)
+            assert token not in repr(cli_snapshot)
         assert token not in cli.output
         assert token not in caplog.text
     assert outcome.run_id not in repr(public)
@@ -574,7 +620,11 @@ def test_run_invocation_preserves_outcome_and_private_values(
         for path in tmp_path.rglob("*")
         if path.is_file()
     }
-    assert after == before
+    reserved = Path("target/run_results.json")
+    assert {path: contents for path, contents in after.items() if path != reserved} == {
+        path: contents for path, contents in before.items() if path != reserved
+    }
+    assert after[reserved] != before[reserved]
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")
@@ -630,6 +680,7 @@ def test_invocation_plan_preserves_loaded_order_and_dependencies(tmp_path: Path)
     assert plan.contracts[1].checks == ()
     checks = plan.contracts[0].checks
     assert tuple(c.check_id for c in checks) == ("first", "second")
+    assert tuple(c.name for c in checks) == ("first", "second")
     assert checks[0].plan_id == "plan.ecommerce_recon.customer_revenue.first"
     assert checks[0].prerequisites == ("second",)
     assert checks[1].prerequisites == ()
@@ -809,14 +860,39 @@ def test_unexpected_invocation_failure_is_finalized_without_private_payload(
     assert [d.code for d in outcome.service_result.diagnostics] == [diagnostic_code]
     assert "private-preparation-error" not in repr(outcome)
     assert "super-secret" not in repr(outcome.service_result.to_dict())
-    assert service.execute().to_dict() == outcome.service_result.to_dict()
-    public = outcome.service_result.to_dict()
+    public_result = service.execute()
+    public = public_result.to_dict()
     assert set(public) == {"exit_category", "exit_code", "message", "diagnostics"}
     assert public["exit_code"] == 3
+    assert public_result.exit_category is outcome.service_result.exit_category
+    assert [d.code for d in public_result.diagnostics] == [diagnostic_code]
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in public["message"]
+    final = tmp_path / "target" / "run_results.json"
+    if stage == "project_configuration":
+        assert not final.exists()
+        assert "not written" in public["message"]
+    else:
+        public_snapshot = _assert_public_run_result(
+            tmp_path,
+            exit_code=3,
+            public_output=public["message"],
+        )
+        assert public_snapshot["invocation"]["stage"] == stage
     monkeypatch.chdir(tmp_path)
     cli = CliRunner().invoke(main, ["run"])
     assert cli.exit_code == 3
     assert diagnostic_code in cli.output
+    if stage == "project_configuration":
+        assert not final.exists()
+        assert "not written" in cli.output
+    else:
+        cli_snapshot = _assert_public_run_result(
+            tmp_path,
+            exit_code=3,
+            public_output=cli.output,
+        )
+        assert cli_snapshot["invocation"]["stage"] == stage
     diagnostic = outcome.service_result.diagnostics[0]
     assert diagnostic.severity is DiagnosticSeverity.ERROR
     assert diagnostic.message in cli.output
@@ -824,7 +900,10 @@ def test_unexpected_invocation_failure_is_finalized_without_private_payload(
     for token in ("private-preparation-error", "super-secret", outcome.run_id):
         assert token not in cli.output
         assert token not in caplog.text
-    _assert_no_runtime_outputs(tmp_path)
+    if stage == "project_configuration":
+        _assert_no_runtime_outputs(tmp_path)
+    else:
+        _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("run-loaded-compiled-scope")
@@ -934,7 +1013,15 @@ def test_invalid_invocation_timeout_stops_before_preparation(
         pytest.fail("Invalid timeout must not start project preparation.")
 
     monkeypatch.setattr(run_service_module, "load_project_context", forbidden)
-    result = RunService(start_path=tmp_path).execute(timeout_seconds=timeout)
+    service = RunService(start_path=tmp_path)
+    outcome = service._execute_invocation(timeout_seconds=timeout)
+    result = service.execute(timeout_seconds=timeout)
+    assert outcome.timeout_seconds is None
+    assert outcome.service_result.exit_category is result.exit_category
+    assert outcome.service_result.diagnostics == result.diagnostics
+    assert outcome.service_result.message is not None
+    assert result.message is not None
+    assert outcome.service_result.message in result.message
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert result.diagnostics
     assert "private-timeout-canary" not in repr(result.to_dict())
@@ -966,12 +1053,36 @@ def test_large_explicit_timeout_preserves_existing_outcome(tmp_path: Path) -> No
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
     service = RunService(start_path=tmp_path)
-    expected = service.execute().to_dict()
+    expected_result = service.execute()
+    expected = expected_result.to_dict()
+    expected_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=expected["exit_code"],
+        public_output=expected_result.message or "",
+    )
     event = Event()
+    outcome = service._execute_invocation(timeout_seconds=10**100, cancel_event=event)
+    assert outcome.timeout_seconds == 10**100
     result = service.execute(timeout_seconds=10**100, cancel_event=event)
-    assert result.to_dict() == expected
+    actual = result.to_dict()
+    actual_snapshot = _assert_public_run_result(
+        tmp_path,
+        exit_code=actual["exit_code"],
+        public_output=result.message or "",
+    )
+    assert actual_snapshot["invocation_id"] != expected_snapshot["invocation_id"]
+    assert actual["message"].replace(actual_snapshot["invocation_id"], "<invocation>") == expected[
+        "message"
+    ].replace(expected_snapshot["invocation_id"], "<invocation>")
+    assert {key: value for key, value in actual.items() if key != "message"} == {
+        key: value for key, value in expected.items() if key != "message"
+    }
+    assert outcome.service_result.exit_category is result.exit_category
+    assert outcome.service_result.diagnostics == result.diagnostics
+    assert outcome.service_result.message is not None
+    assert outcome.service_result.message in (result.message or "")
     assert not event.is_set()
-    _assert_no_runtime_outputs(tmp_path)
+    _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")
@@ -1277,7 +1388,10 @@ def test_stop_after_prerequisite_preserves_result_and_finalizes_dependents(
     assert prior.status is status
     if status is CheckStatus.ERROR:
         assert diagnostic in prior.diagnostics
-        assert diagnostic in outcome.service_result.diagnostics
+        assert diagnostic not in outcome.service_result.diagnostics
+        codes = [d.code for d in outcome.service_result.diagnostics]
+        assert codes.count("RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE") == 1
+        assert codes.count("RC_RUNTIME_RUN_CANCELLED") == 1
     for result in (dependent_result, later):
         assert result.status is CheckStatus.NOT_EXECUTABLE
         assert result.reason_code is CheckReason.RUN_CANCELLED
@@ -1291,7 +1405,8 @@ def test_explicit_control_rejects_unproven_injected_engine(tmp_path: Path) -> No
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
     service = RunService(start_path=tmp_path, engine=_RaisingEngine())
-    result = service.execute(cancel_event=Event())
+    outcome = service._execute_invocation(cancel_event=Event())
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_CONTROL_UNAVAILABLE"]
     _assert_no_runtime_outputs(tmp_path)

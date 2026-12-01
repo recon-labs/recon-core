@@ -21,7 +21,7 @@ adapter test kit, Hub metadata, and integrations.
 | Compiled contract artifact | `artifact_version: 1` | Implemented for `recon compile`; pre-alpha compatibility. |
 | Compiled checks artifact | `artifact_version: 1` | Implemented for `recon compile`; pre-alpha compatibility. |
 | Compiled SQL artifacts | Implemented for `recon compile --render-sql` | Current path is `target/compiled_sql/<contract_name>/<check_id>/<side_or_step>.sql`; compiled checks reference target-relative `compiled_sql/...` paths and include `rendering.adapter_type` when an adapter is known. A rendered check must have at least one SQL path. Empty renderer output, empty compiled SQL writer requests, and malformed rendered SQL writer requests are failures, not successful empty or misleading directories. Failed compiled YAML writes must not leave orphaned compiled SQL output or partial compiled YAML from the same invocation. |
-| Generated artifact lifecycle and cleanup | Implemented for current compile outputs; gated for future outputs | Current manifest, compiled YAML, and compiled SQL writers reject unsafe paths and avoid stale, partial, or orphaned generated outputs. Batched artifact writers must validate the full batch and preflight all output paths before publishing the first directory or file; empty per-item output sets where success requires artifacts, invalid later entries, unsafe path segments, and case-insensitive output collisions must not leave partial generated artifacts. Future run results, evidence, failure details, reports, state, docs output, and selector-scoped artifacts must define cleanup and publish ordering before they become compatibility surfaces. |
+| Generated artifact lifecycle and cleanup | Implemented for current compile outputs and the local run-result snapshot; gated for future outputs | Current manifest, compiled YAML, compiled SQL, and run-result writers reject unsafe paths and avoid misleading stale, partial, or unowned outputs. The run-result writer preflights and invalidates only the reserved snapshot, stages a complete strict JSON sibling, and atomically replaces the final name; it does not promise power-loss durability or retained history. Batched artifact writers must validate the full batch and preflight all output paths before publishing the first directory or file. Evidence, failure details, reports, state, docs output, and selector-scoped artifacts must define cleanup and publish ordering before they become compatibility surfaces. |
 | Artifact freshness and cache semantics | Planned | Cache optimization and skip-unchanged behavior are gated before generated artifacts can be reused silently. |
 | Typed check plan | Draft typed operation catalog | Produced in compiled checks artifacts; current adapter-aware rendering renders current operations only and does not expand the catalog. |
 | Check-pack invocation config | Strings and `{name}` mappings implemented; `config` and `on_empty` design locked by ADR 0018. | `config`, `on_empty: warn`, and `on_empty: skip` are not implemented yet. |
@@ -197,3 +197,12 @@ for persistent pinned and rolling coverage, periodic/on-demand checks and
 regression triage. Future PostgreSQL, Snowflake, distributed or other adapters
 must record their own applicable client/driver/server/cluster scope and
 native evidence; no DuckDB platform mechanisms imposed.
+
+### Run-result publication checkpoint
+
+The implemented version 1 local run-result snapshot and CLI finalization follow
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
+and [publication acceptance matrix](../planning/milestone-8-3-prework.md). No new
+adapter or execution capability is authorized. The snapshot is pre-alpha local
+metadata, not evidence rows, retained history, a physical resource guarantee, or
+a cross-system compatibility claim.

@@ -1,6 +1,6 @@
 """Project configuration loading."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -17,6 +17,7 @@ from recon_core.config._local_resource_policy import (
     _LocalResourceLayer,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 INVALID_PROJECT_YAML = "RC_CONFIG_INVALID_PROJECT_YAML"
 INVALID_PROJECT_CONFIG = "RC_CONFIG_INVALID_PROJECT_CONFIG"
@@ -128,7 +129,8 @@ def load_project_config(project_file: Path) -> ProjectConfigLoadResult:
             diagnostics=(
                 _invalid_config_diagnostic(
                     project_file,
-                    f"Project config file does not exist: {project_file}",
+                    "Project config file does not exist.",
+                    private_message=f"Project config file does not exist: {project_file}",
                     hint="Run this command from a Recon project directory.",
                 ),
             )
@@ -138,8 +140,10 @@ def load_project_config(project_file: Path) -> ProjectConfigLoadResult:
             diagnostics=(
                 _invalid_config_diagnostic(
                     project_file,
-                    f"Could not read project config file: {project_file}",
-                    hint=f"Check that the path points to a readable file. Error: {error}",
+                    "Could not read project config file.",
+                    private_message=f"Could not read project config file: {project_file}",
+                    hint="Check that the project config file is readable.",
+                    private_hint=f"Check that the path points to a readable file. Error: {error}",
                 ),
             )
         )
@@ -262,7 +266,8 @@ def _validate_unknown_fields(raw_config: dict[str, object], project_file: Path) 
         diagnostics.append(
             _invalid_config_diagnostic(
                 project_file,
-                f"Unknown project config field: {field_name}",
+                "Unknown project config field.",
+                private_message=f"Unknown project config field: {field_name}",
                 hint="Remove the field or use a documented recon_project.yml field.",
             )
         )
@@ -356,7 +361,8 @@ def _config_version(
         diagnostics.append(
             _invalid_config_diagnostic(
                 project_file,
-                (
+                f"Unsupported project config-version. Supported versions: {supported_versions}.",
+                private_message=(
                     "Unsupported project config-version: "
                     f"{config_version}. Supported versions: {supported_versions}."
                 ),
@@ -467,7 +473,7 @@ def _string_value(
 def _invalid_yaml_diagnostic(project_file: Path, error: yaml.YAMLError) -> Diagnostic:
     line, column = yaml_error_position(error)
 
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=INVALID_PROJECT_YAML,
         severity=DiagnosticSeverity.ERROR,
         message=safe_yaml_error_message("Invalid YAML in project config", error),
@@ -477,16 +483,28 @@ def _invalid_yaml_diagnostic(project_file: Path, error: yaml.YAMLError) -> Diagn
         column=column,
         hint="Fix the YAML syntax in recon_project.yml.",
     )
+    return _with_run_projection(diagnostic, replace(diagnostic, path=None))
 
 
 def _invalid_config_diagnostic(
-    project_file: Path, message: str, *, hint: str | None = None
+    project_file: Path,
+    message: str,
+    *,
+    hint: str | None = None,
+    private_message: str | None = None,
+    private_hint: str | None = None,
 ) -> Diagnostic:
-    return Diagnostic(
+    public = Diagnostic(
         code=INVALID_PROJECT_CONFIG,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="project_config",
-        path=str(project_file),
         hint=hint,
     )
+    diagnostic = replace(
+        public,
+        message=private_message if private_message is not None else message,
+        path=str(project_file),
+        hint=private_hint if private_hint is not None else hint,
+    )
+    return _with_run_projection(diagnostic, public)

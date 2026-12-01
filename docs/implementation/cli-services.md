@@ -121,8 +121,10 @@ Current run-service responsibilities:
 - return a concise command message and exit category.
 
 The run service must not parse authored YAML, invoke `ParseService`, invoke
-`CompileService`, write `target/run_results.json`, write evidence, write
-reports, write failure details, write state, or write result/evidence sinks.
+`CompileService`, write evidence, write reports, write failure details, write
+state, or write result/evidence sinks. The public run path publishes exactly
+one required version 1 `run_results.json` snapshot at the configured target;
+the private execution-only seam performs no publication.
 Adapter-backed execution is limited to same-context relation-backed DuckDB
 row-count checks and bounded local/dev grain-key safety and explicit sum
 aggregate checks, with in-memory results. For scan-heavy checks, the service
@@ -141,8 +143,10 @@ open/read/cleanup errors are check-local; uncertain cleanup blocks later
 native work for the affected database, not unrelated databases. Owned scratch
 is removed only after confirmed native closure; abrupt termination can leave
 residue. Managed settings do not guarantee total process memory or physical
-storage limits. Invocation-wide cancellation, deadlines, cumulative budgets and publication
-remain separate gated work.
+storage limits. Optional invocation-wide cancellation and deadlines, sealed
+outcomes and private native attempt accounting are implemented; additional
+budget mechanisms are not implied. The local result snapshot does not promise
+power-loss durability, history, retention, or non-local publication.
 
 Later runner and evidence phases may expand `RunService` responsibilities to:
 
@@ -150,9 +154,8 @@ Later runner and evidence phases may expand `RunService` responsibilities to:
   silently recompiling current authored inputs,
 - build execution plans,
 - run additional checks through supported adapter execution paths,
-- write run results,
-- write evidence,
-- return final run summaries and exit categories.
+- write evidence and failure details,
+- publish history or configured result/evidence sinks.
 
 Run-time profile loading follows the same selected-target, referenced-connection,
 literal adapter type, unsupported-template, and secret-redaction rules as
@@ -248,5 +251,17 @@ usage errors; invalid embedded controls are configuration errors. A stopped
 run returns the existing runtime-error category (exit 3), preserving an
 independent earlier configuration or validation failure. This is cooperative
 control, not guaranteed wall-clock termination: native calls and confirmed
-cleanup may outlast the deadline. No query is automatically retried, and no
-new output files are created.
+cleanup may outlast the deadline. No query is automatically retried. When a
+trusted configured destination is available, the public run path still
+publishes the required stopped or failed version 1 snapshot after finalization.
+
+### Run-result finalization
+
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
+and [publication prework](../planning/milestone-8-3-prework.md) define the required
+local result snapshot and terminal summary. RunService owns one execution
+and final publication result; the artifact writer owns safe atomic I/O.
+The CLI only renders the safe service outcome and existing exit mapping.
+This behavior is implemented for the required local version 1 snapshot. It
+does not authorize evidence, failure-detail, history, state, table, remote, or
+other sink writes.

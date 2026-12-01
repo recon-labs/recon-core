@@ -203,8 +203,8 @@ Current limitations:
   relation-backed row-count and bounded local/dev grain-key safety and explicit
   sum aggregate execution, but does not provide general metadata fetching yet,
 - query endpoint execution, other aggregate metric types, row-level value
-  checks, generated run-result artifacts, and evidence reports are not
-  implemented yet.
+  checks, evidence reports, and failure-detail artifacts are not implemented
+  yet.
 
 ## `recon run`
 
@@ -213,9 +213,9 @@ Without this option there is no deadline. Ctrl+C, when delivered, requests
 cooperative cancellation. Recon waits for native execution to stop and cleanup
 to finish; it may take longer than the timeout. Stopped runs return runtime
 exit 3 unless an independent configuration or validation failure takes
-precedence. Earlier finalized checks are retained in memory; no run-result
-artifact is written yet. A new invocation is an explicit retry, not an automatic
-retry.
+precedence. Earlier finalized checks are retained and projected into the local
+run-result snapshot when the destination is available. A new invocation is an
+explicit retry, not an automatic retry.
 
 Loads compiled checks and routes them through the check-engine boundary. The
 current command executes supported same-context DuckDB row-count, grain-key
@@ -270,14 +270,17 @@ Current behavior:
 - does not recompile contracts,
 - does not execute query endpoints, cross-context checks, other aggregate
   metric types, or row-level value checks,
-- does not write generated outputs.
+- writes one versioned `run_results.json` at the configured target path after a
+  safe destination preflight and sealed outcome,
+- does not write failure details, evidence reports, state, result tables, or
+  external sinks.
 
-Planned future output:
+Current and future output:
 
 ```text
 target/run_results.json
-target/failures/
-reports/
+target/failures/        # future
+reports/                # future
 ```
 
 Later runner phases may parse or compile automatically after artifact freshness

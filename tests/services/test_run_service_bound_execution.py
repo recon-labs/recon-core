@@ -15,13 +15,17 @@ from click.testing import CliRunner
 import recon_core.services.run as run_service_module
 from recon_core.adapters import AdapterRegistry, AdapterResolutionResult, ConnectionConfig
 from recon_core.adapters._local_resource_observation import _LocalObservation
+from recon_core.adapters._project_binding import _NativeResourceFacts
+from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
 from recon_core.adapters.duckdb import DuckDbAdapter
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledContractLoader
 from recon_core.check_engine import CheckEngine, CheckStatus, RunResult
 from recon_core.cli.main import main
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _project_run_diagnostic
 from recon_core.services import RunService
+from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _compiled_check_payload,
@@ -189,11 +193,7 @@ def test_cleanup_failure_is_check_local_or_stops_native_execution(
             if not reported:
                 return diagnostics
             return diagnostics + (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Synthetic cleanup failure.",
-                ),
+                binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", "Synthetic cleanup failure."),
             )
         return diagnostics
 
@@ -512,10 +512,8 @@ def test_native_failure_isolation_across_database_files(
             # Inject uncertainty after actual release so the test cannot leak a handle.
             session._released = False
             return diagnostics + (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Read-only execution session cleanup failed.",
+                binding._diagnostic(
+                    "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
                 ),
             )
         return diagnostics
@@ -605,8 +603,7 @@ def test_primary_outcome_retained_on_cleanup_failure(
             messages.append("Read-only execution session cleanup failed.")
             session._released = False
         return diagnostics + tuple(
-            Diagnostic(code="RC_ADAPTER_CLOSE_FAILED", severity=DiagnosticSeverity.ERROR, message=m)
-            for m in messages
+            binding._diagnostic("RC_ADAPTER_CLOSE_FAILED", m) for m in messages
         )
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", close_session)
@@ -1030,7 +1027,8 @@ def test_native_run_finish_is_recorded_after_confirmed_cleanup(
 
     monkeypatch.setattr(run_service_module, "_utc_timestamp", timestamp)
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", close)
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert events == ["timestamp", "closed", "timestamp"]
@@ -1055,10 +1053,8 @@ def test_invocation_elapsed_includes_native_cleanup_outcome(
         tick += 250_000_000
         if reported_cleanup_failure:
             diagnostics += (
-                Diagnostic(
-                    code="RC_ADAPTER_CLOSE_FAILED",
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Read-only execution session cleanup failed.",
+                binding._diagnostic(
+                    "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
                 ),
             )
         return diagnostics
@@ -1175,7 +1171,9 @@ def test_legacy_setup_preserves_distinct_connection_failures(
     assert outcome.plan is not None and outcome.run_result is None
     assert outcome.service_result.exit_category is ExitCategory.CONFIGURATION_ERROR
     failures = [
-        d for d in outcome.service_result.diagnostics if d.code == "RC_ADAPTER_RESOLUTION_FAILED"
+        d
+        for d in outcome.service_result.diagnostics
+        if d.code == "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"
     ]
     assert len(failures) == len(expected)
     assert len({d.hint for d in failures}) == len(expected)
@@ -1264,10 +1262,8 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
     real_open = binding._OwnedDuckDbSession.open
     real_close = binding._OwnedDuckDbSession.close
     real_fetch = binding._ControlledReadCursor.fetchmany
-    cleanup_error = Diagnostic(
-        code="RC_ADAPTER_CLOSE_FAILED",
-        severity=DiagnosticSeverity.ERROR,
-        message="Read-only execution session cleanup failed.",
+    cleanup_error = binding._diagnostic(
+        "RC_ADAPTER_CLOSE_FAILED", "Read-only execution session cleanup failed."
     )
 
     def open_session(session: binding._OwnedDuckDbSession) -> None:
@@ -1465,6 +1461,31 @@ def test_invocation_counts_native_attempts_without_inventing_consumption(
     assert facts.actual_disk_bytes is None
     assert facts.actual_transport_bytes is None
     assert facts.actual_cost is None
+    envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    projected = envelope["contract_results"]
+    assert projected is not None
+    first, second = (record["execution"] for record in projected[0]["check_results"])
+    assert first["attempted"] is True
+    assert first["adapter_type"] == "duckdb"
+    assert first["placement"] == "same_context"
+    assert first["capability_admitted"] is True
+    assert first["admission"] == "verified"
+    assert first["native_released"] is True
+    assert first["scratch_release"] is True
+    assert first["cleanup_status"] == "completed"
+    assert first["native_execute_attempts"] == 1
+    assert first["native_fetch_attempts"] == (0 if mode == "native_error" else 1)
+    assert first["native_interrupt_requested"] is False
+    assert first["native_calls_returned"] is True
+    assert second["native_interrupt_requested"] is (None if mode == "stop" else False)
+    assert second["native_calls_returned"] is (None if mode == "stop" else True)
+    controls = first["native_controls"]
+    assert controls is not None and controls["readback_verified"] is True
+    assert controls["physical_enforcement_proven"] is False
+    assert second["attempted"] is (mode != "stop")
+    assert second["native_released"] is (None if mode == "stop" else True)
+    assert second["scratch_release"] is (None if mode == "stop" else True)
+    assert second["cleanup_status"] == ("not_started" if mode == "stop" else "completed")
     assert "private-native-error" not in repr(outcome.service_result)
     assert set(outcome.service_result.to_dict()) == {
         "exit_category",
@@ -1593,3 +1614,194 @@ def test_independent_invocations_overlap_without_shared_accounting(
         assert outcome.execution_facts.native_execute_attempts == 1
         assert outcome.execution_facts.native_fetch_attempts == 1
         assert outcome.execution_facts.peak_active_native_checks == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_distinct_resource_advisories_are_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "private-native.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(check_id=label, name=label, operations=row_count_plan())
+            for label in ("first", "second")
+        ],
+    )
+
+    def observe(scratch: Path) -> _LocalObservation:
+        return _LocalObservation(
+            host_available_bytes=None,
+            platform_cpu_count=None,
+            affinity_count=None,
+            linux_constraints=None,
+            scratch_free_bytes=None,
+            scratch_memory_backed=False,
+            platform="synthetic",
+        )
+
+    monkeypatch.setattr(binding, "_observe_local_resources", observe)
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+    assert outcome.run_result is not None
+    checks = outcome.run_result.contract_results[0].check_results
+    assert len(checks) == 2 and all(check.executed for check in checks)
+    for check in checks:
+        warnings = [d for d in check.diagnostics if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"]
+        assert len(warnings) == 3
+        for ordinal, diagnostic in enumerate(warnings, start=1):
+            assert _project_run_diagnostic(diagnostic, ordinal=ordinal).code == diagnostic.code
+    warnings = [
+        d for d in outcome.service_result.diagnostics if d.code == "RC_RUNTIME_RESOURCE_ADVISORY"
+    ]
+    assert len(warnings) == 6
+    assert all(d.hint for d in warnings)
+    assert str(database) not in repr(outcome.service_result)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_cleanup_cannot_attest_arbitrary_reported_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    close = binding._OwnedDuckDbSession.close
+
+    def report(session: binding._OwnedDuckDbSession) -> tuple[Diagnostic, ...]:
+        return close(session) + (
+            Diagnostic(
+                code="RC_ADAPTER_CLOSE_FAILED",
+                severity=DiagnosticSeverity.ERROR,
+                message="private-cleanup-message",
+                path="private-cleanup-path",
+                resource_name="private-cleanup-name",
+                hint="private-cleanup-hint",
+            ),
+        )
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "close", report)
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert "private-cleanup" not in repr(result.to_dict())
+    assert "RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE" in {d.code for d in result.diagnostics}
+    assert "RC_ADAPTER_CLOSE_FAILED" not in {d.code for d in result.diagnostics}
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_native_accounting_does_not_sum_missing_session_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    write_compiled_checks(
+        tmp_path,
+        checks=[
+            _compiled_check_payload(check_id=name, name=name, operations=row_count_plan())
+            for name in ("first", "second")
+        ],
+    )
+    before = database.read_bytes()
+    original = binding._OwnedDuckDbSession.resource_facts.fget
+    assert original is not None
+    reported: list[_NativeResourceFacts] = []
+
+    def report(session: binding._OwnedDuckDbSession) -> _NativeResourceFacts:
+        assert session.released
+        facts = original(session)
+        reported.append(facts)
+        if len(reported) == 2:
+            raise RuntimeError("private-missing-native-report")
+        return facts
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "resource_facts", property(report))
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    assert len(reported) == 2
+    assert all(f.execute_attempts == f.fetch_attempts == 1 for f in reported)
+    assert outcome.scope_facts.complete is True
+    assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert outcome.run_result is not None
+    assert [c.status for c in outcome.run_result.contract_results[0].check_results] == [
+        CheckStatus.PASS,
+        CheckStatus.ERROR,
+    ]
+    facts = outcome.execution_facts
+    assert facts.attempted_check_count == 2
+    assert facts.peak_active_native_checks == 1
+    assert facts.native_execute_attempts is None
+    assert facts.native_fetch_attempts is None
+    assert "private-missing-native-report" not in repr(outcome.service_result)
+    assert database.read_bytes() == before
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("failure", ["rollback", "scratch"])
+def test_per_check_release_evidence_distinguishes_cleanup_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=((2,),)
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    before = database.read_bytes()
+    original_open = binding._OwnedDuckDbSession.open
+    original_cleanup = _CheckScratch.cleanup
+    retained: list[_CheckScratch] = []
+
+    class RollbackFailure:
+        def __init__(self, native: Any) -> None:
+            self.native = native
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def execute(self, statement: str, *args: Any) -> Any:
+            if statement == "ROLLBACK":
+                raise RuntimeError("private-rollback")
+            return self.native.execute(statement, *args)
+
+    def open_session(session: binding._OwnedDuckDbSession) -> None:
+        original_open(session)
+        if failure == "rollback":
+            session._connection = RollbackFailure(session._connection)
+
+    def fail_cleanup(scratch: _CheckScratch, *, native_closed: bool) -> None:
+        assert native_closed
+        retained.append(scratch)
+        raise _ScratchError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
+        if failure == "scratch":
+            patch.setattr(_CheckScratch, "cleanup", fail_cleanup)
+        outcome = RunService(start_path=tmp_path)._execute_invocation()
+    try:
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+        records = envelope["contract_results"]
+        assert records is not None
+        evidence = records[0]["check_results"][0]["execution"]
+        assert evidence["attempted"] is True
+        assert evidence["admission"] == "verified"
+        assert evidence["native_released"] is True
+        assert evidence["scratch_release"] is (failure == "rollback")
+        assert evidence["cleanup_status"] == "failed"
+        assert evidence["native_execute_attempts"] == 1
+        assert evidence["native_fetch_attempts"] == 1
+        assert "private-rollback" not in repr(records)
+        assert database.read_bytes() == before
+        assert len(retained) == (1 if failure == "scratch" else 0)
+        assert all(scratch.path.exists() for scratch in retained)
+    finally:
+        for scratch in retained:
+            original_cleanup(scratch, native_closed=True)

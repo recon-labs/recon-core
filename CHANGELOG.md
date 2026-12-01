@@ -32,8 +32,14 @@ This project follows semantic versioning once public package releases begin.
   requires local DuckDB base-table metadata rather than views or externally backed
   relations, in-memory run/contract/check results, runtime diagnostics for
   missing, invalid, empty, unsupported, blocked, not-executable, profile,
-  adapter, lifecycle, scan-budget, and execution inputs, and no run-result,
-  evidence, report, failure-detail, state, or sink artifact writes.
+  adapter, lifecycle, scan-budget, and execution inputs. Evidence, report,
+  failure-detail, state, and sink artifact writes remain future work.
+- Versioned local `run_results.json` publication at the configured target path,
+  including a privacy-allowlisted version 1 snapshot, invocation and scope
+  metadata, categorical native execution/resource evidence, atomic replacement,
+  stale-result invalidation, explicit write/cleanup diagnostics, and a matching
+  final CLI summary. The snapshot contains no comparison values, failure rows,
+  reports, state, result tables, or external sink writes.
 
 ### Changed
 

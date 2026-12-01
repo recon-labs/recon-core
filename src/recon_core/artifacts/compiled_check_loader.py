@@ -1,7 +1,7 @@
 """Compiled checks artifact loader for the first run boundary."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, cast
 
@@ -20,6 +20,10 @@ from recon_core.compiler.models import (
     RenderingStatus,
 )
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import (
+    _with_run_projection,
+    _with_untrusted_run_projection,
+)
 
 COMPILED_CHECK_ARTIFACT_NOT_FOUND = "RC_RUNTIME_COMPILED_CHECK_ARTIFACT_NOT_FOUND"
 COMPILED_CHECK_ARTIFACT_INVALID = "RC_RUNTIME_COMPILED_CHECK_ARTIFACT_INVALID"
@@ -79,6 +83,7 @@ class CompiledCheckLoadResult:
 
     artifacts: tuple[LoadedCompiledChecksArtifact, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
+    _known_empty_scope: bool = field(default=False, repr=False, compare=False, kw_only=True)
 
     @property
     def succeeded(self) -> bool:
@@ -114,7 +119,8 @@ class CompiledCheckLoader:
         artifact_paths = tuple(sorted(compiled_checks_dir.glob("*.yml")))
         if not artifact_paths:
             return CompiledCheckLoadResult(
-                diagnostics=(_no_compiled_checks_diagnostic(compiled_checks_dir),)
+                diagnostics=(_no_compiled_checks_diagnostic(compiled_checks_dir),),
+                _known_empty_scope=True,
             )
 
         artifacts: list[LoadedCompiledChecksArtifact] = []
@@ -139,7 +145,8 @@ class CompiledCheckLoader:
         if not any(artifact.checks for artifact in artifacts):
             empty_scope_path = artifacts[0].path if len(artifacts) == 1 else compiled_checks_dir
             return CompiledCheckLoadResult(
-                diagnostics=(_no_compiled_checks_diagnostic(empty_scope_path),)
+                diagnostics=(_no_compiled_checks_diagnostic(empty_scope_path),),
+                _known_empty_scope=True,
             )
 
         return CompiledCheckLoadResult(
@@ -181,7 +188,13 @@ class CompiledCheckLoader:
                 ),
             )
         except _ArtifactShapeError as error:
-            return None, (_invalid_artifact_diagnostic(artifact_path, str(error)),)
+            return None, (
+                _invalid_artifact_diagnostic(
+                    artifact_path,
+                    "Compiled-check artifact validation failed.",
+                    private_detail=str(error),
+                ),
+            )
 
         return artifact, ()
 
@@ -449,16 +462,18 @@ def _parse_diagnostic(value: object, *, path: str) -> Diagnostic:
             f"Compiled-check artifact field {path}.severity is invalid."
         ) from error
 
-    return Diagnostic(
-        code=_required_string(diagnostic, "code", f"{path}.code"),
-        severity=severity,
-        message=_required_string(diagnostic, "message", f"{path}.message"),
-        resource_type=_optional_string(diagnostic, "resource_type", f"{path}.resource_type"),
-        resource_name=_optional_string(diagnostic, "resource_name", f"{path}.resource_name"),
-        path=_optional_string(diagnostic, "path", f"{path}.path"),
-        line=_optional_int(diagnostic, "line", f"{path}.line"),
-        column=_optional_int(diagnostic, "column", f"{path}.column"),
-        hint=_optional_string(diagnostic, "hint", f"{path}.hint"),
+    return _with_untrusted_run_projection(
+        Diagnostic(
+            code=_required_string(diagnostic, "code", f"{path}.code"),
+            severity=severity,
+            message=_required_string(diagnostic, "message", f"{path}.message"),
+            resource_type=_optional_string(diagnostic, "resource_type", f"{path}.resource_type"),
+            resource_name=_optional_string(diagnostic, "resource_name", f"{path}.resource_name"),
+            path=_optional_string(diagnostic, "path", f"{path}.path"),
+            line=_optional_int(diagnostic, "line", f"{path}.line"),
+            column=_optional_int(diagnostic, "column", f"{path}.column"),
+            hint=_optional_string(diagnostic, "hint", f"{path}.hint"),
+        )
     )
 
 
@@ -594,7 +609,7 @@ def _as_list(value: object, path: str) -> list[object]:
 
 
 def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=COMPILED_CHECK_ARTIFACT_NOT_FOUND,
         severity=DiagnosticSeverity.ERROR,
         message="Expected compiled-check artifacts are missing.",
@@ -602,25 +617,57 @@ def _missing_artifacts_diagnostic(path: Path) -> Diagnostic:
         path=str(path),
         hint="Run `recon compile` before `recon run`.",
     )
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=diagnostic.code,
+            severity=diagnostic.severity,
+            message=diagnostic.message,
+            resource_type=diagnostic.resource_type,
+            hint=diagnostic.hint,
+        ),
+    )
 
 
-def _invalid_artifact_diagnostic(path: Path, message: str) -> Diagnostic:
-    return Diagnostic(
+def _invalid_artifact_diagnostic(
+    path: Path, message: str, *, private_detail: str | None = None
+) -> Diagnostic:
+    diagnostic = Diagnostic(
         code=COMPILED_CHECK_ARTIFACT_INVALID,
         severity=DiagnosticSeverity.ERROR,
-        message=message,
+        message=private_detail if private_detail is not None else message,
         resource_type="compiled_check_artifact",
         path=str(path),
         hint="Regenerate compiled check artifacts with `recon compile`.",
     )
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=diagnostic.code,
+            severity=diagnostic.severity,
+            message=message,
+            resource_type=diagnostic.resource_type,
+            hint=diagnostic.hint,
+        ),
+    )
 
 
 def _no_compiled_checks_diagnostic(path: Path) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=NO_COMPILED_CHECKS,
         severity=DiagnosticSeverity.ERROR,
         message="No compiled checks are available in the requested run scope.",
         resource_type="compiled_check_artifact",
         path=str(path),
         hint="Run `recon compile` and confirm at least one check compiles.",
+    )
+    return _with_run_projection(
+        diagnostic,
+        Diagnostic(
+            code=diagnostic.code,
+            severity=diagnostic.severity,
+            message=diagnostic.message,
+            resource_type=diagnostic.resource_type,
+            hint=diagnostic.hint,
+        ),
     )

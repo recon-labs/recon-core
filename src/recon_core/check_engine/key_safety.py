@@ -23,6 +23,7 @@ from recon_core.check_engine.dispatch import (
 )
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
+    _runtime_check_diagnostic,
     adapter_exception_diagnostic,
     error_result,
     exception_hint,
@@ -39,6 +40,7 @@ from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 KEY_SAFETY_RESULT_INVALID: Final = "RC_RUNTIME_KEY_SAFETY_RESULT_INVALID"
 NULL_GRAIN_KEYS: Final = "RC_RUNTIME_NULL_GRAIN_KEYS"
@@ -608,13 +610,16 @@ def _render_key_safety_count_query(
             contract,
             message="Key-safety execution could not render a SQL query.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_OPERATION_RENDER_FAILED,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering failed for key-safety execution.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint=exception_hint("Renderer", exc),
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_OPERATION_RENDER_FAILED,
+                        severity=DiagnosticSeverity.ERROR,
+                        message="Adapter SQL rendering failed for key-safety execution.",
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint=exception_hint("Renderer", exc),
+                    ),
+                    public_hint="Inspect the selected SQL renderer and compiled plan locally.",
                 ),
             ),
         )
@@ -626,13 +631,15 @@ def _render_key_safety_count_query(
             contract,
             message="Key-safety execution did not receive a key-safety SQL step.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_OPERATION_RENDER_FAILED,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering returned an invalid key-safety plan.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint="The rendered key-safety step must match the typed operation.",
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_OPERATION_RENDER_FAILED,
+                        severity=DiagnosticSeverity.ERROR,
+                        message="Adapter SQL rendering returned an invalid key-safety plan.",
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint="The rendered key-safety step must match the typed operation.",
+                    ),
                 ),
             ),
         )
@@ -643,13 +650,17 @@ def _render_key_safety_count_query(
             contract,
             message="Key-safety execution did not receive a SQL query.",
             diagnostics=(
-                Diagnostic(
-                    code=ADAPTER_RENDERED_SQL_EMPTY,
-                    severity=DiagnosticSeverity.ERROR,
-                    message="Adapter SQL rendering returned empty SQL for key-safety execution.",
-                    resource_type="compiled_check",
-                    resource_name=f"{check.contract_name}.{check.name}",
-                    hint="The rendered key-safety step must include SQL.",
+                _runtime_check_diagnostic(
+                    Diagnostic(
+                        code=ADAPTER_RENDERED_SQL_EMPTY,
+                        severity=DiagnosticSeverity.ERROR,
+                        message=(
+                            "Adapter SQL rendering returned empty SQL for key-safety execution."
+                        ),
+                        resource_type="compiled_check",
+                        resource_name=f"{check.contract_name}.{check.name}",
+                        hint="The rendered key-safety step must include SQL.",
+                    ),
                 ),
             ),
         )
@@ -678,18 +689,19 @@ def _parse_key_safety_count_result(result: QueryResult) -> int | Diagnostic:
 
 
 def _invalid_result_diagnostic(message: str) -> Diagnostic:
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=KEY_SAFETY_RESULT_INVALID,
         severity=DiagnosticSeverity.ERROR,
         message=message,
         resource_type="runtime_result",
         hint="The adapter result was rejected before producing evidence.",
     )
+    return _with_run_projection(diagnostic, diagnostic)
 
 
 def _failure_diagnostic(check: LoadedCompiledCheck) -> Diagnostic:
     code, message = _FAILURE_DIAGNOSTIC_BY_CHECK_TYPE[check.check_type]
-    return Diagnostic(
+    diagnostic = Diagnostic(
         code=code,
         severity=DiagnosticSeverity.ERROR,
         message=message,
@@ -697,3 +709,4 @@ def _failure_diagnostic(check: LoadedCompiledCheck) -> Diagnostic:
         resource_name=f"{check.contract_name}.{check.name}",
         hint="Raw key values and failure details are not emitted by this execution phase.",
     )
+    return _runtime_check_diagnostic(diagnostic)

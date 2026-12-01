@@ -39,6 +39,7 @@ from recon_core.check_engine._bound_protocol import _BoundRunner
 from recon_core.check_engine.dispatch import UNSUPPORTED_TYPED_OPERATION
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
+    _runtime_check_diagnostic,
     adapter_matches_connection,
     error_result,
     has_materialization_policy,
@@ -53,6 +54,7 @@ from recon_core.check_engine.result_metadata import identity_label
 from recon_core.check_engine.scan_budget import ScanBudgetDecision, _aggregate_scan_budget_decision
 from recon_core.compiled_artifact_schema import typed_operation_payload_fields
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 _TOLERANCE_POLICY_UNRESOLVED = "RC_RUNTIME_AGGREGATE_TOLERANCE_POLICY_UNRESOLVED"
 _AGGREGATE_TYPES = frozenset({"sum_diff", "grouped_aggregate_diff"})
@@ -145,7 +147,9 @@ def _invalid_policy(
         hint="Regenerate compiled artifacts with `recon compile`.",
     )
     return _AggregateAdmission(
-        blocker=error_result(check, contract, message=message, diagnostics=(diagnostic,))
+        blocker=error_result(
+            check, contract, message=message, diagnostics=(_runtime_check_diagnostic(diagnostic),)
+        )
     )
 
 
@@ -342,7 +346,9 @@ def _compare_aggregate_result(
             resource_type="compiled_check",
             resource_name=f"{check.contract_name}.{check.name}",
         )
-        return error_result(check, contract, message=message, diagnostics=(diagnostic,))
+        return error_result(
+            check, contract, message=message, diagnostics=(_runtime_check_diagnostic(diagnostic),)
+        )
 
     return CheckResult(
         check_id=check.id,
@@ -411,13 +417,12 @@ def _aggregate_capability_diagnostics(
             required_capabilities=_aggregate_required_capabilities(check),
         )
     except Exception:
-        return (
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
-                severity=DiagnosticSeverity.ERROR,
-                message="Adapter declared invalid aggregate runtime capabilities.",
-            ),
+        diagnostic = Diagnostic(
+            code=ADAPTER_CAPABILITY_DECLARATION_FAILED,
+            severity=DiagnosticSeverity.ERROR,
+            message="Adapter declared invalid aggregate runtime capabilities.",
         )
+        return (_with_run_projection(diagnostic, diagnostic),)
     safe: list[Diagnostic] = []
     for diagnostic in declared:
         # Only the fixed capabilities of this execution family are safe labels.
@@ -427,16 +432,15 @@ def _aggregate_capability_diagnostics(
         else:
             message = "Adapter does not satisfy an additional required aggregate capability."
             capability = None
-        safe.append(
-            Diagnostic(
-                code=ADAPTER_CAPABILITY_UNSUPPORTED,
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                resource_type="adapter_capability",
-                resource_name=capability,
-                hint="Use an adapter that supports the required capabilities.",
-            )
+        public = Diagnostic(
+            code=ADAPTER_CAPABILITY_UNSUPPORTED,
+            severity=DiagnosticSeverity.ERROR,
+            message=message,
+            resource_type="adapter_capability",
+            resource_name=capability,
+            hint="Use an adapter that supports the required capabilities.",
         )
+        safe.append(_with_run_projection(public, public))
     return tuple(safe)
 
 
@@ -464,19 +468,15 @@ def _aggregate_runtime_error(
     code: str,
     message: str,
 ) -> CheckResult:
-    return error_result(
-        check,
-        contract,
+    diagnostic = Diagnostic(
+        code=code,
+        severity=DiagnosticSeverity.ERROR,
         message=message,
-        diagnostics=(
-            Diagnostic(
-                code=code,
-                severity=DiagnosticSeverity.ERROR,
-                message=message,
-                resource_type="compiled_check",
-                resource_name=f"{check.contract_name}.{check.name}",
-            ),
-        ),
+        resource_type="compiled_check",
+        resource_name=f"{check.contract_name}.{check.name}",
+    )
+    return error_result(
+        check, contract, message=message, diagnostics=(_runtime_check_diagnostic(diagnostic),)
     )
 
 

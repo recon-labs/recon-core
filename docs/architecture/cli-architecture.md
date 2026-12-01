@@ -137,20 +137,22 @@ compiled SQL artifacts for current DuckDB relation-backed typed plans.
 Runs compiled checks.
 
 The run command uses already compiled checks and matching compiled-contract
-metadata. Current execution is limited to relation-backed same-context DuckDB
-`row_count_diff` checks plus grain-key safety checks that pass the internal
-bounded local/dev scan guard, which requires a project-local DuckDB file under
-the size cap and relation endpoints that resolve to local base tables. The
-command does not write generated run or evidence artifacts.
-Later runner/result and evidence phases may parse or compile automatically when
-artifact freshness semantics are locked.
+metadata. Current execution supports the nine admitted relation-backed
+same-context DuckDB check families on verified project-local base tables.
+No default database-size cap applies; an optional authored footprint ceiling
+is distinct from native resource controls. Run lifecycle provides optional
+cooperative deadline/cancellation. The execution-only seam writes nothing. The
+public run boundary writes a required versioned local result snapshot and returns
+a matching final CLI summary under
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md),
+without implicit parse/compile or a new execution strategy.
 
-Later runner/result and evidence phase outputs:
+Current and later run/evidence outputs:
 
 ```text
 target/run_results.json
-target/failures/
-reports/
+target/failures/        # future
+reports/                # future
 ```
 
 ## Exit codes

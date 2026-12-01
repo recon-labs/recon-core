@@ -1,12 +1,13 @@
 """Prerequisite blocker support for check-engine orchestration."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from recon_core.artifacts import LoadedCompiledCheck
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
 
 BLOCKED_BY_PREREQUISITE = "RC_RUNTIME_CHECK_BLOCKED_BY_PREREQUISITE"
 
@@ -79,6 +80,7 @@ def blocked_result_if_needed(
             reason=_dominant_blocker_reason(tuple(blockers)),
             blocked_by=tuple(blocker.check_id for blocker in blockers),
             message=_blocked_message(check.name, tuple(blockers)),
+            public_message=_public_blocked_message(tuple(blockers)),
         )
     return None
 
@@ -89,6 +91,7 @@ def _blocked_result(
     reason: CheckReason,
     blocked_by: tuple[str, ...],
     message: str,
+    public_message: str,
 ) -> CheckResult:
     diagnostic = Diagnostic(
         code=BLOCKED_BY_PREREQUISITE,
@@ -97,6 +100,9 @@ def _blocked_result(
         resource_type="compiled_check",
         resource_name=f"{check.contract_name}.{check.name}",
         hint="Inspect the prerequisite check result before this dependent check.",
+    )
+    diagnostic = _with_run_projection(
+        diagnostic, replace(diagnostic, message=public_message, resource_name=None)
     )
     return CheckResult(
         check_id=check.id,
@@ -146,3 +152,8 @@ def _blocked_message(check_name: str, blockers: tuple[_PrerequisiteBlocker, ...]
 
     blocker_states = ", ".join(f"`{blocker.check_id}` {blocker.state}" for blocker in blockers)
     return f"Check `{check_name}` did not run because prerequisites {blocker_states}."
+
+
+def _public_blocked_message(blockers: tuple[_PrerequisiteBlocker, ...]) -> str:
+    states = ", ".join(dict.fromkeys(blocker.state for blocker in blockers))
+    return f"Check did not run because required prerequisites were unavailable ({states})."

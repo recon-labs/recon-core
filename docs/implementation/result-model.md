@@ -11,10 +11,11 @@ state backends. In-memory results describe what happened. Writers and sinks
 decide where allowed result or evidence records are published. State powers
 future runs and is not evidence by default.
 
-The first check-engine boundary may define in-memory result/check-engine shape
-and reserve future-compatible metadata concepts, but it must not write
-`target/run_results.json`, evidence, reports, failure details, result/evidence
-sinks, result tables, or state.
+The check engine defines the private in-memory result shape and writes nothing.
+The public run service separately projects the sealed invocation into one
+allowlisted version 1 `run_results.json` snapshot. Neither boundary writes
+evidence, reports, failure details, result/evidence sinks, result tables, or
+state.
 
 ## Run result
 
@@ -34,9 +35,10 @@ class RunResult:
     sink_refs: list[SinkRef]
 ```
 
-Future generated `RunResult` artifacts may include sink-write metadata and
-artifact references, but the exact serialized schema belongs to the future
-run-result artifact phase or the later sink phase that first emits it.
+The generated version 1 snapshot is not a serialization of this internal
+`RunResult` dataclass. Future artifact or sink phases may add separately
+versioned public metadata only through their own compatibility and privacy
+contracts.
 
 The run service owns a private invocation outcome around the existing
 check-engine result. It allocates a fresh run ID and UTC start label before
@@ -84,8 +86,9 @@ executed counts describe retained records (including untrusted records if scope
 is incomplete), not native attempts or distinct verified planned checks.
 Execution means the existing result-model `executed` flag, not an attempted
 native call. Scope completeness is independent of comparison status; no result
-is invented for an unprepared check. Invocation-wide attempts and publication
-remain separate responsibilities.
+is invented for an unprepared check. Invocation-wide native attempt accounting
+is private lifecycle evidence, distinct from result-record counts. Publication
+remains a separate service and writer responsibility.
 The optional invocation deadline uses monotonic time shared across preparation
 and evaluation. Caller cancellation and deadline expiry latch the first observed
 stop, with cancellation winning a simultaneous observation. The invocation
@@ -94,15 +97,16 @@ reason; an interrupted comparison without trustworthy evidence is an error.
 Stop requests do not prove native termination. Active interrupt callers return
 before session cleanup; cleanup may exceed the deadline. The final seal cannot
 be rewritten by a later stop request. No default deadline or automatic retry.
-The private outcome is not a new serialized or stable result API. Only the
-existing four-field `ServiceResult` dictionary (exit category, exit code,
-message and safe diagnostics) is returned by the public command service.
-Existing diagnostic ownership and CLI rendering remain authoritative; do not
-serialize the invocation, plan, resource facts or retained check values into
-command output or logs. Preserve pre-existing compiled SQL, run results,
-evidence, reports and state without writes. Future publication requires its
-own field allowlist and privacy proof. The command exit mapping and no-write
-boundary remain unchanged. See [ADR 0027](../decisions/adr-0027-run-lifecycle-result-semantics-and-exit-codes.md).
+The private outcome is not a serialized or stable result API. The public
+command service still returns only the existing four-field `ServiceResult`
+dictionary (exit category, exit code, message and safe diagnostics). Existing
+diagnostic ownership and CLI rendering remain authoritative; do not serialize
+the invocation, plan, resource facts or retained check values into command
+output or logs. The separate version 1 snapshot uses a closed field allowlist
+and validated privacy-safe projection. Preserve compiled SQL, evidence, reports
+and state without writes. See
+[ADR 0027](../decisions/adr-0027-run-lifecycle-result-semantics-and-exit-codes.md)
+and [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md).
 
 ## Contract result
 
@@ -150,10 +154,9 @@ sink-reference, and exact/probabilistic classification fields. Those concepts
 are reserved for compatibility but are not stable serialized fields until their
 implementing phases write a public schema.
 
-Before a generated run-result artifact exists, executable row-count,
-grain-key safety and explicit sum aggregate checks may populate bounded
-in-memory check results only
-according to the source/target privacy policy. Row-count checks may use bounded
+Executable row-count, grain-key safety and explicit sum aggregate checks may
+populate bounded private in-memory check results according to the source/target
+privacy policy. Row-count checks may use bounded
 scalar counts and diffs internally; grain-key safety checks may use bounded
 failure counts internally. Aggregate checks consume private bounded scalar
 numeric evidence or a fixed-size grouped summary; public check results omit
@@ -181,13 +184,13 @@ Reserved metadata concepts:
 | blocked or not-executable reason | Explains why a check did not run. | Must be visible through structured reason fields and diagnostics; a check that did not execute must not look like pass/fail comparison evidence. |
 | materialization policy | Records whether data movement, staging, or temporary objects were used. | Always absent, not applicable, or blocked until an explicit materialization phase defines movement, cleanup, and privacy rules. |
 | result classification | Distinguishes exact, approximate, probabilistic, inconclusive, truncated, or confirmation-required results. | Exact/probabilistic fields are reserved only; no probabilistic summary or candidate record export is produced. |
-| artifact references | Points to generated local outputs. | Empty for the first boundary because no generated run-result, evidence, report, failure-detail, state, or SQL artifact is written by the check engine. |
+| artifact references | Points to generated local outputs. | Empty inside the check-engine result because the engine writes nothing. The public version 1 snapshot has its separately validated local self-reference; evidence, report, failure-detail, state, and SQL references remain absent. |
 | sink references | Points to configured result/evidence destinations. | Empty or not configured; no local, table-backed, source, target, or third-connection sink write occurs. |
 
-These reservations do not create public YAML syntax, public JSON fields, adapter
-capability promises, or artifact-writing behavior. A future durable schema must
-define field names, status values, versioning, privacy rules, and compatibility
-tests before external automation can rely on them.
+These reservations do not create public YAML syntax, extra public JSON fields,
+adapter capability promises, or additional artifact-writing behavior. The
+version 1 local snapshot defines its field names, status values, versioning,
+privacy rules, and compatibility tests separately from this private model.
 
 ## Status values
 
@@ -363,12 +366,12 @@ result owns CLI exit category, top-level message, and command diagnostics.
 `RunResult`, `ContractResult`, and `CheckResult` own reconciliation status,
 reason codes, per-check diagnostics, and future artifact/sink references.
 
-The first check-engine boundary may expose in-memory result objects and
-testable dictionary serialization for service plumbing. It must not expose a
-stable generated result schema, and it must not write `target/run_results.json`.
-The CLI may print a concise command message and safe diagnostics, but it must
-not render a final run summary, evidence table, artifact link, or sink
-destination until the owning runner/evidence phase exists.
+The check engine may expose in-memory result objects and testable dictionary
+serialization for service plumbing, but it does not expose or write the stable
+generated result schema. The public run service owns the version 1 projection,
+publication result, and concise final CLI summary. The CLI must not render an
+evidence table, failure details, or sink destination until the owning phase
+exists.
 
 ## Severity
 
@@ -416,9 +419,9 @@ that detail.
 
 ## Source and target data privacy
 
-Run results are public artifacts. Before `target/run_results.json` is
-implemented, Recon must define source/target data privacy defaults for every
-field that can contain data values or data-derived values.
+Run results are public artifacts. The version 1 snapshot therefore defines and
+validates source/target privacy defaults for every included field and omits
+data values and data-derived comparison values.
 
 Raw source/target rows, comparison keys, normalized values, aggregate values,
 row counts, relation names, query text, runtime adapter errors, and database
@@ -443,35 +446,34 @@ performed.
 
 ## JSON artifact
 
-The first check-engine boundary may define the check result/status model and
-prerequisite or blocked-check representation without writing a generated
-run-result artifact. `target/run_results.json` remains future run-result
-artifact work unless a future split explicitly changes that boundary.
+The implemented run-result design is a separate public version 1 projection of
+the sealed invocation, not the internal model dictionaries. See
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
+and [exact schema and privacy contract](../planning/milestone-8-3-prework.md).
+Synthetic filesystem feasibility passed 9/9. The public run path publishes the
+snapshot at the configured target after finalizing the invocation.
 
-Before a generated result artifact exists, in-memory results must still be able
-to state that no artifact writer, evidence writer, failure-detail writer, state
-backend, or sink writer ran. No path, table, object-store location, or sink
-destination should be recorded as written unless that output was actually
-created by an owning writer phase.
+The check engine continues to define check result/status and prerequisite or
+blocked-check representation without writing an artifact. The service-layer
+projection and artifact writer own `run_results.json`.
 
-`target/run_results.json` should include:
+The snapshot states which required local publication occurred while retaining
+empty evidence, failure-detail, state, and sink references. No path, table,
+object-store location, or sink destination may be recorded as written unless
+that output was actually created by its owning writer phase.
 
-- artifact type,
-- artifact version,
-- run metadata,
-- contract results,
-- check results,
-- diagnostics,
-- artifact references.
-- identity used by key-dependent checks,
-- prerequisite and blocked-check information.
-- placement and capability metadata when execution phases define it,
-- sink-write metadata when sink phases define it.
+The version 1 snapshot contains artifact identity and version, safe
+invocation/scope metadata, structural check counts, allowlisted contract/check
+records, prerequisite ordinals, safe diagnostics, verified execution/resource
+facts, and a local self-reference. The exact field and nullability contract is
+in the publication prework linked above. Source/target identities, comparison
+values and sink writes are excluded; sink references are empty.
 
 ## Avoid large embedded data
 
-Failure rows should not be embedded directly into `run_results.json` except for
-small summaries allowed by the source/target data privacy policy.
+The version 1 snapshot excludes failure rows and data-derived failure
+counts, including small summaries. Any later value/detail exposure requires its
+own approved privacy and compatibility contract.
 
 Large details belong in separate bounded files, configured sinks, or future
 external stores. Large failure-detail export, JSONL, streaming, pagination,

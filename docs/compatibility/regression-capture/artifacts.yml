@@ -16,7 +16,7 @@ captures:
       - gate: artifact_publication_carryover
         status: deferred
         expected_suite: artifact_lifecycle
-        rationale: Current compiled loader and file immutability tests pass; generated result publication remains runner/results work.
+        rationale: Current run-result publication is captured separately; later evidence, state, and sink writers must carry the compiled-loader immutability rule forward.
     requirement_refs:
       - docs/compatibility/artifact-versions.md: Artifact version rules
       - docs/implementation/compiled-artifacts.md: Runtime execution consumes compiled artifacts as inputs
@@ -26,3 +26,43 @@ captures:
       compiled YAML with artifact-level diagnostics. Loader refactors must not
       leak raw artifact content, reinterpret generated artifact schemas, change
       artifact paths, or bypass artifact lifecycle carryover review.
+  - id: run-result-publication-lifecycle
+    title: Invalidate only the safe reserved result snapshot
+    area: artifacts
+    bug_class: generated_artifacts
+    owner_surface: artifact_lifecycle
+    severity: P2
+    current_tests:
+      - tests/artifacts/test_run_result_writer.py::test_preflight_invalidates_only_reserved_snapshot
+      - tests/artifacts/test_run_result_writer.py::test_preflight_creates_missing_configured_directory
+      - tests/artifacts/test_run_result_writer.py::test_preflight_refuses_unsafe_reserved_entry
+      - tests/artifacts/test_run_result_writer.py::test_preflight_refuses_file_as_target_directory
+      - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_redirected_parent
+      - tests/artifacts/test_run_result_writer.py::test_preflight_observed_concurrent_change
+      - tests/artifacts/test_run_result_writer.py::test_preflight_preserves_snapshot_on_unlink_failure
+      - tests/artifacts/test_run_result_writer.py::test_publication_stages_complete_utf8_before_atomic_replace
+      - tests/artifacts/test_run_result_writer.py::test_publication_rejects_non_json_without_final_or_residue
+      - tests/artifacts/test_run_result_writer.py::test_publication_failed_replace_preserves_other_committed_snapshot
+      - tests/artifacts/test_run_result_writer.py::test_publication_overlapping_runs_commit_in_replace_order
+      - tests/artifacts/test_run_result_writer.py::test_publication_faults_report_owned_cleanup_truthfully
+      - tests/artifacts/test_run_result_writer.py::test_publication_preserves_unowned_replacements
+      - tests/artifacts/test_run_result_writer.py::test_publication_abrupt_exit_leaves_no_partial_final
+      - tests/artifacts/test_run_result_writer.py::test_preflight_rejects_actual_windows_junction
+      - tests/artifacts/test_run_result_writer.py::test_publication_requires_open_handle_identity
+      - tests/services/test_run_result_publication.py::test_public_run_publishes_current_missing_compiled_failure
+      - tests/services/test_run_result_publication.py::test_public_run_preflight_failure_blocks_compiled_loading
+      - tests/services/test_run_result_publication.py::test_public_run_preset_stop_does_not_invalidate_unknown_destination
+      - tests/services/test_run_result_publication.py::test_public_native_run_publishes_matching_outcome
+      - tests/services/test_run_result_publication.py::test_required_publication_failure_preserves_primary_exit_precedence
+      - tests/services/test_run_result_publication.py::test_publication_cleanup_uncertainty_is_reported_without_private_error
+    carryover_gates:
+      - gate: artifact_publication_carryover
+        status: covered
+        expected_suite: artifact_lifecycle
+        rationale: Reserved-output invalidation, atomic staging/replacement, service integration, failure precedence, owned cleanup, overlap, and platform-specific path cases are covered by the mapped tests.
+    requirement_refs:
+      - docs/planning/milestone-8-3-prework.md: C5
+      - docs/planning/milestone-8-3-prework.md: C7
+    notes: >
+      Remove only the reserved regular single-link snapshot after destination
+      verification. Preserve unrelated outputs and unowned staging files.
