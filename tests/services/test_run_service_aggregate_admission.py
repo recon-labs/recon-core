@@ -710,7 +710,9 @@ def test_blocked_aggregate_shared_connection_preserves_lifecycle_privacy(
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
     outcome = RunService(
-        start_path=tmp_path, engine=engine, adapter_registry=registry,
+        start_path=tmp_path,
+        engine=engine,
+        adapter_registry=registry,
     )._execute_invocation()
     result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
@@ -1162,7 +1164,9 @@ def test_aggregate_lifecycle_preserves_distinct_connection_failures(
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
     outcome = RunService(
-        start_path=tmp_path, engine=engine, adapter_registry=registry,
+        start_path=tmp_path,
+        engine=engine,
+        adapter_registry=registry,
     )._execute_invocation()
     result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
@@ -1377,7 +1381,9 @@ def test_aggregate_setup_preserves_distinct_connection_failures(
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
     outcome = RunService(
-        start_path=tmp_path, engine=engine, adapter_registry=registry,
+        start_path=tmp_path,
+        engine=engine,
+        adapter_registry=registry,
     )._execute_invocation()
     result = outcome.service_result
     expected = {"warehouse", "private-replica"} if distinct_alias else {"warehouse"}
@@ -1579,7 +1585,9 @@ def test_aggregate_rejects_wrong_factory_connection_before_open(
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
     outcome = RunService(
-        start_path=tmp_path, engine=engine, adapter_registry=registry,
+        start_path=tmp_path,
+        engine=engine,
+        adapter_registry=registry,
     )._execute_invocation()
     result = outcome.service_result
     assert len(adapters) == 1

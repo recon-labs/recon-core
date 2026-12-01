@@ -130,8 +130,7 @@ def test_public_native_run_publishes_matching_outcome(
     assert result.message is not None
     assert snapshot["invocation_id"] in result.message
     assert "run_results.json written" in result.message
-    assert {
-        path: path.read_bytes()
-        for path in tmp_path.rglob("*")
-        if path.is_file() and path != final
-    } == before
+    after = {
+        path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file() and path != final
+    }
+    assert after == before
