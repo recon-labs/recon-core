@@ -13,7 +13,7 @@ from recon_core.services.results import ExitCategory, ServiceResult
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:
-    diagnostics = (
+    diagnostics: tuple[Diagnostic, ...] = (
         Diagnostic(
             code="RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED",
             severity=DiagnosticSeverity.ERROR,
