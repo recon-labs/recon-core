@@ -1,9 +1,9 @@
 """Finalize public run output without changing the sealed execution outcome."""
 
 from recon_core.artifacts.run_result_writer import (
+    _RUN_RESULTS_FILENAME,
     _publish_result,
     _ResultPublicationError,
-    _RUN_RESULTS_FILENAME,
 )
 from recon_core.check_engine.models import CheckStatus, RunStatus
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
