@@ -16,7 +16,7 @@ captures:
       - gate: artifact_publication_carryover
         status: deferred
         expected_suite: artifact_lifecycle
-        rationale: Current compiled loader and file immutability tests pass; generated result publication remains runner/results work.
+        rationale: Current run-result publication is captured separately; later evidence, state, and sink writers must carry the compiled-loader immutability rule forward.
     requirement_refs:
       - docs/compatibility/artifact-versions.md: Artifact version rules
       - docs/implementation/compiled-artifacts.md: Runtime execution consumes compiled artifacts as inputs
@@ -53,11 +53,13 @@ captures:
       - tests/services/test_run_result_publication.py::test_public_run_preflight_failure_blocks_compiled_loading
       - tests/services/test_run_result_publication.py::test_public_run_preset_stop_does_not_invalidate_unknown_destination
       - tests/services/test_run_result_publication.py::test_public_native_run_publishes_matching_outcome
+      - tests/services/test_run_result_publication.py::test_required_publication_failure_preserves_primary_exit_precedence
+      - tests/services/test_run_result_publication.py::test_publication_cleanup_uncertainty_is_reported_without_private_error
     carryover_gates:
       - gate: artifact_publication_carryover
-        status: deferred
+        status: covered
         expected_suite: artifact_lifecycle
-        rationale: Preflight coverage added; atomic staging, service integration and final platform proof remain required.
+        rationale: Reserved-output invalidation, atomic staging/replacement, service integration, failure precedence, owned cleanup, overlap, and platform-specific path cases are covered by the mapped tests.
     requirement_refs:
       - docs/planning/milestone-8-3-prework.md: C5
       - docs/planning/milestone-8-3-prework.md: C7

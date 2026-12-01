@@ -52,14 +52,13 @@ Expected uses:
 - alerting,
 - reporting.
 
-`target/run_results.json` is planned for the future run-result artifact phase.
-The current execution boundary provides in-memory results only. The approved
-publication design is a privacy-safe version 1 local snapshot using
-one sealed invocation, preflight stale invalidation and atomic replacement.
+The configured target path now receives `run_results.json` from the public run
+boundary. It is a privacy-safe version 1 local snapshot using one sealed
+invocation, preflight stale invalidation, and atomic replacement.
 See [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
-and [publication prework](../planning/milestone-8-3-prework.md). Synthetic
-filesystem feasibility passed 9/9; implementation and production platform
-proof remain pending.
+and [publication prework](../planning/milestone-8-3-prework.md). The snapshot is
+not retained run history, failure detail, evidence rows, state, or a non-local
+sink, and it does not promise power-loss durability.
 
 ## Human-readable artifacts
 
@@ -125,9 +124,9 @@ HtmlReportWriter
 StateWriter
 ```
 
-`ManifestWriter`, `CompiledContractWriter`, `CompiledCheckWriter`, and
-`CompiledSqlWriter` are implemented. Run-result, failure-detail, report, and
-state writers are future work.
+`ManifestWriter`, `CompiledContractWriter`, `CompiledCheckWriter`,
+`CompiledSqlWriter`, and the dedicated private run-result writer boundary are
+implemented. Failure-detail, report, and state writers are future work.
 
 Production result/evidence sink writers are also future work. They must not be
 added as hidden side effects of run-result or evidence writers. Table-backed
@@ -140,9 +139,9 @@ paths. A writer or service must not leave stale, partial, or orphaned generated
 artifacts after a failed write in a way that downstream automation could read
 as current evidence. Writers that publish per-item files must validate both the
 payload shape and the full output path set before creating directories or files.
-Future writers for run results, evidence, failure details, reports, state, docs
-output, and selector-scoped artifacts must define that
-lifecycle before the artifact becomes a compatibility surface.
+Future writers for evidence, failure details, reports, state, docs output, and
+selector-scoped artifacts must define that lifecycle before the artifact becomes
+a compatibility surface.
 
 Future sink writers must define equivalent publish ordering and failure
 semantics for non-file destinations. A failed required sink write must not make

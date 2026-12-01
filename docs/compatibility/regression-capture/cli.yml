@@ -13,14 +13,15 @@ captures:
       - tests/cli/test_main.py::test_run_cli_delivered_sigint_joins_execution_and_restores_handler
       - tests/cli/test_main.py::test_run_cli_preserves_ignored_sigint
       - tests/cli/test_main.py::test_run_cli_observes_sigint_without_waiting_for_coordinator
+      - tests/services/test_run_service_aggregate_admission.py::test_actual_run_service_cancels_active_native_spill
     carryover_gates:
       - gate: cli_behavior_carryover
         status: covered
         expected_suite: run_timeout_cli
       - gate: artifact_publication_carryover
-        status: deferred
+        status: covered
         expected_suite: run_timeout_cli
-        rationale: Publication must preserve the final invocation stop outcome and safe exit category.
+        rationale: Publication preserves cancellation and deadline outcomes, safe exit category, final native release facts, and CLI signal behavior.
     requirement_refs:
       - docs/planning/milestone-8-2-prework.md: B8
     notes: >
@@ -38,9 +39,9 @@ captures:
       - tests/cli/test_main.py::test_compile_render_sql_prints_diagnostic_message_for_profile_errors
     carryover_gates:
       - gate: cli_behavior_carryover
-        status: deferred
+        status: covered
         expected_suite: compile_cli
-        rationale: Current compile CLI tests pass and aggregate run output is tested; final terminal/result contract remains runner/results work.
+        rationale: Compile CLI behavior remains covered; final run terminal and result publication behavior is captured by the run-specific rows.
     requirement_refs:
       - docs/architecture/cli-architecture.md: Service result mapping
       - docs/implementation/cli-services.md: Compile service boundary

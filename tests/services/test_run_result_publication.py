@@ -1,17 +1,22 @@
 """Public run-result publication and lifecycle handoff."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
 import pytest
 
+import recon_core.services._run_publication as run_publication_module
 from recon_core.artifacts import CompiledCheckLoader
 from recon_core.services import RunService
-from recon_core.services.results import ExitCategory
+from recon_core.services.results import ExitCategory, ServiceResult, exit_code_for
 from tests.services._run_service_fixtures import (
+    _CapturingPassEngine,
     _duckdb_module,
     _write_duckdb_row_count_tables,
+    write_compiled_checks,
+    write_compiled_contract,
     write_duckdb_row_count_run_inputs,
     write_project,
 )
@@ -134,3 +139,89 @@ def test_public_native_run_publishes_matching_outcome(
         path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file() and path != final
     }
     assert after == before
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize(
+    ("primary", "expected"),
+    [
+        (ExitCategory.SUCCESS, ExitCategory.RUNTIME_ERROR),
+        (ExitCategory.CHECK_FAILURE, ExitCategory.RUNTIME_ERROR),
+        (ExitCategory.VALIDATION_ERROR, ExitCategory.VALIDATION_ERROR),
+        (ExitCategory.RUNTIME_ERROR, ExitCategory.RUNTIME_ERROR),
+        (ExitCategory.CONFIGURATION_ERROR, ExitCategory.CONFIGURATION_ERROR),
+    ],
+)
+def test_required_publication_failure_preserves_primary_exit_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    primary: ExitCategory,
+    expected: ExitCategory,
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+    outcome = replace(
+        outcome,
+        service_result=ServiceResult(primary, "Primary outcome retained."),
+    )
+
+    def fail_publication(*args: object, **kwargs: object) -> None:
+        raise OSError("private writer path and payload")
+
+    monkeypatch.setattr(run_publication_module, "_publish_result", fail_publication)
+    result = run_publication_module._finalize_run_publication(
+        outcome, generated_at=outcome.finished_at
+    )
+
+    assert result.exit_category is expected
+    assert (
+        exit_code_for(result.exit_category)
+        == {
+            ExitCategory.VALIDATION_ERROR: 2,
+            ExitCategory.RUNTIME_ERROR: 3,
+            ExitCategory.CONFIGURATION_ERROR: 4,
+        }[expected]
+    )
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED"
+    ]
+    assert result.message is not None
+    assert f"primary: {primary.value}" in result.message
+    assert f"command: {expected.value}" in result.message
+    assert "Run result not written" in result.message
+    assert "private writer" not in repr(result.to_dict())
+    assert not (tmp_path / "target" / "run_results.json").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_publication_cleanup_uncertainty_is_reported_without_private_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+
+    def fail_cleanup(*args: object, **kwargs: object) -> None:
+        raise run_publication_module._ResultPublicationError(cleanup_uncertain=True)
+
+    monkeypatch.setattr(run_publication_module, "_publish_result", fail_cleanup)
+    result = run_publication_module._finalize_run_publication(
+        outcome, generated_at=outcome.finished_at
+    )
+
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED",
+        "RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN",
+    ]
+    assert all(diagnostic.message and diagnostic.hint for diagnostic in result.diagnostics)
+    assert "Run result not written" in (result.message or "")
+    assert "private" not in repr(result.to_dict())
+    assert not (tmp_path / "target" / "run_results.json").exists()

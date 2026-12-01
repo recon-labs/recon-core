@@ -1879,6 +1879,66 @@ def test_all_nine_checks_use_owned_transaction_and_qualified_queries(
     )
     assert cli_snapshot["scope"]["planned_check_count"] == 9
     assert cli_snapshot["scope"]["executed_check_count"] == 9
+    public_contracts = cli_snapshot["contract_results"]
+    assert public_contracts is not None
+    public_checks = public_contracts[0]["check_results"]
+    public_execute_attempts = sum(
+        check["execution"]["native_execute_attempts"] for check in public_checks
+    )
+    public_fetch_attempts = sum(
+        check["execution"]["native_fetch_attempts"] for check in public_checks
+    )
+    public_execution = cli_snapshot["execution"]
+    assert public_execution == {
+        "attempted_check_count": 9,
+        "native_execute_attempts": public_execute_attempts,
+        "native_fetch_attempts": public_fetch_attempts,
+        "peak_active_native_checks": 1,
+        "actual_scanned_rows": None,
+        "actual_cpu_ns": None,
+        "actual_disk_bytes": None,
+        "actual_transport_bytes": None,
+        "actual_cost": None,
+        "actual_resource_evidence": "unavailable",
+        "physical_enforcement_proven": False,
+    }
+    expected_capabilities = {
+        "row_count_diff": ["row_count"],
+        "null_source_keys": ["null_key"],
+        "null_target_keys": ["null_key"],
+        "duplicate_source_keys": ["duplicate_key"],
+        "duplicate_target_keys": ["duplicate_key"],
+        "missing_keys": ["key_diff"],
+        "extra_keys": ["key_diff"],
+        "sum_diff": ["aggregate"],
+        "grouped_aggregate_diff": ["grouped_aggregate"],
+    }
+    assert [check["check_type"] for check in public_checks] == list(expected_capabilities)
+    for check in public_checks:
+        execution = check["execution"]
+        assert execution["adapter_type"] == "duckdb"
+        assert execution["placement"] == "same_context"
+        assert execution["required_capabilities"] == expected_capabilities[check["check_type"]]
+        assert execution["unknown_required_capability_count"] == 0
+        assert execution["capability_admitted"] is True
+        assert execution["preliminary_allowed"] is True
+        assert execution["preliminary_reason"] is None
+        assert execution["admission"] == "verified"
+        assert execution["attempted"] is True
+        assert execution["native_released"] is True
+        assert execution["scratch_release"] is True
+        assert execution["cleanup_status"] == "completed"
+        assert execution["native_execute_attempts"] > 0
+        assert execution["native_fetch_attempts"] > 0
+        assert execution["native_interrupt_requested"] is False
+        assert execution["native_calls_returned"] is True
+        controls = execution["native_controls"]
+        assert controls is not None
+        assert controls["source_policy"] == controls["target_policy"]
+        assert controls["readback_verified"] is True
+        assert controls["physical_enforcement_proven"] is False
+        assert check["artifact_refs"] == []
+        assert check["sink_refs"] == []
     assert len(sessions) == len(guards) == len(scratch_paths) == 18
     assert len(set(scratch_paths)) == 18
     assert all(not path.exists() for path in scratch_paths)
@@ -1912,6 +1972,7 @@ def test_all_nine_checks_use_owned_transaction_and_qualified_queries(
             assert "s.group_key_0 is not distinct from t.group_key_0" in queries[-1]
             assert "s.group_key_1 is not distinct from t.group_key_1" in queries[-1]
     assert facts.native_execute_attempts == facts.native_fetch_attempts == comparison_attempts
+    assert public_execute_attempts == public_fetch_attempts == comparison_attempts
     assert database.read_bytes() == before
     _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
@@ -2202,6 +2263,7 @@ def test_fresh_native_targets_for_each_check_and_both_invocation_paths(
 
 
 @pytest.mark.regression_capture("duckdb-worker-process-lifecycle")
+@pytest.mark.regression_capture("run-timeout-cli-contract")
 @pytest.mark.parametrize("mode", ["embedded", "cli", "deadline"])
 def test_actual_run_service_cancels_active_native_spill(tmp_path: Path, mode: str) -> None:
     """Observe real spill, request caller cancellation, and prove native stop and release."""

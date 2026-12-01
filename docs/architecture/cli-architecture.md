@@ -141,17 +141,18 @@ metadata. Current execution supports the nine admitted relation-backed
 same-context DuckDB check families on verified project-local base tables.
 No default database-size cap applies; an optional authored footprint ceiling
 is distinct from native resource controls. Run lifecycle provides optional
-cooperative deadline/cancellation. No generated run or evidence artifact is
-written yet. The planned publication phase adds a versioned local result snapshot
-and final CLI summary under [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md),
+cooperative deadline/cancellation. The execution-only seam writes nothing. The
+public run boundary writes a required versioned local result snapshot and returns
+a matching final CLI summary under
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md),
 without implicit parse/compile or a new execution strategy.
 
-Later runner/result and evidence phase outputs:
+Current and later run/evidence outputs:
 
 ```text
 target/run_results.json
-target/failures/
-reports/
+target/failures/        # future
+reports/                # future
 ```
 
 ## Exit codes

@@ -14,7 +14,7 @@
 
 Recon Core lets you define what two data outputs should agree on in a versioned YAML contract, compile that contract into explicit checks, and run those checks. The goal is repeatable, inspectable reconciliation rather than one-off comparisons.
 
-**Current scope:** local, same-context DuckDB base tables. The compiler and supported check execution are available in pre-alpha; durable run results, evidence reports and cross-system execution are planned. Evaluate with synthetic data, not production workloads.
+**Current scope:** local, same-context DuckDB base tables. The compiler, supported check execution, and a versioned local run-result snapshot are available in pre-alpha; evidence reports, retained run history, and cross-system execution are planned. Evaluate with synthetic data, not production workloads.
 
 ## Matching totals can hide differences
 
@@ -148,7 +148,8 @@ Version the authored contract. Keep generated artifacts local and recompile afte
 | Row-count and grain-key safety checks | Local DuckDB, same context |
 | Explicit scalar and grouped SUM with absolute numeric tolerance | Local DuckDB, same context |
 | Run lifecycle and optional deadline | Implemented, cooperative cancellation |
-| Durable JSON run results and evidence reports | Planned |
+| Versioned local JSON run-result snapshot | Implemented at configured `target-path/run_results.json` |
+| Evidence reports and retained run history | Planned |
 | Cross-system and query endpoint execution, row-level value checks, broader policies and CDC | Planned |
 
 Current execution requires a regular database file within the project, without retained sidecars, and verified base tables in one DuckDB context. Close conflicting writable connections. Recon opens fresh owned read-only transactions for eligible checks; the entire run is not one globally consistent snapshot. Views, in-memory, attached, external and outside-project data are outside the current run scope.

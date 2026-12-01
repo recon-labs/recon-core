@@ -16,19 +16,17 @@ artifact formats.
 | Compiled contract | `target/compiled_contracts/<contract_name>.yml` | YAML | Implemented with `artifact_version: 1` for the current compiler scope. |
 | Compiled checks | `target/compiled_checks/<contract_name>.yml` | YAML | Implemented with `artifact_version: 1` for the current compiler scope. |
 | Compiled SQL | `target/compiled_sql/<contract_name>/<check_id>/<side_or_step>.sql` | SQL | Implemented for `recon compile --render-sql`; referenced from compiled checks artifacts. |
-| Run results | `target/run_results.json` | JSON | Version 1 planned under ADR 0028, not implemented yet. |
+| Run results | `<configured target-path>/run_results.json` | JSON | Implemented with `artifact_version: 1` under ADR 0028. |
 | Failure details | `target/failures/` | TBD | Planned, not implemented yet. |
 | Evidence reports | `reports/` | HTML or other report formats | Planned, not implemented yet. |
 | State | `state/` and `target/sample_keys/` | TBD | Planned, not implemented yet. |
 
-The check-engine/result-model, row-count execution, bounded local/dev grain-key
-safety execution, and aggregate metric execution phases do not by themselves add
-a generated artifact version. `target/run_results.json` remains future
-run-result artifact work, and failure details, evidence reports, and evidence
-links remain future evidence surfaces unless a later split explicitly changes
-those boundaries.
+The public run boundary now writes the first versioned local result snapshot.
+Failure details, evidence reports, evidence links, state, retained history, and
+non-local result sinks remain future surfaces unless a later gate explicitly
+changes those boundaries.
 
-## Planned run-result lifecycle
+## Run-result lifecycle
 
 [Publication prework](../planning/milestone-8-3-prework.md) defines the first
 run-result schema, safe configured target, stale invalidation, atomic
@@ -38,7 +36,9 @@ follow operation ordering; a written result need not remain present after a
 later overlapping run. Use separate targets for per-run retention. Scope,
 status and resource evidence
 preserve unavailable versus known zero; no raw model serialization. No
-change to existing artifact versions. Implementation and proof remain pending.
+change to manifest or compiled artifact versions. The current implementation
+uses this lifecycle and validates the closed version 1 shape before publication.
+It does not promise power-loss durability or per-run retention.
 
 ## Compiled artifact lifecycle
 
@@ -93,8 +93,9 @@ Example:
 }
 ```
 
-Compiled artifacts also include `invocation_id`. Run artifacts should include
-`invocation_id` once run artifact writers exist.
+Compiled artifacts also include `invocation_id`. The run-result snapshot includes
+the sealed run `invocation_id` so command output can be correlated with the
+published file.
 
 ## Artifact version rules
 

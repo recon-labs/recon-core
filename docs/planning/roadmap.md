@@ -44,7 +44,10 @@ decimal milestone split rules.
 
 ## Version 0.1
 
-M8.1.2 native-first replacement implemented on draft PR #42, final cumulative validation and separate merge approval pending. See [approved prework](milestone-8-1-2-prework.md). Own hardware-aware adapter-scoped policy, project/target/connection precedence, measured calibration, native interruption/confirmed release and current scratch cleanup prerequisites; no mandatory worker or persistent recovery. Remaining invocation lifecycle and cumulative resources belong to M8.2; safe resource metadata to M8.3. See [mandatory assignments](execution-resource-safety-assignments.md).
+M8.1.2 native-first resource controls and M8.2 invocation lifecycle are merged.
+M8.3 local run-result publication is implemented on its feature branch; final
+cumulative validation and separate merge approval remain. See the approved
+prework and [mandatory assignments](execution-resource-safety-assignments.md).
 
 Primary goal:
 

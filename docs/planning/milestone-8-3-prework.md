@@ -1,9 +1,9 @@
 # Milestone 8.3 - Run-result publication and CLI finalization
 
 Status: Maintainer-approved detailed design direction and implementation
-(2026-11-28); implementation in progress. Synthetic cross-platform filesystem
-feasibility passed 9/9; cumulative design review completed. No public result
-publication is available yet. Baseline M8.2 merged as
+(2026-11-28); implementation present on the feature branch and cumulative C9
+validation in progress. Synthetic cross-platform filesystem feasibility passed
+9/9; cumulative design review completed. Baseline M8.2 merged as
 fdde61ca2ae5f4784ffe520f543ac24458d9574d (PR #44, 19/19 CI).
 Split Decision: Already Split / Follow Existing Split. C1-C10 are one coherent
 publication contract; no new repository, execution strategy or infrastructure.
@@ -395,17 +395,24 @@ No generalized research or new infrastructure is needed for locked scope.
    until clean; docs/compatibility/changelog and future assignments updated.
 7. Present separate maintainer merge approval; no implicit release.
 
-Gate dispositions: Gate 5 existing lifecycle reused, public result proof
-pending; 5E writer lifecycle proof pending; 3F2/6/4J public diagnostics and
-privacy proof pending; 4L/4I actual facts and resource uncertainty preserved,
-C10 proof pending; 4O not applicable (no approximate/derived value output);
-Gate 4P no type semantic expansion; selector readiness only, no subset
-execution. Future M9, M9.5, M10.5/10.6/10.8, M11-M13/M13.5/M18, M29/M31/M32
-retain assigned gates; no global closure. No new repository until the existing
-M10.5-M10.7 checkpoint. New Unreleased entry on implementation, no migration
-from a previous durable run schema. No public implementation claims until
-actual tests pass. Local authenticated checkout unavailable; equivalent
-GitHub API/CI fallback, disclose exclusions and residual platform limits.
+Gate dispositions on the feature branch: Gate 5 reuses the existing sealed
+lifecycle and publishes its exact identity, timing, status and scope; Gate 5E
+is covered by reserved-output invalidation, strict staging, atomic replacement,
+overlap ordering and owned-cleanup tests; Gates 3F2/6/4J are covered by closed
+projection, diagnostic-owner and public service/CLI privacy tests; Gates 4L/4I
+preserve requested/effective/observed/unavailable resource distinctions and
+categorical C10 attempt, interruption, return and cleanup evidence across all
+nine admitted check families. Gate 4O is not applicable because no
+approximate or data-derived values are published. Gate 4P has no type-semantic
+expansion; selector readiness records whole-compiled or unknown scope only and
+does not execute a subset. Local cumulative validation on 2026-12-02 passed
+2404 tests with 24 expected platform/dependency skips, strict typing,
+regression-capture validation and all pre-commit hooks. C9 still requires exact
+final-head standard and native platform CI plus cumulative clean review before
+merge approval. Future M9, M9.5, M10.5/10.6/10.8, M11-M13/M13.5/M18,
+M29/M31/M32 retain assigned gates; no global closure. No new repository until
+the existing M10.5-M10.7 checkpoint. The Unreleased changelog records the
+implementation; there is no migration from a previous public run schema.
 
 Definition of Done: approved exact contract and feasibility, all rows proven,
 no unsafe output or scope regression, no material owner/anti-pattern finding,
