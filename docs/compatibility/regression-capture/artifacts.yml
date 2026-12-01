@@ -52,6 +52,7 @@ captures:
       - tests/services/test_run_result_publication.py::test_public_run_publishes_current_missing_compiled_failure
       - tests/services/test_run_result_publication.py::test_public_run_preflight_failure_blocks_compiled_loading
       - tests/services/test_run_result_publication.py::test_public_run_preset_stop_does_not_invalidate_unknown_destination
+      - tests/services/test_run_result_publication.py::test_public_native_run_publishes_matching_outcome
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred

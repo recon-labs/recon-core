@@ -181,7 +181,8 @@ def _run_without_profile(
     factory = RecordingDuckDbFactory()
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
     assert factory.adapters == []
     assert contract_path.read_bytes() == before
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
@@ -360,11 +361,12 @@ def test_injected_public_loader_does_not_imply_verified_policy_absence(tmp_path:
     factory = RecordingDuckDbFactory()
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path,
         adapter_registry=registry,
         contract_loader=CompiledContractLoader(),
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
         "RC_RUNTIME_AGGREGATE_TOLERANCE_POLICY_UNRESOLVED"
@@ -390,7 +392,8 @@ def test_mixed_run_preserves_aggregate_policy_error_and_row_count(
     factory = RecordingDuckDbFactory()
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert "RC_RUNTIME_COMPILED_CHECK_ARTIFACT_INVALID" in {
         diagnostic.code for diagnostic in result.diagnostics
@@ -442,7 +445,8 @@ def test_aggregate_scan_safety_blocks_before_adapter_setup(
     factory = _TrackingAggregateFactory()
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -498,7 +502,8 @@ def test_aggregate_service_blocks_cross_context_before_adapter_setup(
     factory = RecordingDuckDbFactory()
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -537,7 +542,8 @@ def test_aggregate_service_requires_capabilities_before_connect(
     factory = RecordingDuckDbFactory(capabilities=capabilities)
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -565,7 +571,8 @@ def test_aggregate_service_executes_bounded_same_context(tmp_path: Path, grouped
         connection.close()
     write_duckdb_row_count_run_inputs(tmp_path, database)
     write_compiled_checks(tmp_path, checks=[_aggregate_check(grouped=grouped)])
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.SUCCESS
     assert result.message == "Run completed with passing checks."
     assert "RC_RUNTIME_BOUNDED_LOCAL_SCAN_ALLOWED" in {d.code for d in result.diagnostics}
@@ -614,7 +621,8 @@ def test_aggregate_service_missing_private_executor_does_not_connect(
     )
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert "RC_ADAPTER_RENDERER_METADATA_INVALID" in {d.code for d in result.diagnostics}
     assert len(factory.adapters) == 1
@@ -701,7 +709,10 @@ def test_blocked_aggregate_shared_connection_preserves_lifecycle_privacy(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine, adapter_registry=registry).execute()
+    outcome = RunService(
+        start_path=tmp_path, engine=engine, adapter_registry=registry,
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert len(factory.adapters) == 1
     adapter = factory.adapters[0]
@@ -849,7 +860,8 @@ def test_native_aggregate_service_numeric_outcomes_and_privacy(
         tolerance=tolerance,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(
         tmp_path,
         engine,
@@ -894,7 +906,8 @@ def test_native_aggregate_service_null_and_empty_outcomes(
         grouped=grouped,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(tmp_path, engine, expected, result)
 
 
@@ -914,7 +927,8 @@ def test_native_grouped_service_distinguishes_absence_from_null(
         tolerance=999,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(tmp_path, engine, CheckStatus.FAIL, result)
 
 
@@ -939,7 +953,8 @@ def test_native_grouped_service_rejects_incompatible_key_types(
         grouped=True,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result)
 
 
@@ -958,7 +973,8 @@ def test_native_grouped_service_high_cardinality_remains_private(tmp_path: Path)
         tolerance=999999999999999,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(
         tmp_path, engine, CheckStatus.FAIL, result, private_tokens=("123456789012345",)
     )
@@ -1054,9 +1070,10 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
     if failure is not None:
         session_trace.failures[1] = failure
     engine = _CapturingAggregateEngine()
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     if failure is None:
         _assert_native_aggregate_result(tmp_path, engine, CheckStatus.PASS, result)
     elif failure == "setup":
@@ -1144,7 +1161,10 @@ def test_aggregate_lifecycle_preserves_distinct_connection_failures(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine, adapter_registry=registry).execute()
+    outcome = RunService(
+        start_path=tmp_path, engine=engine, adapter_registry=registry,
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert set(adapters) == {"warehouse", "private-replica"}
     assert all(adapter.connect_count == adapter.close_count == 0 for adapter in adapters.values())
@@ -1178,9 +1198,10 @@ def test_aggregate_invalid_capability_declaration_is_non_executable(
     )
     factory = _TrackingAggregateFactory("invalid_capabilities")
     engine = _CapturingAggregateEngine()
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert engine.result is not None
     check = engine.result.contract_results[0].check_results[0]
@@ -1214,9 +1235,10 @@ def test_native_aggregate_named_policy_override(
     before = contract_path.read_bytes()
     factory = _TrackingAggregateFactory()
     engine = _CapturingAggregateEngine()
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     if override is None:
         assert result.exit_category is ExitCategory.RUNTIME_ERROR
         assert engine.result is not None
@@ -1263,9 +1285,10 @@ def test_native_aggregate_same_context_alias_and_mixed_checks(
     )
     factory = _TrackingAggregateFactory()
     engine = _CapturingAggregateEngine()
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.SUCCESS
     assert engine.result is not None
     checks = engine.result.contract_results[0].check_results
@@ -1309,7 +1332,8 @@ def test_aggregate_factory_diagnostics_do_not_publish_private_data(
 
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
-    result = RunService(start_path=tmp_path, adapter_registry=registry).execute()
+    outcome = RunService(start_path=tmp_path, adapter_registry=registry)._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_DIAGNOSTIC_UNAVAILABLE"]
     for token in ("private-factory", "qa.source_customers", "private-group-key"):
@@ -1352,7 +1376,10 @@ def test_aggregate_setup_preserves_distinct_connection_failures(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine, adapter_registry=registry).execute()
+    outcome = RunService(
+        start_path=tmp_path, engine=engine, adapter_registry=registry,
+    )._execute_invocation()
+    result = outcome.service_result
     expected = {"warehouse", "private-replica"} if distinct_alias else {"warehouse"}
     assert len(calls) == len(expected)
     assert set(calls) == expected
@@ -1380,9 +1407,10 @@ def test_aggregate_unknown_required_capability_is_sanitized(tmp_path: Path, grou
     write_compiled_checks(tmp_path, checks=[check])
     factory = _TrackingAggregateFactory()
     engine = _CapturingAggregateEngine()
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert engine.result is not None
     assert engine.result.contract_results[0].check_results[0].status is CheckStatus.NOT_EXECUTABLE
@@ -1408,7 +1436,8 @@ def test_native_aggregate_service_exact_overflow(
     target = _native_row(f"'{-maximum if operation == 'difference' else 0}'::{kind}")
     _write_native_aggregate_inputs(tmp_path, source_sql=source, target_sql=target, grouped=grouped)
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     # A version may compute a larger exact native result or reject overflow.
     # Neither may silently wrap, round, or report equivalence.
     assert engine.result is not None
@@ -1443,7 +1472,8 @@ def test_native_aggregate_service_arbitrary_integer_availability(
         grouped=grouped,
     )
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine).execute()
+    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+    result = outcome.service_result
     _assert_native_aggregate_result(
         tmp_path,
         engine,
@@ -1548,7 +1578,10 @@ def test_aggregate_rejects_wrong_factory_connection_before_open(
     registry = AdapterRegistry()
     registry.register("duckdb", factory)
     engine = _CapturingAggregateEngine()
-    result = RunService(start_path=tmp_path, engine=engine, adapter_registry=registry).execute()
+    outcome = RunService(
+        start_path=tmp_path, engine=engine, adapter_registry=registry,
+    )._execute_invocation()
+    result = outcome.service_result
     assert len(adapters) == 1
     adapter = adapters[0]
     assert adapter.connect_count == adapter.close_count == adapter.public_query_count == 0
@@ -1877,7 +1910,8 @@ def test_binding_drift_between_aggregate_guards_stops_final_read(
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_aggregate", read)
     engine = _CapturingAggregateEngine()
     try:
-        result = RunService(start_path=tmp_path, engine=engine).execute()
+        outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
+        result = outcome.service_result
         _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result)
         assert "RC_RUNTIME_BINDING_PROOF_FAILED" in {d.code for d in result.diagnostics}
         assert completed == [("type_check",)] * (2 if grouped else 1) + [("numeric_domain",)]

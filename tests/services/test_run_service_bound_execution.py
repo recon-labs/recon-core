@@ -1027,7 +1027,8 @@ def test_native_run_finish_is_recorded_after_confirmed_cleanup(
 
     monkeypatch.setattr(run_service_module, "_utc_timestamp", timestamp)
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", close)
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert events == ["timestamp", "closed", "timestamp"]

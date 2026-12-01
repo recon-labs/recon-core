@@ -9,7 +9,12 @@ import pytest
 from recon_core.artifacts import CompiledCheckLoader
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
-from tests.services._run_service_fixtures import write_project
+from tests.services._run_service_fixtures import (
+    _duckdb_module,
+    _write_duckdb_row_count_tables,
+    write_duckdb_row_count_run_inputs,
+    write_project,
+)
 
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
@@ -82,3 +87,51 @@ def test_public_run_preset_stop_does_not_invalidate_unknown_destination(
     assert final.read_text(encoding="utf-8") == "previous"
     assert result.message is not None
     assert "not written" in result.message.lower()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize(
+    ("target_rows", "status", "category", "exit_code"),
+    [
+        (((10,),), "pass", ExitCategory.SUCCESS, 0),
+        (((10,), (20,)), "fail", ExitCategory.CHECK_FAILURE, 1),
+    ],
+)
+def test_public_native_run_publishes_matching_outcome(
+    tmp_path: Path,
+    target_rows: tuple[tuple[int], ...],
+    status: str,
+    category: ExitCategory,
+    exit_code: int,
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),), target_rows=target_rows
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    result = RunService(start_path=tmp_path).execute()
+
+    assert result.exit_category is category
+    final = tmp_path / "target" / "run_results.json"
+    snapshot = json.loads(final.read_text(encoding="utf-8"))
+    assert snapshot["artifact_version"] == 1
+    assert snapshot["publication"]["status"] == "written"
+    assert snapshot["invocation"]["exit_code"] == exit_code
+    assert snapshot["invocation"]["exit_category"] == category.value
+    assert snapshot["reconciliation_status"] == status
+    assert snapshot["summary"][status] == 1
+    assert snapshot["scope"]["planned_check_count"] == 1
+    assert snapshot["scope"]["finalized_check_count"] == 1
+    assert snapshot["scope"]["executed_check_count"] == 1
+    assert snapshot["scope"]["complete"] is True
+    assert snapshot["diagnostics"] == result.to_dict()["diagnostics"]
+    assert result.message is not None
+    assert snapshot["invocation_id"] in result.message
+    assert "run_results.json written" in result.message
+    assert {
+        path: path.read_bytes()
+        for path in tmp_path.rglob("*")
+        if path.is_file() and path != final
+    } == before

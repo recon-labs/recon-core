@@ -109,11 +109,12 @@ profiles:
     registry.register("duckdb", RecordingDuckDbFactory())
     engine = _CapturingPassEngine()
 
-    result = RunService(
+    outcome = RunService(
         start_path=tmp_path,
         adapter_registry=registry,
         engine=engine,
-    ).execute()
+    )._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert engine.execution_context is not None
@@ -126,7 +127,8 @@ profiles:
 def test_run_service_reports_missing_compiled_artifacts(tmp_path: Path) -> None:
     write_project(tmp_path)
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Compiled-check artifacts could not be loaded."
@@ -145,7 +147,8 @@ def test_run_service_loads_compiled_checks_and_returns_not_executable_status(
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -172,7 +175,8 @@ def test_run_service_does_not_mutate_preexisting_run_outputs(tmp_path: Path) -> 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -208,7 +212,8 @@ def test_run_service_reports_empty_compiled_check_scope(tmp_path: Path) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path, checks=[])
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "No compiled checks are available."
@@ -243,7 +248,8 @@ def test_run_service_runs_valid_artifacts_when_another_artifact_has_empty_checks
     )
     write_compiled_contract(tmp_path, contract_name="empty_contract")
 
-    result = RunService(start_path=tmp_path).execute()
+    outcome = RunService(start_path=tmp_path)._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run completed with non-executable checks."
@@ -260,7 +266,8 @@ def test_run_service_maps_engine_check_failure_to_check_failure_exit(
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path, engine=_FailingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=_FailingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.CHECK_FAILURE
     assert result.message == "Run completed with failing checks."
@@ -272,7 +279,8 @@ def test_run_service_sanitizes_engine_boundary_exception(tmp_path: Path) -> None
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
 
-    result = RunService(start_path=tmp_path, engine=_RaisingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=_RaisingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message == "Run failed during check-engine evaluation."
@@ -314,7 +322,8 @@ def test_run_service_clock_surrounds_preparation_and_evaluation(
 
     monkeypatch.setattr(run_service_module, "_utc_timestamp", timestamp)
     monkeypatch.setattr(run_service_module, "load_project_context", load)
-    result = RunService(start_path=tmp_path, engine=RecordingEngine()).execute()
+    outcome = RunService(start_path=tmp_path, engine=RecordingEngine())._execute_invocation()
+    result = outcome.service_result
 
     assert result.exit_category is ExitCategory.SUCCESS
     assert events == ["timestamp", "project", "engine", "timestamp"]
@@ -374,7 +383,7 @@ def test_run_invocation_retains_identity_on_early_failure(
     assert outcome.elapsed_ns >= 0
     assert outcome.started_at.endswith("Z") and outcome.finished_at.endswith("Z")
     assert outcome.service_result.exit_category is category
-    assert outcome.service_result.to_dict() == service.execute().to_dict()
+    assert outcome.service_result.to_dict() == another.service_result.to_dict()
     assert "super-secret" not in repr(outcome)
     _assert_no_runtime_outputs(tmp_path)
 
@@ -1306,7 +1315,8 @@ def test_explicit_control_rejects_unproven_injected_engine(tmp_path: Path) -> No
     write_compiled_checks(tmp_path)
     write_compiled_contract(tmp_path)
     service = RunService(start_path=tmp_path, engine=_RaisingEngine())
-    result = service.execute(cancel_event=Event())
+    outcome = service._execute_invocation(cancel_event=Event())
+    result = outcome.service_result
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_CONTROL_UNAVAILABLE"]
     _assert_no_runtime_outputs(tmp_path)
