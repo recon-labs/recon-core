@@ -272,18 +272,20 @@ def test_native_evidence_refuses_mismatched_policy_budget(database: Path, kind: 
     )
     budget = _EvidenceBudget(_parse_evidence_policy().limits).begin_check()
     try:
-        lease = session.bind(
-            check_id="fixture", operation=kind, source="main.s", target="main.t"
-        )
+        lease = session.bind(check_id="fixture", operation=kind, source="main.s", target="main.t")
         assert lease is not None
         reader = _SessionReader(session, lease)
         operations = _check(kind).plan.operations
         if kind == "duplicate_source_keys":
-            query = DuckDbSqlRenderer().render_operation(
-                operations[0],
-                source_relation=lease.scope.source,
-                target_relation=lease.scope.target,
-            ).sql.strip()
+            query = (
+                DuckDbSqlRenderer()
+                .render_operation(
+                    operations[0],
+                    source_relation=lease.scope.source,
+                    target_relation=lease.scope.target,
+                )
+                .sql.strip()
+            )
             query = _key_count_sql(query)
             assert reader._read_key_count(query).rows == ((1,),)
         before = session.resource_facts.execute_attempts
@@ -294,8 +296,9 @@ def test_native_evidence_refuses_mismatched_policy_budget(database: Path, kind: 
                 )
             else:
                 plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
-                    operations, source_relation=lease.scope.source,
-                    target_relation=lease.scope.target
+                    operations,
+                    source_relation=lease.scope.source,
+                    target_relation=lease.scope.target,
                 )
                 reader._read_grouped_evidence(operations, plan, policy, budget)
         assert session.resource_facts.execute_attempts == before
@@ -339,16 +342,12 @@ def test_passing_evaluators_do_not_retain_failure_units(
 
 
 @pytest.mark.regression_capture("owned-evidence-evaluator-integration")
-def test_grouped_invalid_native_number_has_no_private_evidence(
-    tmp_path: Path, duckdb: Any
-) -> None:
+def test_grouped_invalid_native_number_has_no_private_evidence(tmp_path: Path, duckdb: Any) -> None:
     path = tmp_path / "invalid.db"
     with duckdb.connect(str(path)) as conn:
         conn.execute("CREATE TABLE s AS SELECT 1 AS k, 'canary' AS label, 'NaN'::DOUBLE AS v")
         conn.execute("CREATE TABLE t AS SELECT 1 AS k, 'canary' AS label, 2::DOUBLE AS v")
-    connection = ConnectionConfig(
-        name="warehouse", type="duckdb", config={"database": path.name}
-    )
+    connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": path.name})
     adapter = DuckDbAdapter(connection=connection)
     check = _check("grouped_aggregate_diff")
     policy = _parse_evidence_policy({"failure-details": "optional"})
@@ -380,13 +379,9 @@ def test_arbitrary_width_grouped_summary_preserves_native_compatibility(
     path = tmp_path / "wide-number.db"
     digits = "1" + "0" * 5000 + "1"
     with duckdb.connect(str(path)) as conn:
-        conn.execute(
-            f"CREATE TABLE s AS SELECT 1 AS k, 'canary' AS label, '{digits}'::BIGNUM AS v"
-        )
+        conn.execute(f"CREATE TABLE s AS SELECT 1 AS k, 'canary' AS label, '{digits}'::BIGNUM AS v")
         conn.execute("CREATE TABLE t AS SELECT 1 AS k, 'canary' AS label, 0::BIGNUM AS v")
-    connection = ConnectionConfig(
-        name="warehouse", type="duckdb", config={"database": path.name}
-    )
+    connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": path.name})
     adapter = DuckDbAdapter(connection=connection)
     check = _check("grouped_aggregate_diff")
     policy = _parse_evidence_policy({"failure-details": "optional"})
