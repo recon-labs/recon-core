@@ -993,6 +993,8 @@ captures:
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_disabled_or_unavailable_preserves_primary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_native_float_boundary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_evidence_refuses_unproven_or_replayed_execution
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_actual_statement_and_partition_caps
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_malformed_transport_distinguishes_summary_and_detail
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred

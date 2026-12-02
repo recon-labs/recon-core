@@ -264,6 +264,7 @@ def test_grouped_evidence_refuses_unproven_or_replayed_execution(
 
 
 @pytest.mark.parametrize("malformed", ("candidate", "missing_summary", "duplicate_summary", "tag"))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_malformed_transport_distinguishes_summary_and_detail(malformed: str) -> None:
     scope = _BindingScope(
         "fixture", "grouped_aggregate_diff", Relation("s", "main", "db"),
@@ -305,6 +306,7 @@ def test_grouped_malformed_transport_distinguishes_summary_and_detail(malformed:
             _decode_projection(Cursor(), projection, _NumericDomain.EXACT_INTEGER)
 
 
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_actual_statement_and_partition_caps(
     tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
