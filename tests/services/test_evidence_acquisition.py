@@ -392,15 +392,15 @@ def test_retention_exact_escaped_byte_boundary() -> None:
         )
     )
     exact = len(stream.getvalue().encode("utf-8"))
-    kwargs = dict(
-        invocation_id=invocation_id,
-        check_ref=1,
-        check_type="missing_keys",
-        key_count=1,
-        detail=detail,
-        policy=policy,
-        rows=2,
-    )
+    kwargs = {
+        "invocation_id": invocation_id,
+        "check_ref": 1,
+        "check_type": "missing_keys",
+        "key_count": 1,
+        "detail": detail,
+        "policy": policy,
+        "rows": 2,
+    }
     record = _retain_check_detail(**kwargs, available_bytes=exact)
     assert record.detail.units == detail.units[:1]
     assert record.encoded_bytes == exact
