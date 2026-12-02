@@ -2,16 +2,31 @@
 
 import csv
 import io
+import json
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
+import recon_core.services._evidence_handoff as handoff_module
 from recon_core.adapters.duckdb import _bound_execution as binding
+from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
 from recon_core.check_engine import CheckStatus
+from recon_core.check_engine._evidence import _EvidenceCapture
+from recon_core.check_engine.models import CheckResult
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic
-from recon_core.evidence._models import _EvidenceCoverage
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _FailureDetail,
+    _InvalidFailureEvidenceError,
+    _KeyUnit,
+    _SummaryUnit,
+)
+from recon_core.evidence._retention import _retain_check_detail, _RetentionReason
+from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services import RunService
 from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
@@ -229,3 +244,132 @@ def test_prerequisite_execution_order_charges_budget_but_seals_plan_order(projec
     assert outcome.evidence is not None
     assert tuple(record.check_ref for record in outcome.evidence.records) == (2,)
     assert outcome.evidence.records[0].detail.units
+
+
+def test_pending_capture_cannot_outlive_handoff(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captures: list[tuple[LoadedCompiledCheck, _EvidenceCapture]] = []
+    begin = _EvidenceHandoff.begin
+
+    def observe(owner: _EvidenceHandoff, check: LoadedCompiledCheck) -> _EvidenceCapture:
+        capture = begin(owner, check)
+        captures.append((check, capture))
+        return capture
+
+    monkeypatch.setattr(_EvidenceHandoff, "begin", observe)
+    outcome = RunService(start_path=project)._execute_invocation(
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
+    )
+    assert outcome.evidence is not None and len(outcome.evidence.records) == 9
+    assert len(captures) == 9
+    for check, capture in captures:
+        assert capture.detail is None
+        with pytest.raises(_InvalidFailureEvidenceError):
+            capture.record(check, _FailureDetail(1, (), _EvidenceCoverage.UNKNOWN))
+
+
+def test_cancel_before_retention_commit(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    event = Event()
+    retain = handoff_module._retain_check_detail
+    calls = 0
+
+    def cancel(**kwargs: Any) -> Any:
+        nonlocal calls
+        record = retain(**kwargs)
+        calls += 1
+        if calls == 2:
+            event.set()
+        return record
+
+    monkeypatch.setattr(handoff_module, "_retain_check_detail", cancel)
+    outcome = RunService(start_path=project)._execute_invocation(
+        cancel_event=event,
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
+    )
+    assert outcome.stop_cause is not None
+    assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert outcome.evidence is not None
+    assert tuple(record.check_ref for record in outcome.evidence.records) == (1,)
+    assert calls == 2
+
+
+def test_handoff_rejects_foreign_duplicate_and_unconfirmed_capture(project: Path) -> None:
+    loaded = CompiledCheckLoader().load(project / "target")
+    assert loaded.succeeded
+    first, second = loaded.artifacts[0].checks[:2]
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    owner = _EvidenceHandoff("run-" + "1" * 32, policy, loaded.artifacts)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.begin(replace(first))
+    capture = owner.begin(first)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.begin(second)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.finish(first, _EvidenceCapture(first, policy), None)
+    capture.record(first, _FailureDetail(1, (_SummaryUnit(4, 3, 1),), _EvidenceCoverage.COMPLETE))
+    primary = CheckResult(
+        check_id=first.id, name=first.name, check_type=first.check_type,
+        contract_name=first.contract_name, status=CheckStatus.FAIL, executed=True,
+        message="Comparison failed.", source_value=4, target_value=3, diff_value=1,
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.confirm(second, primary)
+    owner.confirm(first, primary)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.confirm(first, primary)
+    owner.finish(first, capture, replace(primary))
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.begin(first)
+    assert owner.seal(None, complete=False).records == ()
+    with pytest.raises(_InvalidFailureEvidenceError):
+        owner.begin(second)
+
+
+@pytest.mark.parametrize(
+    "kind,key_count,unit",
+    (
+        ("row_count_diff", 0, _SummaryUnit("private-canary", 3, 1)),
+        ("row_count_diff", 0, _SummaryUnit(True, 3, 1)),
+        ("sum_diff", 0, _SummaryUnit("private-canary", 3, 1)),
+        ("duplicate_source_keys", 1, _KeyUnit((1,), 1)),
+        ("duplicate_source_keys", 1, _KeyUnit((1,), None)),
+    ),
+)
+def test_retention_rejects_invalid_typed_unit(kind: str, key_count: int, unit: Any) -> None:
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _retain_check_detail(
+            invocation_id="run-" + "1" * 32,
+            check_ref=1,
+            check_type=kind,
+            key_count=key_count,
+            detail=_FailureDetail(1, (unit,), _EvidenceCoverage.COMPLETE),
+            policy=_parse_evidence_policy({"failure-details": "optional"}),
+            rows=1,
+            available_bytes=10000,
+        )
+
+
+def test_retention_exact_escaped_byte_boundary() -> None:
+    invocation_id = "run-" + "1" * 32
+    value = '=value,"' + chr(0) + "é"
+    detail = _FailureDetail(2, (_KeyUnit((value,)), _KeyUnit(("other",))), _EvidenceCoverage.COMPLETE)
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(
+        ("invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units", "key_1")
+    )
+    writer.writerow((invocation_id, "1", "1", "missing_keys", "int:2", "text:" + json.dumps(value, ensure_ascii=True)))
+    exact = len(stream.getvalue().encode("utf-8"))
+    kwargs = dict(invocation_id=invocation_id, check_ref=1, check_type="missing_keys",
+                  key_count=1, detail=detail, policy=policy, rows=2)
+    record = _retain_check_detail(**kwargs, available_bytes=exact)
+    assert record.detail.units == detail.units[:1]
+    assert record.encoded_bytes == exact
+    assert record.detail.coverage is _EvidenceCoverage.TRUNCATED
+    assert record.reason is _RetentionReason.BUDGET_LIMITED
+    smaller = _retain_check_detail(**kwargs, available_bytes=exact - 1)
+    assert smaller.detail.units == ()
+    assert smaller.encoded_bytes == 0
+    assert smaller.detail.coverage is _EvidenceCoverage.UNKNOWN
