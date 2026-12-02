@@ -23,7 +23,10 @@ class _EvidenceCapture:
     """Pending check-local facts; invocation retention requires confirmed release."""
 
     def __init__(
-        self, check: LoadedCompiledCheck, policy: _EvidencePolicy, *,
+        self,
+        check: LoadedCompiledCheck,
+        policy: _EvidencePolicy,
+        *,
         budget: _CheckEvidenceBudget | None = None,
     ) -> None:
         if budget is not None and budget.limits != policy.limits:

@@ -833,7 +833,12 @@ class _OwnedDuckDbSession:
         return _VerifiedReadConnection(execute)
 
     def _read_bound_query(
-        self, lease: _BindingLease, scope: _BindingScope, query: str, *, evidence_proof: bool = False
+        self,
+        lease: _BindingLease,
+        scope: _BindingScope,
+        query: str,
+        *,
+        evidence_proof: bool = False,
     ) -> QueryResult:
         self._key_count_proof = None
         try:

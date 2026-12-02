@@ -1,6 +1,7 @@
 """Execution helpers for relation-backed grain-key safety checks."""
 
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from typing import Final
 
 from recon_core.adapters import (
@@ -224,7 +225,7 @@ def _evaluate_key_safety(
 
     budget = None
     if bound and evidence is not None and evidence_reader is not None:
-        classes = (_EvidenceClass.KEYS,)
+        classes: tuple[_EvidenceClass, ...] = (_EvidenceClass.KEYS,)
         if operation["type"] == "duplicate_key":
             classes += (_EvidenceClass.COUNTS,)
         budget = evidence.acquisition_budget(check, *classes)
@@ -277,15 +278,16 @@ def _evaluate_key_safety(
                     budget,
                 )
                 if type(batch) is _KeyEvidenceBatch:
-                    try:
+                    # The original count is still authoritative; native errors
+                    # and stopped leases are deliberately not caught here.
+                    with suppress(_InvalidFailureEvidenceError):
                         detail = _key_failure_detail(
-                            check, evidence.policy, total=parsed_result,
-                            candidates=batch.candidates, cap=batch.cap,
+                            check,
+                            evidence.policy,
+                            total=parsed_result,
+                            candidates=batch.candidates,
+                            cap=batch.cap,
                         )
-                    except _InvalidFailureEvidenceError:
-                        # The original count is still authoritative. Native errors
-                        # and stopped leases are deliberately not caught here.
-                        pass
             evidence.record(check, detail)
     diagnostics = diagnostics + scan_budget_decision.diagnostics
 

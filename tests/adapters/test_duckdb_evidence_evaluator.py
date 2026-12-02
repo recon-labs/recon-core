@@ -24,7 +24,11 @@ from recon_core.check_engine.aggregate import _execute_aggregate_check
 from recon_core.check_engine.execution import _execute_row_count_check
 from recon_core.check_engine.key_safety import _execute_key_safety_check
 from recon_core.check_engine.models import CheckStatus
-from recon_core.check_engine.scan_budget import ScanBudgetDecision
+from recon_core.check_engine.scan_budget import (
+    classify_scan_budget,
+    ScanBudgetContext,
+    ScanExecutionEnvironment,
+)
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._budget import _EvidenceBudget
 from recon_core.evidence._models import _EvidenceCoverage
@@ -45,7 +49,10 @@ def database(tmp_path: Path, duckdb: Any) -> Path:
     with duckdb.connect(str(path)) as conn:
         conn.execute("CREATE TABLE s (k INTEGER, label VARCHAR, v BIGINT)")
         conn.execute("CREATE TABLE t (k INTEGER, label VARCHAR, v BIGINT)")
-        conn.execute("INSERT INTO s VALUES (1,'private-canary',7),(1,'private-canary',3),(2,NULL,1),(3,'source',4)")
+        conn.execute(
+            "INSERT INTO s VALUES (1,'private-canary',7),(1,'private-canary',3),"
+            "(2,NULL,1),(3,'source',4)"
+        )
         conn.execute("INSERT INTO t VALUES (4,'target',1),(4,'target',2),(5,NULL,2)")
     return path
 
@@ -133,7 +140,9 @@ class _Runner:
                 return reader(*args, **kwargs)
 
             session._verified_reader = trace
-            result = evaluate(lease.scope.source, lease.scope.target, _SessionReader(session, lease))
+            result = evaluate(
+                lease.scope.source, lease.scope.target, _SessionReader(session, lease)
+            )
             self.count_proof = session._key_count_proof
             return result
         finally:
@@ -141,32 +150,54 @@ class _Runner:
             assert session.released
 
 
-def _execute(check: LoadedCompiledCheck, adapter: DuckDbAdapter, runner: _Runner, capture: Any) -> Any:
+def _execute(
+    check: LoadedCompiledCheck, adapter: DuckDbAdapter, runner: _Runner, capture: Any
+) -> Any:
     kwargs = {"bound_runner": runner, "evidence": capture}
-    decision = ScanBudgetDecision(True, "bounded_local", "Allowed")
+    decision = classify_scan_budget(
+        ScanBudgetContext(ScanExecutionEnvironment.LOCAL_DEV, relation_backed=True, bounded=True)
+    )
     if check.check_type == "row_count_diff":
         return _execute_row_count_check(
             check, _contract(), adapter, renderer=DuckDbSqlRenderer(), **kwargs
         )
     if check.check_type in _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE:
         return _execute_key_safety_check(
-            check, _contract(), adapter, renderer=DuckDbSqlRenderer(),
-            scan_budget_decision=decision, **kwargs
+            check,
+            _contract(),
+            adapter,
+            renderer=DuckDbSqlRenderer(),
+            scan_budget_decision=decision,
+            **kwargs,
         )
     return _execute_aggregate_check(
-        check, _contract(), adapter, renderer=_DuckDbAggregateRuntimeRenderer(),
-        tolerance=Decimal(0), decision=decision,
-        connections_by_name={"warehouse": adapter.connection}, **kwargs
+        check,
+        _contract(),
+        adapter,
+        renderer=_DuckDbAggregateRuntimeRenderer(),
+        tolerance=Decimal(0),
+        decision=decision,
+        connections_by_name={"warehouse": adapter.connection},
+        **kwargs,
     )
 
 
 @pytest.mark.parametrize(
     "kind",
-    ("row_count_diff", *_EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, "sum_diff", "grouped_aggregate_diff"),
+    (
+        "row_count_diff",
+        *_EXPECTED_KEY_OPERATION_BY_CHECK_TYPE,
+        "sum_diff",
+        "grouped_aggregate_diff",
+    ),
 )
 @pytest.mark.regression_capture("owned-evidence-evaluator-integration")
-def test_all_nine_evaluators_preserve_primary_and_private_capture(database: Path, kind: str) -> None:
-    connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": database.name})
+def test_all_nine_evaluators_preserve_primary_and_private_capture(
+    database: Path, kind: str
+) -> None:
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": database.name}
+    )
     adapter = DuckDbAdapter(connection=connection)
     check = _check(kind)
     baseline_runner = _Runner(database, connection)
@@ -202,7 +233,9 @@ def test_all_nine_evaluators_preserve_primary_and_private_capture(database: Path
 @pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
 @pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_evaluator_tiny_transport_budget_preserves_primary(database: Path, kind: str) -> None:
-    connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": database.name})
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": database.name}
+    )
     adapter = DuckDbAdapter(connection=connection)
     check = _check(kind)
     baseline_runner = _Runner(database, connection)
