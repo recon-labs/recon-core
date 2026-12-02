@@ -4,9 +4,14 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from recon_core._run_control import _RunControl, _RunStoppedError
-from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
+from recon_core.adapters._aggregate_runtime import (
+    _AggregateQueryResult,
+    _AggregateRuntimePlan,
+    _GroupedEvidenceResult,
+)
 from recon_core.adapters._project_binding import (
     _BindingLease,
     _BoundSessionError,
@@ -57,11 +62,27 @@ class _SessionReader:
     def execute(self, query: str) -> QueryResult:
         return self._session._read_bound_query(self._lease, self._lease.scope, query)
 
+    def _read_key_count(self, query: str) -> QueryResult:
+        return self._session._read_bound_query(
+            self._lease, self._lease.scope, query, evidence_proof=True
+        )
+
     def _read_key_evidence(
         self, request: _KeyEvidenceRequest, policy: _EvidencePolicy, budget: _CheckEvidenceBudget
     ) -> _KeyEvidenceBatch | None:
         return self._session._read_bound_key_evidence(
             self._lease, self._lease.scope, request, policy, budget
+        )
+
+    def _read_grouped_evidence(
+        self,
+        operations: tuple[Mapping[str, Any], ...],
+        plan: _AggregateRuntimePlan,
+        policy: _EvidencePolicy,
+        budget: _CheckEvidenceBudget,
+    ) -> _GroupedEvidenceResult:
+        return self._session._read_bound_grouped_evidence(
+            self._lease, self._lease.scope, operations, policy, budget, expected_plan=plan
         )
 
     def _execute_aggregate_query(

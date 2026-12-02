@@ -68,6 +68,10 @@ class _CheckEvidenceBudget:
         self._reservation: _TransportReservation | None = None
         self._uncertain = False
 
+    @property
+    def limits(self) -> _EvidenceLimits:
+        return self._owner._limits
+
     def _verify_active(self) -> None:
         if self._owner._active is not self:
             raise _EvidenceBudgetError("Evidence check allocation is not active.")

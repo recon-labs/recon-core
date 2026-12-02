@@ -78,6 +78,7 @@ def _execute_row_count_check(
     renderer: SqlRenderer | None = None,
     connections_by_name: Mapping[str, ConnectionConfig] | None = None,
     bound_runner: _BoundRunner | None = None,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     """Execute one loaded row-count check against an already prepared adapter."""
     if check.check_type != "row_count_diff":
@@ -167,6 +168,7 @@ def _execute_row_count_check(
                 target_relation=target,
                 read=reader.execute,
                 bound=True,
+                evidence=evidence,
             ),
         )
     return _evaluate_row_count(

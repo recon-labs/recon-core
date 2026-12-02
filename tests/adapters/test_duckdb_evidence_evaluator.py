@@ -164,6 +164,7 @@ def _execute(check: LoadedCompiledCheck, adapter: DuckDbAdapter, runner: _Runner
     "kind",
     ("row_count_diff", *_EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, "sum_diff", "grouped_aggregate_diff"),
 )
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_all_nine_evaluators_preserve_primary_and_private_capture(database: Path, kind: str) -> None:
     connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": database.name})
     adapter = DuckDbAdapter(connection=connection)
@@ -199,6 +200,7 @@ def test_all_nine_evaluators_preserve_primary_and_private_capture(database: Path
 
 
 @pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_evaluator_tiny_transport_budget_preserves_primary(database: Path, kind: str) -> None:
     connection = ConnectionConfig(name="warehouse", type="duckdb", config={"database": database.name})
     adapter = DuckDbAdapter(connection=connection)

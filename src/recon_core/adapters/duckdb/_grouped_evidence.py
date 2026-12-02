@@ -1,12 +1,13 @@
 """Bounded grouped evidence from a single materialized classification."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, cast
 
 from recon_core.adapters._aggregate_runtime import (
     _SUMMARY_COLUMNS,
     _AggregateQueryResult,
+    _GroupedEvidenceResult,
     _NumericDomain,
     _NumericValue,
 )
@@ -47,15 +48,6 @@ _PARTITIONS = (
     ("category = 'valid' and d < 0", " order by d asc", _GroupCategory.VALID),
     ("category = 'valid' and d > 0", " order by d desc", _GroupCategory.VALID),
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _GroupedEvidenceResult:
-    domain: _NumericDomain
-    summary: _AggregateQueryResult
-    candidates: tuple[_GroupedCandidate, ...] = field(repr=False)
-    cap: int
-    fused: bool
 
 
 def _numeric_kind_matches(kind: str | None, domain: _NumericDomain) -> bool:

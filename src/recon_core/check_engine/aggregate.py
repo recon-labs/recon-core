@@ -13,6 +13,9 @@ from recon_core.adapters._aggregate_runtime import (
     _SUMMARY_COLUMNS,
     _AggregateQueryResult,
     _AggregateRuntimePlan,
+    _GroupedEvidenceResult,
+    _InvalidAggregateGuardError,
+    _prove_aggregate_domain,
     _NumericDomain,
 )
 from recon_core.adapters.capabilities import (
@@ -35,7 +38,7 @@ from recon_core.artifacts.compiled_contract_loader import (
     LoadedCompiledContractArtifact,
     _ToleranceReferenceState,
 )
-from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._bound_protocol import _BoundRunner, _GroupedEvidenceReader
 from recon_core.check_engine._evidence import (
     _authorized_total,
     _authorized_value,
@@ -695,23 +698,6 @@ def _validated_runtime_plan(plan: object, check: LoadedCompiledCheck) -> _Aggreg
     return plan
 
 
-def _guard_integer(result: object, column: str) -> int:
-    if (
-        type(result) is not _AggregateQueryResult
-        or type(result.columns) is not tuple
-        or any(type(name) is not str for name in result.columns)
-        or result.columns != (column,)
-        or type(result.domains) is not tuple
-        or len(result.domains) != 1
-        or result.domains[0] is not _NumericDomain.EXACT_INTEGER
-        or type(result.row) is not tuple
-        or len(result.row) != 1
-        or type(result.row[0]) is not int
-    ):
-        raise _InvalidAggregateResultError
-    return result.row[0]
-
-
 def _aggregate_runtime_collaborators(
     check: LoadedCompiledCheck,
     adapter: BaseAdapter,
@@ -773,6 +759,7 @@ def _execute_aggregate_check(
     decision: ScanBudgetDecision,
     connections_by_name: Mapping[str, ConnectionConfig],
     bound_runner: _BoundRunner | None = None,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     """Execute only the private bounded plan after admission and safety proof."""
     source_connection = connections_by_name.get(contract.source.connection)
@@ -831,6 +818,8 @@ def _execute_aggregate_check(
                 tolerance=tolerance,
                 decision=decision,
                 bound=True,
+                evidence=evidence,
+                evidence_reader=reader if isinstance(reader, _GroupedEvidenceReader) else None,
             ),
         )
     return _evaluate_aggregate(
@@ -879,6 +868,7 @@ def _evaluate_aggregate(
     decision: ScanBudgetDecision,
     bound: bool = False,
     evidence: _EvidenceCapture | None = None,
+    evidence_reader: _GroupedEvidenceReader | None = None,
 ) -> CheckResult:
     try:
         plan = _validated_runtime_plan(
@@ -897,17 +887,25 @@ def _evaluate_aggregate(
         )
         if capability_blocker is not None:
             return capability_blocker
+    grouped = check.check_type == "grouped_aggregate_diff"
+    acquired: _GroupedEvidenceResult | None = None
+    budget = None
+    if bound and grouped and evidence is not None and evidence_reader is not None:
+        budget = evidence.acquisition_budget(
+            check, _EvidenceClass.KEYS, _EvidenceClass.AGGREGATES, _EvidenceClass.DIFFERENCES
+        )
     try:
-        for guard in plan.type_guards:
-            proof = execute(guard.sql, expected_columns=("type_check",))
-            if _guard_integer(proof, "type_check") != 1:
-                raise _InvalidAggregateResultError
-        proof = execute(plan.domain_guard.sql, expected_columns=("numeric_domain",))
-        if _guard_integer(proof, "numeric_domain") not in (1, 2, 3):
-            raise _InvalidAggregateResultError
-        domain = plan.domain_from_guard(proof)
-        final = execute(plan.final_query(domain).sql, expected_columns=plan.columns)
-    except _InvalidAggregateResultError:
+        if budget is not None and evidence is not None and evidence_reader is not None:
+            acquired = evidence_reader._read_grouped_evidence(
+                check.plan.operations, plan, evidence.policy, budget
+            )
+            if type(acquired) is not _GroupedEvidenceResult:
+                raise _InvalidAggregateGuardError
+            domain, final = acquired.domain, acquired.summary
+        else:
+            domain = _prove_aggregate_domain(plan, execute)
+            final = execute(plan.final_query(domain).sql, expected_columns=plan.columns)
+    except _InvalidAggregateGuardError:
         return _aggregate_runtime_error(
             check,
             contract,
@@ -931,6 +929,25 @@ def _evaluate_aggregate(
         tolerance=tolerance,
         evidence=evidence if bound else None,
     )
+    if (
+        bound and grouped and result.status is CheckStatus.FAIL
+        and evidence is not None and evidence.enabled_for(check)
+    ):
+        detail = _FailureDetail(
+            _authorized_total(_OmittedValue.UNKNOWN, evidence.policy), (), _EvidenceCoverage.UNKNOWN
+        )
+        if acquired is not None and acquired.fused and acquired.cap:
+            groups = check.plan.operations[0]["group_by"]
+            assert isinstance(groups, list)
+            try:
+                detail = _grouped_failure_detail(
+                    final.row, domain, tolerance, evidence.policy, acquired.candidates,
+                    key_count=len(groups), cap=acquired.cap,
+                )
+            except _InvalidFailureEvidenceError:
+                # The verified summary remains authoritative.
+                pass
+        evidence.record(check, detail)
     return replace(
         result,
         diagnostics=result.diagnostics + _aggregate_scan_budget_decision(decision).diagnostics,

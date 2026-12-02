@@ -1,9 +1,13 @@
 """Private boundary between admitted checks and check-scoped native reads."""
 
-from collections.abc import Callable
-from typing import Protocol
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol, runtime_checkable
 
-from recon_core.adapters._aggregate_runtime import _AggregateQueryExecutor
+from recon_core.adapters._aggregate_runtime import (
+    _AggregateQueryExecutor,
+    _AggregateRuntimePlan,
+    _GroupedEvidenceResult,
+)
 from recon_core.adapters.base import BaseAdapter
 from recon_core.adapters.models import QueryResult, Relation
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
@@ -17,12 +21,28 @@ class _BoundReader(_AggregateQueryExecutor, Protocol):
     def execute(self, query: str) -> QueryResult: ...
 
 
+@runtime_checkable
 class _KeyEvidenceReader(Protocol):
     """Optional private capability of the owned reader, never a public adapter API."""
+
+    def _read_key_count(self, query: str) -> QueryResult: ...
 
     def _read_key_evidence(
         self, request: _KeyEvidenceRequest, policy: _EvidencePolicy, budget: _CheckEvidenceBudget
     ) -> _KeyEvidenceBatch | None: ...
+
+
+@runtime_checkable
+class _GroupedEvidenceReader(Protocol):
+    """Optional same-evaluation aggregate capability on the owned reader."""
+
+    def _read_grouped_evidence(
+        self,
+        operations: tuple[Mapping[str, Any], ...],
+        plan: _AggregateRuntimePlan,
+        policy: _EvidencePolicy,
+        budget: _CheckEvidenceBudget,
+    ) -> _GroupedEvidenceResult: ...
 
 
 _BoundEvaluation = Callable[[Relation, Relation, _BoundReader], CheckResult]

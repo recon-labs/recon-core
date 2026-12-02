@@ -15,7 +15,7 @@ from recon_core.adapters import (
 )
 from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, _key_count_sql
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
-from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._bound_protocol import _BoundRunner, _KeyEvidenceReader
 from recon_core.check_engine._evidence import (
     _authorized_total,
     _authorized_value,
@@ -56,6 +56,8 @@ from recon_core.evidence._models import (
     _FailureDetail,
     _InvalidFailureEvidenceError,
     _KeyCandidate,
+    _KeyEvidenceBatch,
+    _KeyEvidenceRequest,
     _KeyUnit,
 )
 
@@ -104,6 +106,7 @@ def _execute_key_safety_check(
     renderer: SqlRenderer | None = None,
     connections_by_name: Mapping[str, ConnectionConfig] | None = None,
     bound_runner: _BoundRunner | None = None,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     """Execute one loaded grain-key safety check through a bounded count query."""
     if check.check_type not in _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE:
@@ -177,6 +180,8 @@ def _execute_key_safety_check(
                 target_relation=target,
                 read=reader.execute,
                 bound=True,
+                evidence=evidence,
+                evidence_reader=reader if isinstance(reader, _KeyEvidenceReader) else None,
             ),
         )
     return _evaluate_key_safety(
@@ -203,6 +208,7 @@ def _evaluate_key_safety(
     read: Callable[[str], QueryResult],
     bound: bool = False,
     evidence: _EvidenceCapture | None = None,
+    evidence_reader: _KeyEvidenceReader | None = None,
 ) -> CheckResult:
     operation = check.plan.operations[0]
     rendered_query = _render_key_safety_count_query(
@@ -216,8 +222,17 @@ def _evaluate_key_safety(
     if isinstance(rendered_query, CheckResult):
         return rendered_query
 
+    budget = None
+    if bound and evidence is not None and evidence_reader is not None:
+        classes = (_EvidenceClass.KEYS,)
+        if operation["type"] == "duplicate_key":
+            classes += (_EvidenceClass.COUNTS,)
+        budget = evidence.acquisition_budget(check, *classes)
     try:
-        query_result = read(rendered_query)
+        if budget is not None and evidence_reader is not None:
+            query_result = evidence_reader._read_key_count(rendered_query)
+        else:
+            query_result = read(rendered_query)
     except Exception as exc:
         if bound:
             raise
@@ -250,7 +265,28 @@ def _evaluate_key_safety(
     if status is CheckStatus.FAIL:
         diagnostics = diagnostics + (_failure_diagnostic(check),)
         if bound and evidence is not None and evidence.enabled_for(check):
-            evidence.record(check, _key_failure_detail(check, evidence.policy, total=parsed_result))
+            detail = _key_failure_detail(check, evidence.policy, total=parsed_result)
+            if budget is not None and evidence_reader is not None:
+                identity = operation["identity"]
+                assert isinstance(identity, Mapping)
+                keys = identity["keys"]
+                assert isinstance(keys, list)
+                batch = evidence_reader._read_key_evidence(
+                    _KeyEvidenceRequest(check.id, tuple(keys), parsed_result),
+                    evidence.policy,
+                    budget,
+                )
+                if type(batch) is _KeyEvidenceBatch:
+                    try:
+                        detail = _key_failure_detail(
+                            check, evidence.policy, total=parsed_result,
+                            candidates=batch.candidates, cap=batch.cap,
+                        )
+                    except _InvalidFailureEvidenceError:
+                        # The original count is still authoritative. Native errors
+                        # and stopped leases are deliberately not caught here.
+                        pass
+            evidence.record(check, detail)
     diagnostics = diagnostics + scan_budget_decision.diagnostics
 
     return CheckResult(

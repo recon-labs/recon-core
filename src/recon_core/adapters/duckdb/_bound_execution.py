@@ -8,7 +8,13 @@ from tempfile import gettempdir
 from typing import Any
 
 from recon_core._run_control import _RunControl, _RunStoppedError
-from recon_core.adapters._aggregate_runtime import _AggregateQueryResult, _NumericDomain
+from recon_core.adapters._aggregate_runtime import (
+    _AggregateQueryResult,
+    _AggregateRuntimePlan,
+    _GroupedEvidenceResult,
+    _InvalidAggregateGuardError,
+    _prove_aggregate_domain,
+)
 from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
 from recon_core.adapters._local_resource_observation import (
     _LocalObservation,
@@ -20,6 +26,7 @@ from recon_core.adapters._project_binding import (
     _BoundSessionError,
     _diagnostic,
     _EstimateAvailability,
+    _InvalidAggregateResultError,
     _LocalFileIdentity,
     _NativeAdvisoryCode,
     _NativeControlFact,
@@ -33,7 +40,7 @@ from recon_core.adapters._resource_scratch import (
 )
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
 from recon_core.adapters.duckdb._evidence_runtime import _acquire_key_candidates, _render_key_plan
-from recon_core.adapters.duckdb._grouped_evidence import _acquire_grouped, _GroupedEvidenceResult
+from recon_core.adapters.duckdb._grouped_evidence import _acquire_grouped
 from recon_core.adapters.duckdb._native_resource_controls import (
     _apply_native_controls,
     _native_startup_config,
@@ -826,7 +833,7 @@ class _OwnedDuckDbSession:
         return _VerifiedReadConnection(execute)
 
     def _read_bound_query(
-        self, lease: _BindingLease, scope: _BindingScope, query: str
+        self, lease: _BindingLease, scope: _BindingScope, query: str, *, evidence_proof: bool = False
     ) -> QueryResult:
         self._key_count_proof = None
         try:
@@ -836,7 +843,8 @@ class _OwnedDuckDbSession:
             )
             self.verify_lease(lease, scope)
             if (
-                scope.operation in _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
+                evidence_proof
+                and scope.operation in _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
                 and result.columns == ("failure_count",)
                 and len(result.rows) == 1
                 and len(result.rows[0]) == 1
@@ -894,6 +902,8 @@ class _OwnedDuckDbSession:
         operations: tuple[Mapping[str, Any], ...],
         policy: _EvidencePolicy,
         budget: _CheckEvidenceBudget,
+        *,
+        expected_plan: _AggregateRuntimePlan | None = None,
     ) -> _GroupedEvidenceResult:
         """Evaluate the existing guarded plan with at most one final native query."""
         self.verify_lease(lease, scope)
@@ -904,22 +914,14 @@ class _OwnedDuckDbSession:
             plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
                 operations, source_relation=scope.source, target_relation=scope.target
             )
-            for guard in plan.type_guards:
-                proof = self._read_bound_aggregate(
-                    lease, scope, guard.sql, expected_columns=("type_check",)
-                )
-                if (
-                    proof.columns != ("type_check",)
-                    or proof.domains != (_NumericDomain.EXACT_INTEGER,)
-                    or len(proof.row) != 1
-                    or type(proof.row[0]) is not int
-                    or proof.row[0] != 1
-                ):
-                    raise _InvalidFailureEvidenceError("Invalid grouped type proof.")
-            proof = self._read_bound_aggregate(
-                lease, scope, plan.domain_guard.sql, expected_columns=("numeric_domain",)
+            if expected_plan is not None and expected_plan != plan:
+                raise _proof_error()
+            domain = _prove_aggregate_domain(
+                plan,
+                lambda query, *, expected_columns: self._read_bound_aggregate(
+                    lease, scope, query, expected_columns=expected_columns
+                ),
             )
-            domain = plan.domain_from_guard(proof)
             fused = _acquire_grouped(
                 scope,
                 operations,
@@ -937,6 +939,9 @@ class _OwnedDuckDbSession:
             self.verify_lease(lease, scope)
             return fused
         except (_RunStoppedError, _BoundSessionError):
+            self._invalidated = True
+            raise
+        except (_InvalidAggregateGuardError, _InvalidAggregateResultError):
             self._invalidated = True
             raise
         except Exception:

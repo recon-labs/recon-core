@@ -101,7 +101,7 @@ def _count(
         .sql.strip()
     )
     query = f"select count(*) as failure_count\nfrom (\n{sql}\n) as recon_key_safety_failures"
-    count = session._read_bound_query(lease, lease.scope, query).rows[0][0]
+    count = session._read_bound_query(lease, lease.scope, query, evidence_proof=True).rows[0][0]
     assert type(count) is int
     return count
 
