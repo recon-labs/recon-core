@@ -98,8 +98,12 @@ def _description_matches(description: object, columns: tuple[str, ...]) -> None:
 
 
 def _read_rows(
-    connection: Any, query: str, columns: tuple[str, ...], count: int
-) -> tuple[tuple[tuple[object, ...], ...], tuple[str, ...]]:
+    connection: Any,
+    query: str,
+    columns: tuple[str, ...],
+    count: int,
+    expected_types: tuple[str, ...],
+) -> tuple[tuple[object, ...], ...]:
     if type(count) is not int or not 0 < count < _MAX_FETCH_ROWS:
         raise _invalid()
     cursor = connection.execute(query)
@@ -108,6 +112,11 @@ def _read_rows(
     # Older DB-API descriptions use broad categories; the caller must
     # independently prove the precise projected logical types before fetch.
     described = tuple(str(col[1]).upper().replace(" ", "") for col in description)
+    if len(expected_types) != len(columns) or any(
+        not _describe_agrees(actual, expected)
+        for actual, expected in zip(described, expected_types, strict=True)
+    ):
+        raise _invalid()
     rows = cursor.fetchmany(count + 1)
     if (
         not isinstance(rows, list | tuple)
@@ -115,13 +124,11 @@ def _read_rows(
         or any(not isinstance(row, list | tuple) or len(row) != len(columns) for row in rows)
     ):
         raise _invalid()
-    return tuple(tuple(row) for row in rows), described
+    return tuple(tuple(row) for row in rows)
 
 
 def _read_metadata(connection: Any, query: str, count: int) -> tuple[str | None, ...]:
-    rows, described = _read_rows(connection, query, _names("m", count), 1)
-    if any(kind not in ("VARCHAR", "STRING") for kind in described):
-        raise _invalid()
+    rows = _read_rows(connection, query, _names("m", count), 1, ("VARCHAR",) * count)
     return tuple(_logical_type(value) for value in rows[0])
 
 
@@ -365,12 +372,7 @@ def _read_key_candidates(
     if duplicate and permit_counts:
         names += ("occurrence_count",)
         types += ("BIGINT",)
-    rows, described = _read_rows(connection, query, names, expected_rows)
-    if any(
-        not _describe_agrees(actual, expected)
-        for actual, expected in zip(described, types, strict=True)
-    ):
-        raise _invalid()
+    rows = _read_rows(connection, query, names, expected_rows, types)
     result = []
     for row in rows:
         keys = tuple(
