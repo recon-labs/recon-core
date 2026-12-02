@@ -471,3 +471,5 @@ needed. Exact config keys/defaults, complete v2 field table/validation,
 full R/T/acceptance/BDD and responsibility map remain to be integrated
 before production implementation; report contract acceptance does not waive
 these gates. No new product questions found in this iteration.
+
+Detailed implementation contract: [local evidence implementation design](milestone-9-implementation-design.md). It fixes candidate config keys, v2 deltas, ownership, concrete test families and workflow outcomes for final review. The numeric defaults remain calibrated candidates; production implementation remains gated by actual resource/transport proof and full review. No repeated product decision is requested.
