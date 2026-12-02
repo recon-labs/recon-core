@@ -316,6 +316,7 @@ def test_native_candidate_rows_and_width_are_bounded(rows: list[tuple]) -> None:
             expected_rows=1,
         )
 
+
 @pytest.mark.parametrize(
     "description",
     [
