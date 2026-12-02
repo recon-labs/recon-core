@@ -12,10 +12,10 @@ import pytest
 from recon_core.config._evidence_policy import _EvidenceLimits
 from recon_core.evidence._budget import _EvidenceBudget
 from recon_core.evidence._encoding import (
-    _EvidenceEncodingError,
-    _OmittedValue,
     _encode_csv_row,
     _encode_field,
+    _EvidenceEncodingError,
+    _OmittedValue,
 )
 
 
@@ -154,7 +154,9 @@ def test_header_and_escaped_row_bytes_are_charged_once() -> None:
     following.finish(rows=0, encoded_bytes=0)
 
 
-@pytest.mark.parametrize("fields", [(), ("raw\nline",), ("raw\rline",), ("raw\tfield",), ("é",), ("=1+1",), (" @cmd",)])
+@pytest.mark.parametrize(
+    "fields", [(), ("raw\nline",), ("raw\rline",), ("raw\tfield",), ("é",), ("=1+1",), (" @cmd",)]
+)
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_csv_row_accepts_only_preencoded_canonical_fields(fields: tuple[str, ...]) -> None:
     with pytest.raises(_EvidenceEncodingError, match="Invalid evidence"):

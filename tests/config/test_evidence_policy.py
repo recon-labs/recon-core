@@ -16,9 +16,9 @@ from recon_core.config._evidence_policy import (
     _parse_evidence_policy,
 )
 from recon_core.evidence._budget import (
+    _candidate_limit,
     _EvidenceBudget,
     _EvidenceBudgetError,
-    _candidate_limit,
     _logical_row_bytes,
 )
 
@@ -245,6 +245,7 @@ def test_public_configuration_remains_closed(tmp_path: Path) -> None:
     assert result.config is None
 
 
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_disabled_policy_never_authorizes_any_class() -> None:
     for raw in ({}, {"report": "required"}, {"mode": "terminal_only"}):
         policy = _parse_evidence_policy(raw)
