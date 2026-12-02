@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
+from recon_core.adapters._project_binding import _BoundSessionError
+from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, _key_count_sql
 from recon_core.adapters.duckdb import DuckDbAdapter, DuckDbSqlRenderer
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
 from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
@@ -25,13 +26,13 @@ from recon_core.check_engine.execution import _execute_row_count_check
 from recon_core.check_engine.key_safety import _execute_key_safety_check
 from recon_core.check_engine.models import CheckStatus
 from recon_core.check_engine.scan_budget import (
-    classify_scan_budget,
     ScanBudgetContext,
     ScanExecutionEnvironment,
+    classify_scan_budget,
 )
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._budget import _EvidenceBudget
-from recon_core.evidence._models import _EvidenceCoverage
+from recon_core.evidence._models import _EvidenceCoverage, _KeyEvidenceRequest
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._bound_runner import _SessionReader
 
@@ -252,5 +253,151 @@ def test_evaluator_tiny_transport_budget_preserves_primary(database: Path, kind:
         assert capture.detail is not None
         assert capture.detail.units == ()
         assert capture.detail.coverage is _EvidenceCoverage.UNKNOWN
+    finally:
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
+def test_native_evidence_refuses_mismatched_policy_budget(database: Path, kind: str) -> None:
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": database.name}
+    )
+    identity = _local_file_identity(connection, database.parent)
+    assert identity is not None
+    session = _OwnedDuckDbSession(identity)
+    session.open()
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"bytes-per-check": 1}}
+    )
+    budget = _EvidenceBudget(_parse_evidence_policy().limits).begin_check()
+    try:
+        lease = session.bind(
+            check_id="fixture", operation=kind, source="main.s", target="main.t"
+        )
+        assert lease is not None
+        reader = _SessionReader(session, lease)
+        operations = _check(kind).plan.operations
+        if kind == "duplicate_source_keys":
+            query = DuckDbSqlRenderer().render_operation(
+                operations[0],
+                source_relation=lease.scope.source,
+                target_relation=lease.scope.target,
+            ).sql.strip()
+            query = _key_count_sql(query)
+            assert reader._read_key_count(query).rows == ((1,),)
+        before = session.resource_facts.execute_attempts
+        with pytest.raises(_BoundSessionError):
+            if kind == "duplicate_source_keys":
+                reader._read_key_evidence(
+                    _KeyEvidenceRequest("fixture", ("k", "label"), 1), policy, budget
+                )
+            else:
+                plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
+                    operations, source_relation=lease.scope.source,
+                    target_relation=lease.scope.target
+                )
+                reader._read_grouped_evidence(operations, plan, policy, budget)
+        assert session.resource_facts.execute_attempts == before
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
+def test_passing_evaluators_do_not_retain_failure_units(
+    database: Path, duckdb: Any, kind: str
+) -> None:
+    with duckdb.connect(str(database)) as conn:
+        conn.execute("DELETE FROM s")
+        conn.execute("DELETE FROM t")
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": database.name}
+    )
+    adapter = DuckDbAdapter(connection=connection)
+    check = _check(kind)
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    capture = _EvidenceCapture(check, policy, budget=budget)
+    runner = _Runner(database, connection)
+    baseline_runner = _Runner(database, connection)
+    baseline = _execute(check, adapter, baseline_runner, None)
+    try:
+        actual = _execute(check, adapter, runner, capture)
+        assert actual == baseline
+        assert actual.status is CheckStatus.PASS
+        assert capture.detail is None
+        assert runner.count_proof is None
+        if kind == "duplicate_source_keys":
+            assert runner.queries == baseline_runner.queries
+            assert budget.remaining[1] == policy.limits.bytes_per_check
+        else:
+            assert budget.remaining[1] < policy.limits.bytes_per_check
+    finally:
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+def test_grouped_invalid_native_number_has_no_private_evidence(
+    tmp_path: Path, duckdb: Any
+) -> None:
+    path = tmp_path / "invalid.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE s AS SELECT 1 AS k, 'canary' AS label, 'NaN'::DOUBLE AS v")
+        conn.execute("CREATE TABLE t AS SELECT 1 AS k, 'canary' AS label, 2::DOUBLE AS v")
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": path.name}
+    )
+    adapter = DuckDbAdapter(connection=connection)
+    check = _check("grouped_aggregate_diff")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    capture = _EvidenceCapture(check, policy, budget=budget)
+    baseline = _execute(check, adapter, _Runner(path, connection), None)
+    try:
+        actual = _execute(check, adapter, _Runner(path, connection), capture)
+        assert actual == baseline
+        assert actual.status is CheckStatus.ERROR
+        assert capture.detail is None
+    finally:
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+def test_arbitrary_width_grouped_summary_preserves_native_compatibility(
+    tmp_path: Path, duckdb: Any
+) -> None:
+    version = tuple(int(part) for part in duckdb.__version__.split(".")[:2])
+    if version < (1, 4):
+        with duckdb.connect() as conn:
+            if version < (1, 3):
+                with pytest.raises(duckdb.Error):
+                    conn.execute("select 1::VARINT")
+            else:
+                assert conn.execute("select typeof(1::VARINT)").fetchone() == ("VARINT",)
+        return
+    path = tmp_path / "wide-number.db"
+    digits = "1" + "0" * 5000 + "1"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute(
+            f"CREATE TABLE s AS SELECT 1 AS k, 'canary' AS label, '{digits}'::BIGNUM AS v"
+        )
+        conn.execute("CREATE TABLE t AS SELECT 1 AS k, 'canary' AS label, 0::BIGNUM AS v")
+    connection = ConnectionConfig(
+        name="warehouse", type="duckdb", config={"database": path.name}
+    )
+    adapter = DuckDbAdapter(connection=connection)
+    check = _check("grouped_aggregate_diff")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    capture = _EvidenceCapture(check, policy, budget=budget)
+    runner = _Runner(path, connection)
+    baseline = _execute(check, adapter, _Runner(path, connection), None)
+    try:
+        assert baseline.status is CheckStatus.FAIL
+        assert _execute(check, adapter, runner, capture) == baseline
+        assert capture.detail is not None
+        assert capture.detail.units == ()
+        assert capture.detail.coverage is _EvidenceCoverage.UNKNOWN
+        final = [query for query in runner.queries if query.startswith("with source_aggregate")]
+        assert len(final) == 1
+        assert "union all" not in final[0]
     finally:
         budget.finish(rows=0, encoded_bytes=0)
