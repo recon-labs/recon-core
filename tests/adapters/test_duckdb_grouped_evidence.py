@@ -9,16 +9,18 @@ from typing import Any
 import pytest
 
 from recon_core.adapters._aggregate_runtime import _NumericDomain
-from recon_core.adapters._project_binding import _BindingLease, _BoundSessionError
+from recon_core.adapters._project_binding import _BindingLease, _BindingScope, _BoundSessionError
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
 from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
+from recon_core.adapters.duckdb._grouped_evidence import _decode_projection, _render_projection
 from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
+from recon_core.adapters.models import Relation
 from recon_core.check_engine.aggregate import _grouped_comparison, _grouped_failure_detail
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._budget import _EvidenceBudget
 from recon_core.evidence._encoding import _OmittedValue
-from recon_core.evidence._models import _GroupCategory
+from recon_core.evidence._models import _GroupCategory, _InvalidFailureEvidenceError
 from recon_core.profiles import ConnectionConfig
 
 
@@ -256,6 +258,95 @@ def test_grouped_evidence_refuses_unproven_or_replayed_execution(
         with pytest.raises(_BoundSessionError):
             session._read_bound_grouped_evidence(lease, lease.scope, operations, policy, budget)
         assert session.resource_facts.execute_attempts == before
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("malformed", ("candidate", "missing_summary", "duplicate_summary", "tag"))
+def test_grouped_malformed_transport_distinguishes_summary_and_detail(malformed: str) -> None:
+    scope = _BindingScope(
+        "fixture", "grouped_aggregate_diff", Relation("s", "main", "db"),
+        Relation("t", "main", "db")
+    )
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    projection = _render_projection(
+        scope, "v", ("k",), _NumericDomain.EXACT_INTEGER, ("INTEGER",),
+        "HUGEINT", policy, 1,
+    )
+    summary = (0, 1, 0, 0, 0, 0, 1, 0, 5, 5, *([None] * 7))
+    candidate = (5, *([None] * 9), True, True, 7, 2, 5, 1, 9)
+    rows = {
+        "candidate": (summary, candidate),
+        "missing_summary": (candidate,),
+        "duplicate_summary": (summary, summary),
+        "tag": (summary, (99, *candidate[1:])),
+    }[malformed]
+
+    class Cursor:
+        description = tuple(zip(projection.columns, projection.types, strict=True))
+
+        def execute(self, query: str) -> Any:
+            assert query == projection.query
+            return self
+
+        def fetchmany(self, size: int) -> tuple:
+            assert size == 12
+            return rows
+
+    if malformed == "candidate":
+        result = _decode_projection(Cursor(), projection, _NumericDomain.EXACT_INTEGER)
+        assert result.summary.row == summary[1:10]
+        assert result.fused
+        assert result.cap == 0
+        assert result.candidates == ()
+    else:
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _decode_projection(Cursor(), projection, _NumericDomain.EXACT_INTEGER)
+
+
+def test_grouped_actual_statement_and_partition_caps(
+    tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "grouped.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute(
+            "CREATE TABLE s AS SELECT i::INTEGER AS k, i::BIGINT AS v FROM range(1, 31) r(i)"
+        )
+        conn.execute(
+            "CREATE TABLE t AS SELECT i::INTEGER AS k, (31-i)::BIGINT AS v "
+            "FROM range(1, 31) r(i)"
+        )
+    session, lease = _session(path)
+    operations = _operations(("k",))
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"rows-per-check": 2}}
+    )
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    observed = []
+    reader = session._verified_reader
+
+    def trace(*args: Any, **kwargs: Any) -> Any:
+        observed.append(args[2])
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(session, "_verified_reader", trace)
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, operations, policy, budget
+        )
+        assert result.fused
+        assert result.summary.row == (30, 0, 0, 0, 0, 30, 0, -29, 29)
+        assert len(result.candidates) == 6
+        assert sorted(candidate.difference for candidate in result.candidates) == [
+            -29, -27, -25, 25, 27, 29,
+        ]
+        final = [query for query in observed if query.startswith("with source_aggregate")]
+        assert len(final) == 1
+        assert "classified as materialized" in final[0]
+        assert final[0].count("limit 3") == 5
+        assert final[0].count("sum(") == 2
+        assert "union all" in final[0]
     finally:
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)
