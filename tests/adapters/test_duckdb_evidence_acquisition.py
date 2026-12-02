@@ -315,3 +315,78 @@ def test_native_candidate_rows_and_width_are_bounded(rows: list[tuple]) -> None:
             value_bytes=4096,
             expected_rows=1,
         )
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        (("k0", "VARCHAR"), ("s0", "INTEGER")),
+        (("k0", "BIGINT"), ("s0", "VARCHAR")),
+        (("k0", "BLOB"), ("s0", "INTEGER")),
+        (("k0", None), ("s0", "INTEGER")),
+        (("wrong", "BIGINT"), ("s0", "INTEGER")),
+    ],
+)
+def test_native_type_description_is_rejected_before_fetch(description: tuple) -> None:
+    class Cursor:
+        def __init__(self) -> None:
+            self.description = description
+            self.fetches = 0
+
+        def execute(self, statement: str) -> Any:
+            assert statement == "approved"
+            return self
+
+        def fetchmany(self, count: int) -> list[tuple]:
+            self.fetches += 1
+            return [("private-canary", 1)]
+
+    cursor = Cursor()
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _read_key_candidates(
+            cursor,
+            "approved",
+            kinds=("BIGINT",),
+            permit_keys=True,
+            duplicate=False,
+            permit_counts=False,
+            value_bytes=4096,
+            expected_rows=1,
+        )
+    assert cursor.fetches == 0
+
+
+def test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch(
+    tmp_path: Path, duckdb: Any
+) -> None:
+    path = tmp_path / "typed.db"
+    with duckdb.connect(str(path)) as conn:
+        for table in ("s", "t"):
+            conn.execute(
+                f"CREATE TABLE {table} AS SELECT NULL::INTEGER AS absent, "
+                "repeat('é', 3000) AS wide, DATE '2026-01-01' AS date_key, "
+                "[1,2,3] AS list_key, 'NaN'::DOUBLE AS float_key, "
+                "18446744073709551615::UBIGINT AS unsigned_key, "
+                "0.123::DECIMAL(38,38) AS exact_key"
+            )
+    keys = ("absent", "wide", "date_key", "list_key", "float_key", "unsigned_key", "exact_key")
+    session, lease = _session(path, "null_source_keys")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    try:
+        assert _count(session, lease, keys) == 1
+        result = session._read_bound_key_evidence(
+            lease, lease.scope, _KeyEvidenceRequest("check.fixture", keys, 1), policy, budget
+        )
+        assert result is not None
+        assert result.candidates[0].keys == (
+            None,
+            _OmittedValue.WIDTH,
+            _OmittedValue.UNSUPPORTED,
+            _OmittedValue.UNSUPPORTED,
+            _OmittedValue.UNSUPPORTED,
+            18446744073709551615,
+            Decimal("0.123" + "0" * 35),
+        )
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
