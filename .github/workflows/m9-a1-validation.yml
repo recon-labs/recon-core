@@ -1,19 +1,30 @@
-name: A1 test-first validation
+name: A1 implementation validation
 on:
   push:
     branches: [audit/m9-a1-validation-20261202]
 permissions:
   contents: read
 jobs:
-  red:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q tests/config/test_evidence_policy.py tests/evidence/test_evidence_encoding.py
+      - run: python -m pip install -e ".[dev,duckdb]" "duckdb==1.4.5"
+      - name: Scoped conformance and repository guards
+        shell: bash
+        run: |
+          status=0
+          ruff format --diff . || status=1
+          ruff check . || status=1
+          mypy src || status=1
+          python -m pytest -q tests/config tests/evidence tests/scripts || status=1
+          python scripts/check_regression_capture.py || status=1
+          python scripts/check_regression_capture_decisions.py --base-ref origin/main || status=1
+          exit "$status"

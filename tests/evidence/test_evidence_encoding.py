@@ -59,6 +59,7 @@ def test_canonical_field_encoding(value: object, encoded: str) -> None:
         "omitted:policy",
     ],
 )
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_tagged_text_round_trips_without_formula_leading_cells(value: str) -> None:
     field = _encode_field(value, value_bytes=4096)
     assert field.startswith("text:")
@@ -105,6 +106,7 @@ def test_unsupported_values_are_not_stringified(value: object) -> None:
     assert _encode_field(value, value_bytes=4096) == "omitted:unsupported"
 
 
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_unsupported_object_does_not_invoke_value_repr() -> None:
     class Untrusted:
         def __str__(self) -> str:
@@ -133,6 +135,7 @@ def test_csv_exact_atomic_byte_boundary(fields: tuple[str, ...]) -> None:
     assert _encode_csv_row(fields, available_bytes=len(expected) - 1) is None
 
 
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_header_and_escaped_row_bytes_are_charged_once() -> None:
     header = _encode_csv_row(("key_1", "difference"), available_bytes=100)
     assert header is not None
@@ -151,7 +154,8 @@ def test_header_and_escaped_row_bytes_are_charged_once() -> None:
     following.finish(rows=0, encoded_bytes=0)
 
 
-@pytest.mark.parametrize("fields", [(), ("raw\nline",), ("raw\rline",), ("raw\tfield",), ("é",)])
+@pytest.mark.parametrize("fields", [(), ("raw\nline",), ("raw\rline",), ("raw\tfield",), ("é",), ("=1+1",), (" @cmd",)])
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_csv_row_accepts_only_preencoded_canonical_fields(fields: tuple[str, ...]) -> None:
     with pytest.raises(_EvidenceEncodingError, match="Invalid evidence"):
         _encode_csv_row(fields, available_bytes=100)
