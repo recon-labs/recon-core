@@ -624,6 +624,8 @@ captures:
       - tests/check_engine/test_evidence_semantics.py::test_row_count_failure_facts_do_not_change_primary_result
       - tests/check_engine/test_evidence_semantics.py::test_key_failure_unit_and_prerequisite_semantics
       - tests/check_engine/test_evidence_semantics.py::test_scalar_and_grouped_evidence_preserve_numeric_truth
+      - tests/check_engine/test_evidence_semantics.py::test_grouped_native_float_threshold_and_policy_omissions
+      - tests/check_engine/test_evidence_semantics.py::test_key_width_omission_does_not_establish_a_null_key
     carryover_gates:
       - gate: check_engine_semantics_carryover
         status: deferred

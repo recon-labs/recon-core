@@ -26,6 +26,12 @@ capture_files:
     description: Parser, compiler, contract YAML, check-pack, typed-plan, and validation-default behavior.
 path_surface_routing:
   exact:
+    - path: src/recon_core/evidence/_models.py
+      surfaces:
+        - check_engine
+        - execution_result
+        - source_target_privacy
+        - evidence
     - path: src/recon_core/check_engine/_evidence.py
       surfaces:
         - check_engine
