@@ -15,10 +15,11 @@ Evidence, run results, result sinks, and state are related but separate:
 - state powers future runs and is not evidence by default,
 - execution placement does not decide sink placement.
 
-The current check-engine boundary may define in-memory result/check-engine shape
-only. It must not write run-result artifacts, evidence, reports, failure
-details, result/evidence sinks, result tables, or state. `target/run_results.json`
-belongs to the future run-result artifact phase. Basic local evidence, reports,
+The check engine owns in-memory result/check-engine shape only. It must not
+write run-result artifacts, evidence, reports, failure details, result/evidence
+sinks, result tables, or state. The public run service now publishes the
+versioned local `run_results.json` through the dedicated M8.3 artifact writer
+at the configured target path. Basic local evidence, reports,
 and bounded failure details belong to the future evidence phase. Production
 result tables belong to later result-store work.
 
@@ -74,9 +75,11 @@ Machine-readable run outcome:
 target/run_results.json
 ```
 
-This is the first durable machine-readable result artifact and remains future
-work. It should reference generated artifacts or future sink records instead of
-embedding large source/target values or failure rows.
+This is the first durable machine-readable result artifact, implemented with
+version 1 under ADR 0028 at the configured target path. Its current closed shape
+publishes safe structural results, not raw source/target values or failure
+rows. Additional evidence references and sink records require the M9 and later
+approved contracts.
 
 ### Failure details
 
