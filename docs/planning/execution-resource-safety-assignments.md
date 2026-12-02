@@ -183,7 +183,7 @@ carry forward regressions when touched.
 
 | Milestone | Mandatory application |
 | --- | --- |
-| 9 | Budget evidence retrieval, export/movement, memory/disk and cleanup independently of output size. |
+| 9.1 / 9.2 | M9.1 owns policy, native acquisition, typed transport, retained memory and interruption/release (R1-R10 as applicable). M9.2 owns encoded output/storage, verified paths, write/cleanup, references and safe evidence projection; carry forward applicable R1-R10 and native proof. See [implementation design](milestone-9-implementation-design.md). |
 | 10 | MVP readiness requires useful zero-config and explicit-limit behavior on representative constrained/capable environments, larger-than-RAM cases where supported, and honest limitations. |
 | 11 | Prove metric/group intermediate workload and native PostgreSQL operational safeguards at experimental checkpoint. |
 | 12 | Distinguish metadata-only from scanning and bound catalog fan-out; prove native adapter metadata/resource capability. |

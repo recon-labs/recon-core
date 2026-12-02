@@ -473,3 +473,34 @@ before production implementation; report contract acceptance does not waive
 these gates. No new product questions found in this iteration.
 
 Detailed implementation contract: [local evidence implementation design](milestone-9-implementation-design.md). It fixes candidate config keys, v2 deltas, ownership, concrete test families and workflow outcomes for final review. The numeric defaults remain calibrated candidates; production implementation remains gated by actual resource/transport proof and full review. No repeated product decision is requested.
+
+### Calibration conclusion
+
+Final calibration run [46873015059](https://github.com/recon-labs/recon-core/actions/runs/46873015059)
+at f30cf6d818995591c9a9b44cbf6cf4a4857f044e passed six jobs and 652
+log-verified assertions, including macOS 26 with DuckDB 1.4.5. All four
+pinned versions ran on Linux. Of 60 workload/envelope cases, 53 baseline
+comparisons completed and all 53 corresponding candidate checks passed;
+seven original baseline wide-key comparisons exhausted managed memory
+(1.0.0 four cases at 128/512 MiB, and 1.4.5 one case each on Linux, Windows,
+macOS at 128 MiB). No candidate was claimed for a failed baseline, and no
+candidate-only error was observed in completed workload pairs. The narrow
+40-row/20-group wide-key fixture passed on all six lanes with explicit
+width suppression before transport. Intermediate 46872336096 and
+46872868880 each had five successful lanes and one 1.0.0 baseline wide-key
+OOM failure. This is not a correction of the existing baseline resource
+limitation, nor a proof of universal native limits. Preserve those outcomes
+and native diagnostics; do not exclude the old pin or change primary
+admission to hide the issue. No runtime production code changed.
+
+The calibration supports the candidate defaults of 100 records/check,
+1000 records/run, 4096 native value bytes, 1 MiB encoded/check and 8 MiB
+encoded/run. Treat these as independently measured export/retention policy
+candidates, not native memory ceilings. Multi-key actual bound transport,
+all signed/category partition combinations, exact final shape/resource
+accounting, stop/release integration, permission/fault and complete
+acceptance review remain open before design exit. The previously queued
+macOS 15 exact acquisition rerun is a separate lane, not silently satisfied
+by a different test run. Dedicated calibration branch restored at
+6094f3e4099cf5fc7f9808944de3fa0ea6772a5e, exact M8.3 baseline tree, zero
+changed files; historical ref retained. No new production workflow.

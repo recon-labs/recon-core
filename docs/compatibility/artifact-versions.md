@@ -17,14 +17,12 @@ artifact formats.
 | Compiled checks | `target/compiled_checks/<contract_name>.yml` | YAML | Implemented with `artifact_version: 1` for the current compiler scope. |
 | Compiled SQL | `target/compiled_sql/<contract_name>/<check_id>/<side_or_step>.sql` | SQL | Implemented for `recon compile --render-sql`; referenced from compiled checks artifacts. |
 | Run results | `<configured target-path>/run_results.json` | JSON | Implemented with `artifact_version: 1` under ADR 0028. |
-| Failure details | `target/failures/` | TBD | Planned, not implemented yet. |
-| Evidence reports | `reports/` | HTML or other report formats | Planned, not implemented yet. |
+| Failure details | `<configured target-path>/evidence/<invocation-id>/check-<check-ref>.csv` | Typed CSV | Encoding version 1 accepted direction; implementation pending. |
+| Evidence reports | `<configured report-path>/evidence/<invocation-id>/report.html` | Static HTML | Report version 1 accepted design; implementation pending. |
 | State | `state/` and `target/sample_keys/` | TBD | Planned, not implemented yet. |
 
 The public run boundary now writes the first versioned local result snapshot.
-Failure details, evidence reports, evidence links, state, retained history, and
-non-local result sinks remain future surfaces unless a later gate explicitly
-changes those boundaries.
+Local evidence and report design is accepted under [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md); the planned run-results version 2 retains primary execution semantics and adds typed evidence references, writer status and final command outcome. Version 1 remains the implemented snapshot until version 2 is validated. See the [report contract](../planning/milestone-9-report-design.md). State, automatic retention, non-local sinks and advanced stores remain future surfaces.
 
 ## Run-result lifecycle
 
