@@ -68,7 +68,9 @@ Row limits are enforced before publication, independently of per-value,
 per-check and per-invocation byte budgets. Account for escaping expansion
 and headers in exact serialized UTF-8 bytes. Retained memory and native
 transport have independent limits; cap returned rows and width before
-transport, not after unbounded fetch. Cumulative budget follows plan order.
+transport, not after unbounded fetch. Cumulative evidence budgets follow the
+existing prerequisite-aware execution order; published references follow
+validated loaded-plan order.
 Never claim full coverage from limited examples. Report record coverage
 (complete, truncated, unknown, not applicable) and field omissions
 separately. Comparison scope and loaded-record completeness remain

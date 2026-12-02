@@ -280,3 +280,5 @@ reference fixture review. Keep tests-first RED/GREEN for behavior and
 cumulative review-fix, no partial public feature claim or release.
 
 M9.1-specific scope, native transport and budget refinements, source ownership, required acceptance cases, capture dispositions and exit plan are in [M9.1 prework](milestone-9-1-prework.md). The focused prework refines the private acquisition contract; remaining proof must be resolved before coding. M9.2 retains the approved public report, publication and v2 contract.
+
+The private M9.1 prework defines bounded metadata/finite type handling and exact logical reservation accounting. Cumulative evidence consumption follows actual prerequisite-aware execution; references retain loaded-plan order. The evidence cap never changes primary execution scope, and unproven arbitrary-width grouped candidate transport leaves the original comparison available. These refinements do not reopen the accepted public report or evidence direction.

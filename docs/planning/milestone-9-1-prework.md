@@ -429,14 +429,137 @@ typed transport shape, exact W/H field/metadata accounting, strict
 admission and lifecycle integration must be verified in actual A1-A4
 tests; distinguish pre-implementation feasibility from implementation exit.
 
-Outstanding before final design authorization: confirm remaining
-representative native lane (or explicitly document equivalent scoped
-alternative under existing validation policy), exact supported native
-type mapping and finite bounds including arbitrary-width numeric cases,
-and finalize W/H overhead and shared encoded byte contract with measured
-proof. Review configuration and policy/requiredness details against
-the complete implementation design, existing private protocol and
-all applicable gates. Finalize test-plan link and exact capture routing
-as appropriate, run cumulative design review and no-orphan verification.
-No new maintainer product question identified. Do not reopen accepted
-Q1-Q11 or report design. No production implementation started.
+### Bounded native metadata and logical byte accounting
+
+Use the existing renderer's `column_type_expression(..., metadata_only=True)`
+for actual verified relation columns. Map only recognized native type
+tokens to a bounded metadata result; do not move arbitrary native type
+descriptions or inferred sample values into Python. Fixed approved
+scalar type names and valid DECIMAL(p,s) grammar fit at most 16 UTF-8
+bytes per metadata token. Validate precision 1..38 and scale 0..precision
+at the Core boundary; unknown/unsupported types have a distinct state.
+The exact evidence plan also verifies the types of the projected native
+columns against this metadata and the existing numeric domain guards;
+older broad DB-API categories are not sufficient evidence. Reuse the
+current private numeric normalizer where appropriate, not an independent
+generic conversion.
+
+The expanded native probe at 2ff1faabe2715add2ca029f39f5e39d5be2be4a0
+([run 46875991880](https://github.com/recon-labs/recon-core/actions/runs/46875991880))
+repeats the composite/alias and prior grouped/native fixtures, and
+adds bounded non-executing metadata, signed and unsigned integer
+examples, DECIMAL(38,38), finite float signed zero, native NULL,
+boolean, VARCHAR, explicit DATE/list omission and native NaN/Infinity
+suppression. At review, Linux four pins each passed 638 assertions
+and Windows passed 636 (3188 total, overlapping previous probes);
+macOS-latest job 143442175049 queued. The preceding macOS-26 job
+143437275028 is also queued; the earlier macOS-15 run and rerun
+cancelled before steps. Earlier macOS 26 calibration and protected
+filesystem tests remain valid for their own scopes; they do not
+constitute an exact pass for this new probe. No required CI lane is
+removed or waived.
+
+Initial native evidence domains are proven finite signed integer
+widths through HUGEINT, unsigned through UBIGINT, bounded DECIMAL,
+BOOLEAN, VARCHAR, finite FLOAT/DOUBLE. UHUGEINT is admitted for
+evidence only when the actual pinned transport and value-bound case is
+verified; the present experiment did not directly retrieve a UHUGEINT
+value. Unproven/unknown types are omitted, not normalized. Arbitrary
+native BIGNUM/VARINT keys are not fetched as detail unless an exact
+finite bound is established before transport. A grouped candidate
+whose comparison-required native arithmetic fields have unproven
+arbitrary width uses the unchanged original summary and reports
+detail unavailable. No change to BIGNUM comparison support or
+existing version-specific numeric tests. For already validated
+scalar arbitrary-width integers, retain only when exact bounded
+canonical value encoding is proven within the evidence budget;
+use safe integer magnitude bounds before potentially large conversion,
+no global integer-string limit change or lossy conversion.
+Nonfinite FLOAT/DOUBLE keys are omitted explicitly rather than
+exported as finite or NULL. Primary aggregate invalid-number
+precedence remains unchanged.
+
+For the new evidence transport ledger, define a conservative logical
+charge, not a binary protocol or a claim of physical wire/heap size:
+each field costs 9 logical bytes (state/tag and length allowance) plus
+its bounded payload, each row costs an additional 9 logical bytes.
+Payload allowances are 40 bytes for finite native integers through
+128 bits, 41 for DECIMAL with precision at most 38 including sign,
+decimal point and leading zero, 32 for finite binary32/64 round-trip
+representation, 5 for boolean, configured value-bytes for bounded
+VARCHAR and 16 for recognized metadata tokens. NULL or omitted
+payload is zero but its structural charge remains. Flags, fixed
+category tokens, ordinal and summary fields are charged as their
+actual declared closed field types/maximum widths. Charge each
+declared field even when its value is suppressed. No raw variable
+metadata/default/name field is carried. Derive W by summing those
+allowances for the exact projected candidate row, including
+comparison-only fields, unused union positions and flags; H is the
+bounded new metadata/summary/control row charges for the actual
+plan, including their unused positions. Reserve metadata separately
+before querying it, and subtract its already charged cost from
+subsequent available bytes/H to avoid double charging. The additional
+verification sentinel is included in p*(K+1) or separately charged
+when the exact SQL envelope uses an extra overall row. No query may
+request more than the reserved shape and cardinality. If this
+arithmetic cannot be verified, do not issue the optional detail
+query. Release only proven unused reservations. Retained encoded
+bytes are exact UTF-8 CSV bytes, including headers, tag syntax,
+quotes, escaped controls, delimiters and complete record terminators.
+Use a shared pure canonical field encoder/size check with the later
+format writer. Fixed-width numeric values must also meet the
+authorized export value-width limit before retention. Never use
+generic str/repr for unknown types. For integer/decimal types, the
+width and exact value proof remain separate from business tolerance.
+
+Actual native transport logical shape and overhead are not physical
+resource ceilings. The probe's bounded metadata and mathematical
+reservation examples validate these candidate mechanisms, not the
+final production protocol. A01-A12 must verify exact native expected
+shape, every field's charge and encoded representation, all grouped
+partitions, multi-check accumulation and lifecycle in implementation.
+The design review fixes the accounting definition; it does not
+pre-claim actual implementation proof.
+
+### Detailed split assignment
+
+| Sub-milestone | Scope, non-goals and high-risk surfaces | Gates and decisions | Docs and acceptance/BDD | Ownership and tests | Public impact, exit and blockers |
+| --- | --- | --- | --- | --- | --- |
+| M9.1 | A1-A4 private policy, typed acquisition, budget, sealed handoff. No writer, config exposure, v2, new check or type/scope widening. Native execution, private result and privacy/resource high risk. | ADR 0022/0026/0027/0028/0029, approved Q1-Q11, 1A/3F2/4I/4J/4L/4O/4P/4Q/5/6/8/8C, R1-R10/T1-T10/P1-P6 scoped. | This prework A01-A12, corresponding BDD and shared implementation design; current source, capture, R/T/scope, build-order and testing-plan docs. | A1-A4 source/ownership rows, exact test targets and 72 carryover rows above. | Preserve existing public behavior; full actual standard/native matrix, no new durable files, cumulative review-fix. Before coding: outstanding representative native design proof, final cumulative design/gate review and maintainer implementation approval. |
+| M9.2 | B1-B4 public evidence configuration, typed CSV/static HTML, v2 projection/references, local/terminal-only publication and command outcome. No native re-query, external sinks, state, advanced exports, type/scope expansion. Public schema, artifact and privacy/lifecycle high risk. | ADR 0022/0027/0028/0029, approved Q1-Q11/H1-H12, 1/3F2/4J/4L/4O/4P/5/5A/5E/6/8, selection/sink boundary, scoped R/T/P. | Implementation design B1-B4, report RH01-RH11/BDD, approved reference fixture, version/CLI/config/diagnostic/compatibility docs and applicable carryover. | B1-B4 responsibility and planned exact tests in implementation design; future focused M9.2 prework expands variants and final path routing. | Actual new config and v2/CSV/HTML/CLI contract, full standard/native and generated report review. Before coding: verified M9.1, M9.2 detailed prework, actual publication/link/privacy proof and approval. |
+
+Cumulative budget consumption follows actual existing prerequisite-aware
+execution order, not a newly introduced reordering of checks. Published
+references remain in trusted loaded-plan order. Test a forward dependency
+whose execution precedes its loaded-plan position, and multiple independent
+checks after budget exhaustion. This preserves scheduling and resolves
+ambiguous wording in the umbrella evidence writer description.
+
+The existing index prefix routes adapter/check-engine/evidence paths but
+does not by itself cover every new privacy, native detail and policy
+surface. Before the corresponding test-first slice, add exact routes for
+the actual new policy/budget/model/reader files and tests (A1 private
+policy and tests: validation_defaults, diagnostics, source_target_privacy,
+evidence; A2 evidence semantics tests: check_engine, typed_check_plan,
+execution_result, prerequisite_blocking, source_target_privacy; A3 new
+reader/renderer and tests: adapter_runtime, sql_rendering, scan_safety,
+execution_result, diagnostics, source_target_privacy; A4 service test
+and handoff paths: adapter_runtime, scan_safety, execution_result,
+diagnostics, source_target_privacy, evidence). Retain existing exact
+and prefix routes. Actual branch-wide capture script or equivalent
+inspection must identify and satisfy the affected gate/record decisions
+on the implementation revision; do not create placeholder captures
+asserting unimplemented behavior or claim a script was executed now.
+
+### Final preflight position
+
+The private acquisition architecture, native type/metadata direction,
+budget definition, all 72 capture preservation assignments, R/T and
+A/B ownership, A01-A12 and BDD are consolidated. No additional
+product decision is needed on Q1-Q11 or the report. The outstanding
+exact representative macOS probe and final design review remain
+prerequisites to a complete preflight claim. Prior macOS validation
+is partial evidence, not a waiver. Actual production typed reader,
+budget and service behavior remain implementation validation, not
+something to assert from synthetic feasibility. No production
+implementation started, no global gate closed.
