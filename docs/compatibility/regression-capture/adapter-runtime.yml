@@ -967,7 +967,7 @@ captures:
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_type_description_is_rejected_before_fetch
     carryover_gates:
-      - gate: adapter_runtime_carryover
+      - gate: adapter_testkit_regression_carryover
         status: deferred
         expected_suite: owned_evidence_acquisition
         rationale: Preserve same-lease typed bounded key transport; grouped transport and actual invocation handoff remain required.
