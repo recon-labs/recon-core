@@ -390,3 +390,33 @@ D1-D8 remain covered across A/B; no separate documentation milestone.
 R/T families and future selector/sink/retention/type owners remain in
 place. Exact test nodes, BDD, complete assignment/orphan check, public ADR,
 compatibility and roadmap changes will be finalized after the choices.
+
+
+## Maintainer approval checkpoint (2026-12-02)
+
+The maintainer explicitly accepted all recommended decisions Q1-Q11 above,
+including the M9.1/M9.2 split and the proposed simple opt-in to useful
+failure evidence with optional finer-grained class restrictions. The
+historical question table records the recommendations as originally asked;
+this checkpoint supersedes its approval-pending labels. No additional
+decision is needed on those accepted directions unless material new evidence
+requires reopening. No authority to export full source rows, leak sensitive
+values through HTML, or change existing comparison semantics. A single
+explicit detail opt-in may authorize the supported relevant failure-unit
+classes; granular restrictions must never be broadened implicitly. The
+exact config keys, defaults, precedence, supported encodings and budget
+numbers remain detailed design work.
+
+Split Decision: Required and maintainer-approved, M9.1 acquisition and
+M9.2 publication; M9.5/M10 unchanged. Finalize milestone/build-order/gate
+assignments and the full design before implementation. No runtime
+implementation approval or merge/release approval is inferred here.
+
+The maintainer additionally requested a clean, practical, simplistic HTML
+report and durable design protection against unapproved future changes.
+See [HTML report and evidence design contract](milestone-9-report-design.md)
+for proposed detailed report design, reference safety, conformance matrix,
+BDD and approval/change-control rules. That document is a design candidate
+requiring final review; exact report appearance and test nodes are not
+implemented or locked yet. The existing Q1-Q11 product direction is approved.
+Retain all previous native findings and outstanding proof requirements.
