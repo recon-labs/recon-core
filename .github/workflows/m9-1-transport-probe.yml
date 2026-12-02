@@ -17,7 +17,7 @@ jobs:
           - {os: ubuntu-latest, duckdb: "1.4.5", python: "3.11"}
           - {os: ubuntu-latest, duckdb: "2.0.1", python: "3.11"}
           - {os: windows-2022, duckdb: "1.4.5", python: "3.12"}
-          - {os: macos-26, duckdb: "1.4.5", python: "3.12"}
+          - {os: macos-latest, duckdb: "1.4.5", python: "3.12"}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -457,6 +457,74 @@ jobs:
                       else:eq(5*2*per_record>1048576,True)
                   con.execute("ROLLBACK")
               finally: con.close()
+          # Bounded metadata and exact supported scalar representation. The metadata
+          # helper uses the existing renderer's non-executing typeof expression.
+          from recon_core.adapters.duckdb.renderer_sql import column_type_expression
+          from recon_core.adapters.duckdb.adapter import _numeric_domain,_normalize_numeric_value
+          with tempfile.TemporaryDirectory() as td:
+              db=pathlib.Path(td)/"domains.duckdb"
+              with duckdb.connect(str(db)) as seed:
+                  seed.execute("""CREATE TABLE domains AS SELECT
+                    -128::SMALLINT AS i16, 2147483647::INTEGER AS i32,
+                    '-9223372036854775808'::BIGINT AS i64,
+                    '170141183460469231731687303715884105727'::HUGEINT AS i128,
+                    255::UTINYINT AS u8, 65535::USMALLINT AS u16,
+                    4294967295::UINTEGER AS u32,
+                    '18446744073709551615'::UBIGINT AS u64,
+                    127::TINYINT AS i8,
+                    '-0.0'::FLOAT AS f32,'-0.0'::DOUBLE AS f64,
+                    0.123::DECIMAL(38,38) AS dec,true AS b,'é' AS txt,
+                    '2026-01-01'::DATE AS unsupported_date,
+                    [1,2,3] AS unsupported_list,
+                    'NaN'::DOUBLE AS nf,'Infinity'::DOUBLE AS inf,
+                    NULL::VARCHAR AS absent""")
+              con=duckdb.connect(str(db),read_only=True)
+              try:
+                  con.execute("BEGIN TRANSACTION")
+                  cat=con.execute("SELECT current_database()").fetchone()[0]
+                  relation=Relation("domains","main",cat)
+                  expected={"i8":"TINYINT","i16":"SMALLINT","i32":"INTEGER","i64":"BIGINT","i128":"HUGEINT","u8":"UTINYINT","u16":"USMALLINT","u32":"UINTEGER","u64":"UBIGINT","f32":"FLOAT","f64":"DOUBLE","dec":"DECIMAL(38,38)","b":"BOOLEAN","txt":"VARCHAR","unsupported_date":None,"unsupported_list":None,"nf":"DOUBLE","inf":"DOUBLE","absent":"VARCHAR"}
+                  cols=[]
+                  for i,(key,kind) in enumerate(expected.items()):
+                      expr=column_type_expression(relation,key,metadata_only=True)
+                      # Return only an approved bounded token, not arbitrary type metadata.
+                      cols.append("CASE WHEN "+expr+" IN ('TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','UTINYINT','USMALLINT','UINTEGER','UBIGINT','UHUGEINT','FLOAT','DOUBLE','BOOLEAN','VARCHAR') OR regexp_full_match("+expr+",'DECIMAL\\([0-9]{1,2}, *[0-9]{1,2}\\)') THEN "+expr+" ELSE NULL END AS m"+str(i))
+                  cur=con.execute("SELECT "+",".join(cols))
+                  eq(tuple(c[0] for c in cur.description),tuple("m"+str(i) for i in range(len(expected))))
+                  rr=cur.fetchmany(2);eq(len(rr),1)
+                  eq(tuple(None if x is None else x.replace(" ","") for x in rr[0]),tuple(expected.values()))
+                  for kind in rr[0]:
+                      if kind is not None:eq(len(kind.encode())<=16,True)
+                  for key,kind in expected.items():
+                      if kind is None:continue
+                      if key in ("nf","inf"):
+                          row=con.execute("SELECT CASE WHEN isfinite("+key+") THEN "+key+" END,NOT isfinite("+key+") FROM domains").fetchone()
+                          eq(row,(None,True));continue
+                      row=con.execute("SELECT "+key+" FROM domains").fetchone()[0]
+                      if kind=="VARCHAR":
+                          eq(row is None or type(row) is str,True);continue
+                      if kind=="BOOLEAN":eq(type(row),bool);continue
+                      normalized=_normalize_numeric_value(row,kind,_numeric_domain(kind))
+                      if key in ("f32","f64"):eq(math.copysign(1,normalized),-1.0)
+                      if key=="dec":eq(normalized,Decimal("0.123"+"0"*35))
+                      if type(normalized) is int:eq(len(str(normalized).encode())<=40,True)
+                      if type(normalized) is Decimal:eq(len(format(normalized,"f").encode())<=41,True)
+                      if type(normalized) is float:eq(len(repr(normalized).encode())<=32,True)
+                  eq(con.execute("SELECT CASE WHEN absent IS NULL THEN 'null' ELSE 'value' END FROM domains").fetchone(),("null",))
+                  con.execute("ROLLBACK")
+              finally:con.close()
+          # Logical charge only (not a physical memory or wire-byte measurement).
+          # Field = one type/state byte + 8 length bytes + maximum bounded payload.
+          # Row = one tag + 8 count bytes + field charges.
+          for fields in ((40,4096,41,5),(40,),(4096,)*4,(4096,)*32):
+              width=9+sum(9+x for x in fields)
+              meta=9+len(fields)*(9+16)
+              summary=9+7*(9+40)+2*(9+41)+sum(9 for _ in fields)
+              for limit in (256,1024,1048576,8388608):
+                  h=meta+summary
+                  k=max(0,min(100,max(0,limit-h)//(5*width)-1))
+                  if k:eq(h+5*(k+1)*width<=limit,True)
+                  else:eq(h+10*width>limit,True)
           print("duckdb="+duckdb.__version__+" assertions="+str(checks)+" renderer SQL and candidate filesystem/encoding probes only")
           
           PY
