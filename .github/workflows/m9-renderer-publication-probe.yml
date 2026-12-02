@@ -1,0 +1,224 @@
+name: M9 actual renderer and publication feasibility
+on:
+  push:
+    branches: [audit/m9-renderer-publication-20261202]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, duckdb: "1.0.0", python: "3.11"}
+          - {os: ubuntu-latest, duckdb: "1.3.2", python: "3.11"}
+          - {os: ubuntu-latest, duckdb: "1.4.5", python: "3.11"}
+          - {os: ubuntu-latest, duckdb: "2.0.1", python: "3.11"}
+          - {os: windows-2022, duckdb: "1.4.5", python: "3.12"}
+          - {os: macos-15, duckdb: "1.4.5", python: "3.12"}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install exact baseline and pin
+        run: python -m pip install -e ".[dev,duckdb]" "duckdb==${{ matrix.duckdb }}"
+      - name: Run isolated probe
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections
+          import csv
+          import html
+          import io
+          import json
+          import math
+          import os
+          import pathlib
+          import tempfile
+          import time
+          from decimal import Decimal
+          import duckdb
+          from recon_core.adapters import Relation
+          from recon_core.adapters.duckdb import DuckDbSqlRenderer
+          from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
+          from recon_core.adapters._aggregate_runtime import _NumericDomain
+          from recon_core.check_engine.aggregate import _grouped_comparison
+          from recon_core.check_engine.models import CheckStatus
+          from recon_core.compiler.models import Identity, IdentityKind, KeyDiffDirection, OperationSide, TypedOperation
+          from recon_core.artifacts.run_result_writer import _prepare_result_destination, _publish_result
+          
+          checks = 0
+          def eq(a,b):
+              global checks
+              assert a == b, (a,b)
+              checks += 1
+          def expect_error(fn):
+              global checks
+              try: fn()
+              except (OSError, ValueError): checks += 1
+              else: raise AssertionError("expected failure")
+          
+          def rows(con, query):
+              return con.execute(query).fetchall()
+          
+          def operations(grouped):
+              kind = "grouped_aggregate" if grouped else "aggregate"
+              out = [{"type":kind,"side":side,"aggregate":"sum","column":"v"} for side in ("source","target")]
+              if grouped:
+                  for op in out: op["group_by"]=["k"]
+              out.append({"type":"compare_grouped_aggregates" if grouped else "compare_aggregates"})
+              return tuple(out)
+          
+          def summary(con, plan):
+              for guard in plan.type_guards: eq(con.execute(guard.sql).fetchone(), (1,))
+              native = con.execute(plan.domain_guard.sql).fetchone()[0]
+              domain = {1:_NumericDomain.EXACT_INTEGER,2:_NumericDomain.EXACT_DECIMAL,3:_NumericDomain.NATIVE_FLOAT}[native]
+              query = plan.final_query(domain).sql
+              return domain,query,con.execute(query).fetchone()
+          
+          def classify_fixture(row):
+              sp,tp,a,b,d = row
+              if any(isinstance(x,float) and not math.isfinite(x) for x in (a,b,d)): return "invalid"
+              if tp is None: return "source_only"
+              if sp is None: return "target_only"
+              if a is None and b is None: return "both_null"
+              if a is None or b is None: return "null_mismatch"
+              return "valid"
+          
+          def differential(con, rels, expected, tolerance):
+              plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(operations(True),**rels)
+              domain,sql,actual=summary(con,plan)
+              # Experiment only: inspect exact production CTE text and project the
+              # original joined relation. Never propose SQL text surgery in product.
+              marker = "), classified as ("
+              assert sql.count(marker)==1
+              prefix=sql.split(marker)[0]+")"
+              candidate=rows(con,prefix+" SELECT sp,tp,a,b,d FROM joined_aggregate")
+              cats=collections.Counter(classify_fixture(r) for r in candidate)
+              ds=[r[-1] for r in candidate if classify_fixture(r)=="valid"]
+              rebuilt=(len(candidate),*(cats[k] for k in ("source_only","target_only","both_null","null_mismatch","valid","invalid")),min(ds) if ds else None,max(ds) if ds else None)
+              eq(rebuilt,actual)
+              eq(len(candidate),expected)
+              if not cats["invalid"]:
+                  expected_fail=any(classify_fixture(r) in ("source_only","target_only","null_mismatch") or (classify_fixture(r)=="valid" and (Decimal(str(abs(r[-1]))) if isinstance(r[-1],float) else abs(r[-1]))>tolerance) for r in candidate)
+                  eq(_grouped_comparison(actual,domain,tolerance),CheckStatus.FAIL if expected_fail else CheckStatus.PASS)
+              return domain,sql,actual
+          
+          with tempfile.TemporaryDirectory() as td:
+              root=pathlib.Path(td).resolve()
+              db=root/"fixture.duckdb"
+              with duckdb.connect(str(db)) as seed:
+                  seed.execute("CREATE TABLE s(k BIGINT,p BIGINT,v BIGINT)")
+                  seed.execute("CREATE TABLE t(k BIGINT,p BIGINT,v BIGINT)")
+                  seed.execute("INSERT INTO s VALUES (1,1,10),(1,1,12),(2,2,20),(NULL,2,4),(3,NULL,3),(4,4,5)")
+                  seed.execute("INSERT INTO t VALUES (1,1,11),(2,2,20),(2,2,20),(NULL,2,3),(5,5,5)")
+                  for typ in ("BIGINT","DECIMAL(22,2)","DOUBLE"):
+                      suffix={"BIGINT":"i","DECIMAL(22,2)":"d","DOUBLE":"f"}[typ]
+                      for side,vals in (("s","(NULL,10),(1,NULL),(2,NULL),(3,8),(5,5),(6,7),(7,11)"),("t","(NULL,10),(1,NULL),(2,4),(4,8),(5,6),(6,7),(7,15)")):
+                          seed.execute(f"CREATE TABLE {side}{suffix} AS SELECT k::BIGINT k,v::{typ} v FROM (VALUES {vals}) q(k,v)")
+                  seed.execute("CREATE TABLE sf_bad AS SELECT 1::BIGINT k,'NaN'::DOUBLE v")
+                  seed.execute("CREATE TABLE tf_bad AS SELECT 2::BIGINT k,NULL::DOUBLE v")
+                  for size in (20000,200000):
+                      seed.execute(f"CREATE TABLE s{size} AS SELECT i::BIGINT k, i%10 p FROM range({size}) q(i)")
+                      seed.execute(f"CREATE TABLE t{size} AS SELECT i::BIGINT k, i%10 p FROM range({size//2},{size+size//2}) q(i)")
+              con=duckdb.connect(str(db),read_only=True)
+              try:
+                  con.execute("SET threads=2")
+                  con.execute("SET memory_limit='128MB'")
+                  con.execute("BEGIN TRANSACTION")
+                  catalog=con.execute("SELECT current_database()").fetchone()[0]
+                  def rels(s,t): return {"source_relation":Relation(s,"main",catalog),"target_relation":Relation(t,"main",catalog)}
+                  renderer=DuckDbSqlRenderer()
+                  identity=Identity(IdentityKind.GRAIN,("k","p"))
+                  ops=[(TypedOperation.null_key(side=side,identity=identity), expected) for side,expected in ((OperationSide.SOURCE,2),(OperationSide.TARGET,1))]
+                  ops += [(TypedOperation.duplicate_key(side=side,identity=identity),1) for side in (OperationSide.SOURCE,OperationSide.TARGET)]
+                  ops += [(TypedOperation.key_diff(direction=direction,identity=identity),1) for direction in (KeyDiffDirection.SOURCE_MINUS_TARGET,KeyDiffDirection.TARGET_MINUS_SOURCE)]
+                  for op,expected in ops:
+                      sql=renderer.render_operation(op.to_dict(),**rels("s","t")).sql
+                      eq(con.execute("SELECT count(*) FROM ("+sql+") q").fetchone()[0],expected)
+                      truth=rows(con,sql+" ORDER BY ALL")
+                      eq(len(truth),expected)
+                      limited=rows(con,"SELECT * FROM ("+sql+") q ORDER BY ALL LIMIT 2")
+                      eq(limited,truth[:2])
+                      combined=rows(con,"SELECT count(*) OVER () AS n,q.* FROM ("+sql+") q ORDER BY ALL LIMIT 2")
+                      eq(combined,[(expected,*row) for row in truth[:2]])
+                  count=renderer.render_operation({"type":"compare_counts"},**rels("s","t")).sql
+                  eq(con.execute(count).fetchone(),(6,5,1))
+                  for suffix in ("i","d","f"):
+                      differential(con,rels("s"+suffix,"t"+suffix),8,Decimal("1"))
+                      p=_DuckDbAggregateRuntimeRenderer().render_plan(operations(False),**rels("s"+suffix,"t"+suffix))
+                      _,_,r=summary(con,p)
+                      eq(r[0]-r[1],r[2])
+                  domain,_,actual=differential(con,rels("sf_bad","tf_bad"),2,Decimal("1"))
+                  eq(actual[6],1)
+                  # Timing is illustrative, not a hard SLA. Compare identical renderer SQL
+                  # with count+second limited scan vs combined count-window on two scales.
+                  for size in (20000,200000):
+                      op=TypedOperation.key_diff(direction=KeyDiffDirection.SOURCE_MINUS_TARGET,identity=identity)
+                      sql=renderer.render_operation(op.to_dict(),**rels("s"+str(size),"t"+str(size))).sql
+                      times=[]
+                      for _ in range(3):
+                          st=time.perf_counter()
+                          n=con.execute("SELECT count(*) FROM ("+sql+") q").fetchone()[0]
+                          sample=rows(con,"SELECT * FROM ("+sql+") q ORDER BY ALL LIMIT 101")
+                          sep=time.perf_counter()-st
+                          st=time.perf_counter()
+                          win=rows(con,"SELECT count(*) OVER () AS n,q.* FROM ("+sql+") q ORDER BY ALL LIMIT 101")
+                          together=time.perf_counter()-st
+                          eq(n,size//2);eq(win,[(n,*r) for r in sample]);eq(len(sample),101)
+                          times.append((round(sep,4),round(together,4)))
+                      print("scale",size,"separate_combined_seconds",times)
+                  con.execute("ROLLBACK")
+              finally: con.close()
+              # Probe strict binary/decimal tolerance: native DOUBLE conversion is not
+              # necessarily equivalent to Core's Decimal(str(abs(native_difference))).
+              x=0.3-0.1
+              tol=Decimal("0.19999999999999997")
+              eq(x<=float(tol),True)
+              eq(Decimal(str(x))<=tol,False)
+              # A fixed-path report can be overwritten independently of its JSON pointer.
+              target=root/"target"; a=_prepare_result_destination(target); b=_prepare_result_destination(target)
+              fixed=target/"report.html"; fixed.write_text("A",encoding="utf-8")
+              _publish_result(a,{"id":"A","ref":"report.html"})
+              fixed.write_text("B",encoding="utf-8")
+              eq(json.loads((target/"run_results.json").read_text())["id"],"A")
+              eq(fixed.read_text(),"B")
+              # Candidate unique immutable bundle, one pointer publication; proof only.
+              bundles=target/"evidence";bundles.mkdir()
+              for rid in ("a"*32,"b"*32):
+                  stage=bundles/(".stage-"+rid);stage.mkdir()
+                  (stage/"details.csv").write_text("id,value\n"+rid+",synthetic\n",encoding="utf-8")
+                  (stage/"report.html").write_text("<p>"+rid+"</p>",encoding="utf-8")
+                  final=bundles/rid
+                  os.rename(stage,final)
+                  eq((final/"details.csv").is_file(),True)
+              pa="evidence/"+("a"*32)+"/report.html";pb="evidence/"+("b"*32)+"/report.html"
+              _publish_result(a,{"id":"A","ref":pa});old=json.loads((target/"run_results.json").read_text())
+              _publish_result(b,{"id":"B","ref":pb})
+              eq((target/old["ref"]).read_text(),"<p>"+("a"*32)+"</p>")
+              eq((target/pb).read_text(),"<p>"+("b"*32)+"</p>")
+              # Failed stage never becomes an authoritative reference.
+              orphan=bundles/(".stage-"+("c"*32));orphan.mkdir()
+              (orphan/"details.csv").write_text("partial",encoding="utf-8")
+              eq((bundles/("c"*32)).exists(),False)
+              eq(json.loads((target/"run_results.json").read_text())["id"],"B")
+              # Distinct destination/identity proof still applies to M8 writer.
+              expect_error(lambda:_prepare_result_destination(target/"run_results.json"))
+              # Reversible safe candidate for untrusted CSV TEXT cells: prefix every
+              # text cell with a literal safe tag; JSON string body encodes controls.
+              # Numeric/null representation remains a separate typed contract.
+              for value in ("=1+1","+x","-x","@x","\t=cmd","\r=cmd","\n=cmd","＝1","<script>&\"'", "a,b\nc","", "text:foo"):
+                  encoded="text:"+json.dumps(value,ensure_ascii=True)
+                  stream=io.StringIO(newline="")
+                  csv.writer(stream).writerow([encoded])
+                  recovered=next(csv.reader(io.StringIO(stream.getvalue())))[0]
+                  eq(recovered.startswith("text:"),True);eq(json.loads(recovered[5:]),value)
+                  eq(html.unescape(html.escape(value,quote=True)),value)
+          print("duckdb="+duckdb.__version__+" assertions="+str(checks)+" renderer SQL and candidate filesystem/encoding probes only")
+          
+          PY
