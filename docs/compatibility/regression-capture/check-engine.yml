@@ -613,3 +613,29 @@ captures:
       setup events have safe invocation-local identity. Embedded and CLI
       failure paths preserve safe code, severity, message and hint without
       exposing exception payloads or private invocation identity.
+
+  - id: private-failure-unit-semantics
+    title: Private evidence preserves authoritative comparison and exact failure units
+    area: check-engine
+    bug_class: check_engine
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/check_engine/test_evidence_semantics.py::test_row_count_failure_facts_do_not_change_primary_result
+      - tests/check_engine/test_evidence_semantics.py::test_key_failure_unit_and_prerequisite_semantics
+      - tests/check_engine/test_evidence_semantics.py::test_scalar_and_grouped_evidence_preserve_numeric_truth
+    carryover_gates:
+      - gate: check_engine_semantics_carryover
+        status: deferred
+        expected_suite: evidence_failure_units
+        rationale: Preserve comparison truth and validate actual same-lease candidates in A3 and A4.
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: private_evidence_privacy
+        rationale: Private owner facts are filtered by policy; actual retained and public output privacy remain required.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A03-A05
+    notes: >
+      Do not reconstruct failure units from public check results or independently
+      rerun floating aggregates. Exact native failure relation and comparison
+      semantics remain authoritative. Pending facts are not published evidence.
