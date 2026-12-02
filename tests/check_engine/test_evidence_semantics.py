@@ -418,3 +418,111 @@ def test_disabled_capture_never_retains_values() -> None:
     )
     assert result.status is CheckStatus.FAIL
     assert capture.detail is None
+
+def test_grouped_native_float_threshold_and_policy_omissions() -> None:
+    domain = _NumericDomain.NATIVE_FLOAT
+    difference = 0.3 - 0.1
+    candidate = _GroupedCandidate(
+        ("sensitive-group",), _GroupCategory.VALID, True, True, 0.3, 0.1, difference
+    )
+    summary = (1, 0, 0, 0, 0, 1, 0, difference, difference)
+    detail = _grouped_failure_detail(
+        summary,
+        domain,
+        Decimal("0.19999999999999997"),
+        _policy("differences"),
+        (candidate,),
+        key_count=1,
+        cap=1,
+    )
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+    assert detail.total_units is _OmittedValue.POLICY
+    unit = detail.units[0]
+    assert unit.keys == (_OmittedValue.POLICY,)
+    assert unit.category is _GroupCategory.OUTSIDE_TOLERANCE
+    assert unit.source is _OmittedValue.POLICY
+    assert unit.target is _OmittedValue.POLICY
+    assert unit.difference == difference
+    assert "sensitive-group" not in repr(detail)
+    assert "sensitive-group" not in repr(candidate)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _grouped_failure_detail(
+            summary,
+            domain,
+            Decimal("0.19999999999999998"),
+            _policy(),
+            (candidate,),
+            key_count=1,
+            cap=1,
+        )
+
+
+def test_key_width_omission_does_not_establish_a_null_key() -> None:
+    check = _check("null_source_keys")
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _key_failure_detail(
+            check,
+            _policy(),
+            total=1,
+            candidates=(_KeyCandidate((_OmittedValue.WIDTH, "non-null")),),
+            cap=1,
+        )
+    detail = _key_failure_detail(
+        check,
+        _policy("keys"),
+        total=1,
+        candidates=(_KeyCandidate((None, _OmittedValue.WIDTH)),),
+        cap=1,
+    )
+    assert detail.units == (_KeyUnit((None, _OmittedValue.WIDTH)),)
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+
+
+def test_pending_capture_is_bound_to_original_check_instance() -> None:
+    check = _check("sum_diff")
+    capture = _EvidenceCapture(check, _policy())
+    domain = _NumericDomain.EXACT_INTEGER
+    raw = _AggregateQueryResult(_SCALAR_COLUMNS, (domain,) * 3, (5, 2, 3))
+    with pytest.raises(_InvalidFailureEvidenceError, match="ownership"):
+        _compare_aggregate_result(
+            replace(check),
+            _contract(),
+            raw,
+            domain=domain,
+            tolerance=Decimal(0),
+            evidence=capture,
+        )
+    assert capture.detail is None
+    result = _compare_aggregate_result(
+        check, _contract(), raw, domain=domain, tolerance=Decimal(0), evidence=capture
+    )
+    assert result.status is CheckStatus.FAIL
+    with pytest.raises(_InvalidFailureEvidenceError, match="not available"):
+        _compare_aggregate_result(
+            check, _contract(), raw, domain=domain, tolerance=Decimal(0), evidence=capture
+        )
+
+
+def test_unbound_row_count_never_retains_private_evidence() -> None:
+    check = _check("row_count_diff")
+    capture = _EvidenceCapture(check, _policy())
+
+    def read(sql: str) -> QueryResult:
+        return QueryResult(
+            columns=("source_row_count", "target_row_count", "row_count_diff"),
+            rows=((5, 2, 3),),
+            row_count=1,
+        )
+
+    result = _evaluate_row_count(
+        check,
+        _contract(),
+        DuckDbAdapter(connection=ConnectionConfig(name="warehouse", type="duckdb")),
+        renderer=DuckDbSqlRenderer(),
+        source_relation=Relation("s", "main"),
+        target_relation=Relation("t", "main"),
+        read=read,
+        evidence=capture,
+    )
+    assert result.status is CheckStatus.FAIL
+    assert capture.detail is None
