@@ -47,7 +47,7 @@ M8.1.2 native-first resource controls, M8.2 invocation lifecycle and M8.3
 local run-result publication are merged and verified. M8.3 merged in PR #48
 at `334f00f3c4d4db4f5d8251918d0a0b503e43c138`; post-merge standard CI
 (46753866393) and native platform CI (46753866334) passed 10/10 and 9/9.
-M9 is split into private acquisition/policy (M9.1) and local publication (M9.2), followed by mandatory M9.5 and M10. Product direction and report design are accepted. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md), [implementation design](milestone-9-implementation-design.md), [preflight](milestone-9-preflight.md) and [mandatory assignments](execution-resource-safety-assignments.md). Detailed native/transport proof and full design review remain prerequisites; no runtime or release completion is claimed.
+M9 is split into private acquisition/policy (M9.1) and local publication (M9.2), followed by mandatory M9.5 and M10. Product direction and report design are accepted. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md), [implementation design](milestone-9-implementation-design.md), [preflight](milestone-9-preflight.md) and [mandatory assignments](execution-resource-safety-assignments.md). M9.1 representative feasibility and detailed design review are complete; see [M9.1 prework](milestone-9-1-prework.md). Actual acquisition conformance and the separate M9.2 prework remain required; no runtime or release completion is claimed.
 
 Primary goal:
 

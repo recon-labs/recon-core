@@ -2,7 +2,8 @@
 
 Status: accepted product and report direction. The M9.1 private acquisition
 design and representative feasibility review are recorded in its linked
-prework. M9.2 still requires its own focused prework before implementation. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
+prework. M9.2 still requires its own focused prework before implementation.
+See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
 [report requirements](milestone-9-report-design.md) and
 [evidence writer behavior](../implementation/evidence-writers.md).
 No new public capability is available before implementation.
@@ -278,6 +279,6 @@ publication, CLI and full native/standard matrix with exact revisions and
 reference fixture review. Keep tests-first RED/GREEN for behavior and
 cumulative review-fix, no partial public feature claim or release.
 
-M9.1-specific scope, native transport and budget refinements, source ownership, required acceptance cases, capture dispositions and exit plan are in [M9.1 prework](milestone-9-1-prework.md). The focused prework refines the private acquisition contract; remaining proof must be resolved before coding. M9.2 retains the approved public report, publication and v2 contract.
+M9.1-specific scope, native transport and budget refinements, source ownership, required acceptance cases, capture dispositions and exit plan are in [M9.1 prework](milestone-9-1-prework.md). The focused prework records the completed representative feasibility and refined private acquisition design. Actual implementation proof remains required. M9.2 retains the approved public report, publication and v2 contract.
 
 The private M9.1 prework defines bounded metadata/finite type handling and exact logical reservation accounting. Cumulative evidence consumption follows actual prerequisite-aware execution; references retain loaded-plan order. The evidence cap never changes primary execution scope, and unproven arbitrary-width grouped candidate transport leaves the original comparison available. These refinements do not reopen the accepted public report or evidence direction.
