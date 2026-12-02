@@ -17,7 +17,7 @@ from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._budget import _EvidenceBudget
 from recon_core.evidence._encoding import _OmittedValue
-from recon_core.evidence._models import _KeyEvidenceRequest, _InvalidFailureEvidenceError
+from recon_core.evidence._models import _InvalidFailureEvidenceError, _KeyEvidenceRequest
 from recon_core.profiles import ConnectionConfig
 
 
@@ -93,9 +93,13 @@ def _count(
         **_OPERATIONS[lease.scope.operation],
         "identity": {"kind": "grain", "keys": list(keys)},
     }
-    sql = DuckDbSqlRenderer().render_operation(
-        operation, source_relation=lease.scope.source, target_relation=lease.scope.target
-    ).sql.strip()
+    sql = (
+        DuckDbSqlRenderer()
+        .render_operation(
+            operation, source_relation=lease.scope.source, target_relation=lease.scope.target
+        )
+        .sql.strip()
+    )
     query = f"select count(*) as failure_count\nfrom (\n{sql}\n) as recon_key_safety_failures"
     count = session._read_bound_query(lease, lease.scope, query).rows[0][0]
     assert type(count) is int
@@ -114,9 +118,7 @@ def _count(
     ],
 )
 @pytest.mark.regression_capture("owned-bounded-key-evidence")
-def test_pinned_native_key_evidence_conformance(
-    database: Path, kind: str, total: int
-) -> None:
+def test_pinned_native_key_evidence_conformance(database: Path, kind: str, total: int) -> None:
     session, lease = _session(database, kind)
     policy = _parse_evidence_policy({"failure-details": "optional"})
     budget = _EvidenceBudget(policy.limits).begin_check()
@@ -137,7 +139,10 @@ def test_pinned_native_key_evidence_conformance(
             assert type(result.candidates[0].keys[0]) is int
         if kind == "duplicate_source_keys":
             assert result.candidates[0].keys == (
-                1, "dup", Decimal("123456789012345678901234567.123"), True
+                1,
+                "dup",
+                Decimal("123456789012345678901234567.123"),
+                True,
             )
         if kind == "missing_keys":
             assert sum(c.keys[1] is _OmittedValue.WIDTH for c in result.candidates) == 1
@@ -155,9 +160,7 @@ def test_key_evidence_policy_suppresses_values_before_transport(
     database: Path, classes: tuple[str, ...]
 ) -> None:
     session, lease = _session(database, "duplicate_source_keys")
-    policy = _parse_evidence_policy(
-        {"failure-details": "optional", "data-classes": list(classes)}
-    )
+    policy = _parse_evidence_policy({"failure-details": "optional", "data-classes": list(classes)})
     budget = _EvidenceBudget(policy.limits).begin_check()
     try:
         total = _count(session, lease)
@@ -197,8 +200,11 @@ def test_native_key_candidate_row_cap_and_tiny_budget(database: Path) -> None:
             total = _count(session, lease)
             before = session.resource_facts
             result = session._read_bound_key_evidence(
-                lease, lease.scope, _KeyEvidenceRequest("check.fixture", _KEYS, total),
-                policy, budget
+                lease,
+                lease.scope,
+                _KeyEvidenceRequest("check.fixture", _KEYS, total),
+                policy,
+                budget,
             )
             if expected:
                 assert result is not None
@@ -230,9 +236,10 @@ def test_key_evidence_requires_exact_existing_count_and_lease(
         elif mismatch == "count":
             request = replace(request, total=2)
         elif mismatch == "replay":
-            assert session._read_bound_key_evidence(
-                lease, lease.scope, request, policy, budget
-            ) is not None
+            assert (
+                session._read_bound_key_evidence(lease, lease.scope, request, policy, budget)
+                is not None
+            )
         before = session.resource_facts.execute_attempts
         with pytest.raises(_BoundSessionError):
             session._read_bound_key_evidence(lease, lease.scope, request, policy, budget)
@@ -250,10 +257,16 @@ def test_disabled_native_key_evidence_does_not_execute(database: Path) -> None:
     try:
         total = _count(session, lease)
         before = session.resource_facts
-        assert session._read_bound_key_evidence(
-            lease, lease.scope, _KeyEvidenceRequest("check.fixture", _KEYS, total),
-            policy, budget
-        ) is None
+        assert (
+            session._read_bound_key_evidence(
+                lease,
+                lease.scope,
+                _KeyEvidenceRequest("check.fixture", _KEYS, total),
+                policy,
+                budget,
+            )
+            is None
+        )
         assert session.resource_facts == before
     finally:
         assert session.close() == ()
@@ -293,6 +306,87 @@ def test_native_candidate_rows_and_width_are_bounded(rows: list[tuple]) -> None:
 
     with pytest.raises(_InvalidFailureEvidenceError):
         _read_key_candidates(
-            Cursor(), "approved", kinds=("BIGINT",), permit_keys=True,
-            duplicate=False, permit_counts=False, value_bytes=4096, expected_rows=1
+            Cursor(),
+            "approved",
+            kinds=("BIGINT",),
+            permit_keys=True,
+            duplicate=False,
+            permit_counts=False,
+            value_bytes=4096,
+            expected_rows=1,
         )
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        (("k0", "VARCHAR"), ("s0", "INTEGER")),
+        (("k0", "BIGINT"), ("s0", "VARCHAR")),
+        (("k0", "BLOB"), ("s0", "INTEGER")),
+        (("k0", None), ("s0", "INTEGER")),
+        (("wrong", "BIGINT"), ("s0", "INTEGER")),
+    ],
+)
+def test_native_type_description_is_rejected_before_fetch(description: tuple) -> None:
+    class Cursor:
+        def __init__(self) -> None:
+            self.description = description
+            self.fetches = 0
+
+        def execute(self, statement: str) -> Any:
+            assert statement == "approved"
+            return self
+
+        def fetchmany(self, count: int) -> list[tuple]:
+            self.fetches += 1
+            return [("private-canary", 1)]
+
+    cursor = Cursor()
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _read_key_candidates(
+            cursor,
+            "approved",
+            kinds=("BIGINT",),
+            permit_keys=True,
+            duplicate=False,
+            permit_counts=False,
+            value_bytes=4096,
+            expected_rows=1,
+        )
+    assert cursor.fetches == 0
+
+
+def test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch(
+    tmp_path: Path, duckdb: Any
+) -> None:
+    path = tmp_path / "typed.db"
+    with duckdb.connect(str(path)) as conn:
+        for table in ("s", "t"):
+            conn.execute(
+                f"CREATE TABLE {table} AS SELECT NULL::INTEGER AS absent, "
+                "repeat('é', 3000) AS wide, DATE '2026-01-01' AS date_key, "
+                "[1,2,3] AS list_key, 'NaN'::DOUBLE AS float_key, "
+                "18446744073709551615::UBIGINT AS unsigned_key, "
+                "0.123::DECIMAL(38,38) AS exact_key"
+            )
+    keys = ("absent", "wide", "date_key", "list_key", "float_key", "unsigned_key", "exact_key")
+    session, lease = _session(path, "null_source_keys")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    try:
+        assert _count(session, lease, keys) == 1
+        result = session._read_bound_key_evidence(
+            lease, lease.scope, _KeyEvidenceRequest("check.fixture", keys, 1), policy, budget
+        )
+        assert result is not None
+        assert result.candidates[0].keys == (
+            None,
+            _OmittedValue.WIDTH,
+            _OmittedValue.UNSUPPORTED,
+            _OmittedValue.UNSUPPORTED,
+            _OmittedValue.UNSUPPORTED,
+            18446744073709551615,
+            Decimal("0.123" + "0" * 35),
+        )
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
