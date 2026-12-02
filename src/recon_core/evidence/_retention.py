@@ -187,7 +187,9 @@ def _retain_check_detail(
         or type(rows) is not int
         or not 0 <= rows <= min(policy.limits.rows_per_check, policy.limits.rows_per_run)
         or type(available_bytes) is not int
-        or not 0 <= available_bytes <= min(policy.limits.bytes_per_check, policy.limits.bytes_per_run)
+        or not 0
+        <= available_bytes
+        <= min(policy.limits.bytes_per_check, policy.limits.bytes_per_run)
         or type(detail) is not _FailureDetail
         or type(detail.coverage) is not _EvidenceCoverage
         or type(detail.units) is not tuple
