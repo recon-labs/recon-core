@@ -103,6 +103,8 @@ def _read_rows(
     columns: tuple[str, ...],
     count: int,
     expected_types: tuple[str, ...],
+    *,
+    exact: bool = True,
 ) -> tuple[tuple[object, ...], ...]:
     if type(count) is not int or not 0 < count < _MAX_FETCH_ROWS:
         raise _invalid()
@@ -120,7 +122,8 @@ def _read_rows(
     rows = cursor.fetchmany(count + 1)
     if (
         not isinstance(rows, list | tuple)
-        or len(rows) != count
+        or not 1 <= len(rows) <= count
+        or (exact and len(rows) != count)
         or any(not isinstance(row, list | tuple) or len(row) != len(columns) for row in rows)
     ):
         raise _invalid()

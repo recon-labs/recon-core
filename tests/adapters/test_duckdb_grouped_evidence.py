@@ -74,6 +74,7 @@ def _session(path: Path) -> tuple[_OwnedDuckDbSession, _BindingLease]:
     ],
 )
 @pytest.mark.parametrize("cap", (1, 3, 20))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_single_evaluation_and_tolerance(
     tmp_path: Path, duckdb: Any, kind: str, domain: _NumericDomain, cap: int
 ) -> None:
@@ -134,6 +135,7 @@ def test_grouped_single_evaluation_and_tolerance(
 
 
 @pytest.mark.parametrize("mode", ("disabled", "tiny", "withheld"))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_disabled_or_unavailable_preserves_primary(
     tmp_path: Path, duckdb: Any, mode: str
 ) -> None:
@@ -178,6 +180,7 @@ def test_grouped_disabled_or_unavailable_preserves_primary(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_native_float_boundary(tmp_path: Path, duckdb: Any) -> None:
     path = tmp_path / "grouped.db"
     with duckdb.connect(str(path)) as conn:
@@ -207,6 +210,7 @@ def test_grouped_native_float_boundary(tmp_path: Path, duckdb: Any) -> None:
 
 
 @pytest.mark.parametrize("mismatch", ("foreign", "replay", "already_read"))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_evidence_refuses_unproven_or_replayed_execution(
     tmp_path: Path, duckdb: Any, mismatch: str
 ) -> None:

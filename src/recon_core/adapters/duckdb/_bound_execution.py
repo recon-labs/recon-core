@@ -1,6 +1,6 @@
 """Private owned read-only DuckDB transaction for project-run binding."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
@@ -8,7 +8,7 @@ from tempfile import gettempdir
 from typing import Any
 
 from recon_core._run_control import _RunControl, _RunStoppedError
-from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
+from recon_core.adapters._aggregate_runtime import _AggregateQueryResult, _NumericDomain
 from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
 from recon_core.adapters._local_resource_observation import (
     _LocalObservation,
@@ -31,6 +31,8 @@ from recon_core.adapters._resource_scratch import (
     _create_check_scratch,
     _ScratchError,
 )
+from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
+from recon_core.adapters.duckdb._grouped_evidence import _acquire_grouped, _GroupedEvidenceResult
 from recon_core.adapters.duckdb._evidence_runtime import _acquire_key_candidates, _render_key_plan
 from recon_core.adapters.duckdb._native_resource_controls import (
     _apply_native_controls,
@@ -883,6 +885,64 @@ class _OwnedDuckDbSession:
             self._invalidated = True
             raise _BoundSessionError(
                 ADAPTER_QUERY_FAILED, "DuckDB evidence acquisition failed."
+            ) from None
+
+    def _read_bound_grouped_evidence(
+        self,
+        lease: _BindingLease,
+        scope: _BindingScope,
+        operations: tuple[Mapping[str, Any], ...],
+        policy: _EvidencePolicy,
+        budget: _CheckEvidenceBudget,
+    ) -> _GroupedEvidenceResult:
+        """Evaluate the existing guarded plan with at most one final native query."""
+        self.verify_lease(lease, scope)
+        if scope.operation != "grouped_aggregate_diff" or self._execute_attempts:
+            self._invalidated = True
+            raise _proof_error()
+        try:
+            plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
+                operations, source_relation=scope.source, target_relation=scope.target
+            )
+            for guard in plan.type_guards:
+                proof = self._read_bound_aggregate(
+                    lease, scope, guard.sql, expected_columns=("type_check",)
+                )
+                if (
+                    proof.columns != ("type_check",)
+                    or proof.domains != (_NumericDomain.EXACT_INTEGER,)
+                    or len(proof.row) != 1
+                    or type(proof.row[0]) is not int
+                    or proof.row[0] != 1
+                ):
+                    raise _InvalidFailureEvidenceError("Invalid grouped type proof.")
+            proof = self._read_bound_aggregate(
+                lease, scope, plan.domain_guard.sql, expected_columns=("numeric_domain",)
+            )
+            domain = plan.domain_from_guard(proof)
+            fused = _acquire_grouped(
+                scope,
+                operations,
+                domain,
+                policy,
+                budget,
+                lambda sql: self._verified_reader(lease, scope, sql, describe=True),
+            )
+            if fused is None:
+                # No fused statement executed. Original primary path is unchanged.
+                summary = self._read_bound_aggregate(
+                    lease, scope, plan.final_query(domain).sql, expected_columns=plan.columns
+                )
+                fused = _GroupedEvidenceResult(domain, summary, (), 0, False)
+            self.verify_lease(lease, scope)
+            return fused
+        except (_RunStoppedError, _BoundSessionError):
+            self._invalidated = True
+            raise
+        except Exception:
+            self._invalidated = True
+            raise _BoundSessionError(
+                ADAPTER_QUERY_FAILED, "DuckDB grouped evidence acquisition failed."
             ) from None
 
     def _read_bound_aggregate(
