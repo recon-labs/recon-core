@@ -13,6 +13,7 @@ from recon_core.adapters import (
     Relation,
     SqlRenderer,
 )
+from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, _key_count_sql
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
 from recon_core.check_engine._bound_protocol import _BoundRunner
 from recon_core.check_engine._evidence import (
@@ -64,14 +65,6 @@ DUPLICATE_GRAIN_KEYS: Final = "RC_RUNTIME_DUPLICATE_GRAIN_KEYS"
 MISSING_KEYS: Final = "RC_RUNTIME_MISSING_KEYS"
 EXTRA_KEYS: Final = "RC_RUNTIME_EXTRA_KEYS"
 
-_EXPECTED_KEY_OPERATION_BY_CHECK_TYPE: Final[dict[str, dict[str, str]]] = {
-    "null_source_keys": {"type": "null_key", "side": "source"},
-    "null_target_keys": {"type": "null_key", "side": "target"},
-    "duplicate_source_keys": {"type": "duplicate_key", "side": "source"},
-    "duplicate_target_keys": {"type": "duplicate_key", "side": "target"},
-    "missing_keys": {"type": "key_diff", "direction": "source_minus_target"},
-    "extra_keys": {"type": "key_diff", "direction": "target_minus_source"},
-}
 _FAILURE_DIAGNOSTIC_BY_CHECK_TYPE: Final[dict[str, tuple[str, str]]] = {
     "null_source_keys": (NULL_GRAIN_KEYS, "Null grain-key check failed."),
     "null_target_keys": (NULL_GRAIN_KEYS, "Null grain-key check failed."),
@@ -684,9 +677,7 @@ def _render_key_safety_count_query(
             ),
         )
 
-    return (
-        f"select count(*) as failure_count\nfrom (\n{rendered_sql}\n) as recon_key_safety_failures"
-    )
+    return _key_count_sql(rendered_sql)
 
 
 def _key_failure_detail(

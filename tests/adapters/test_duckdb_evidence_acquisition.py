@@ -113,6 +113,7 @@ def _count(
         ("extra_keys", 1),
     ],
 )
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_pinned_native_key_evidence_conformance(
     database: Path, kind: str, total: int
 ) -> None:
@@ -149,6 +150,7 @@ def test_pinned_native_key_evidence_conformance(
 
 
 @pytest.mark.parametrize("classes", (("keys",), ("counts",), ("aggregates",)))
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_key_evidence_policy_suppresses_values_before_transport(
     database: Path, classes: tuple[str, ...]
 ) -> None:
@@ -180,6 +182,7 @@ def test_key_evidence_policy_suppresses_values_before_transport(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_native_key_candidate_row_cap_and_tiny_budget(database: Path) -> None:
     for row_cap, byte_cap, expected in ((1, 1048576, 1), (100, 1, 0)):
         session, lease = _session(database, "missing_keys")
@@ -209,6 +212,7 @@ def test_native_key_candidate_row_cap_and_tiny_budget(database: Path) -> None:
 
 
 @pytest.mark.parametrize("mismatch", ("foreign", "keys", "count", "before_count", "replay"))
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_key_evidence_requires_exact_existing_count_and_lease(
     database: Path, mismatch: str
 ) -> None:
@@ -238,6 +242,7 @@ def test_key_evidence_requires_exact_existing_count_and_lease(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_disabled_native_key_evidence_does_not_execute(database: Path) -> None:
     session, lease = _session(database, "missing_keys")
     policy = _parse_evidence_policy()
@@ -270,6 +275,7 @@ def test_disabled_native_key_evidence_does_not_execute(database: Path) -> None:
         [],
     ],
 )
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_native_candidate_rows_and_width_are_bounded(rows: list[tuple]) -> None:
     class Cursor:
         description = (("k0", "BIGINT"), ("s0", "INTEGER"))

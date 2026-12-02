@@ -26,6 +26,15 @@ capture_files:
     description: Parser, compiler, contract YAML, check-pack, typed-plan, and validation-default behavior.
 path_surface_routing:
   exact:
+    - path: src/recon_core/adapters/_key_runtime.py
+      surfaces:
+        - adapter_runtime
+        - sql_rendering
+        - typed_check_plan
+        - check_engine
+        - execution_result
+        - source_target_privacy
+        - evidence
     - path: src/recon_core/adapters/duckdb/_evidence_runtime.py
       surfaces:
         - adapter_runtime

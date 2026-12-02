@@ -9,6 +9,7 @@ from typing import Any
 
 from recon_core._run_control import _RunControl, _RunStoppedError
 from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
+from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
 from recon_core.adapters._local_resource_observation import (
     _LocalObservation,
     _observe_local_resources,
@@ -30,6 +31,7 @@ from recon_core.adapters._resource_scratch import (
     _create_check_scratch,
     _ScratchError,
 )
+from recon_core.adapters.duckdb._evidence_runtime import _acquire_key_candidates, _render_key_plan
 from recon_core.adapters.duckdb._native_resource_controls import (
     _apply_native_controls,
     _native_startup_config,
@@ -60,9 +62,16 @@ from recon_core.adapters.lifecycle import (
     ADAPTER_QUERY_FAILED,
 )
 from recon_core.adapters.models import QueryResult, Relation
+from recon_core.config._evidence_policy import _EvidencePolicy
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
+from recon_core.evidence._budget import _CheckEvidenceBudget
+from recon_core.evidence._models import (
+    _InvalidFailureEvidenceError,
+    _KeyEvidenceBatch,
+    _KeyEvidenceRequest,
+)
 
 # The lease binds the typed check family as well as the exact relations.
 _AGGREGATE_BINDING_OPERATIONS = frozenset({"sum_diff", "grouped_aggregate_diff"})
@@ -402,6 +411,7 @@ class _OwnedDuckDbSession:
         self._invalidated = False
         self._binding_attempted = False
         self._lease: _BindingLease | None = None
+        self._key_count_proof: tuple[str, int] | None = None
         self._transaction = False
         self._released = True
         self._native_released: bool | None = None
@@ -816,16 +826,64 @@ class _OwnedDuckDbSession:
     def _read_bound_query(
         self, lease: _BindingLease, scope: _BindingScope, query: str
     ) -> QueryResult:
+        self._key_count_proof = None
         try:
             reader = self._verified_reader(lease, scope, query)
             result = _read_bound_count_result(
                 reader, query, max_columns=3 if scope.operation == "row_count_diff" else 1
             )
             self.verify_lease(lease, scope)
+            if (
+                scope.operation in _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE
+                and result.columns == ("failure_count",)
+                and len(result.rows) == 1
+                and len(result.rows[0]) == 1
+                and type(result.rows[0][0]) is int
+                and result.rows[0][0] > 0
+            ):
+                self._key_count_proof = (query, result.rows[0][0])
             return result
         except Exception:
             self._invalidated = True
             raise
+
+    def _read_bound_key_evidence(
+        self,
+        lease: _BindingLease,
+        scope: _BindingScope,
+        request: _KeyEvidenceRequest,
+        policy: _EvidencePolicy,
+        budget: _CheckEvidenceBudget,
+    ) -> _KeyEvidenceBatch | None:
+        """Use only the same verified, positive key-failure count and lease."""
+        self.verify_lease(lease, scope)
+        proof = self._key_count_proof
+        self._key_count_proof = None
+        try:
+            plan = _render_key_plan(scope, request, policy)
+            if proof != (plan.count_sql, request.total):
+                raise _InvalidFailureEvidenceError("Key failure count proof does not match.")
+        except Exception:
+            self._invalidated = True
+            raise _proof_error() from None
+        try:
+            result = _acquire_key_candidates(
+                plan,
+                request.total,
+                policy,
+                budget,
+                lambda sql: self._verified_reader(lease, scope, sql),
+            )
+            self.verify_lease(lease, scope)
+            return result
+        except (_RunStoppedError, _BoundSessionError):
+            self._invalidated = True
+            raise
+        except Exception:
+            self._invalidated = True
+            raise _BoundSessionError(
+                ADAPTER_QUERY_FAILED, "DuckDB evidence acquisition failed."
+            ) from None
 
     def _read_bound_aggregate(
         self,
@@ -868,6 +926,7 @@ class _OwnedDuckDbSession:
         if self._cleanup is not None:
             return self._cleanup
         self._lease = None
+        self._key_count_proof = None
         self._invalidated = True
         diagnostics: list[Diagnostic] = []
         had_handles = self._connection is not None or self._guard is not None
