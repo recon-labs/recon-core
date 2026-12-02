@@ -181,6 +181,7 @@ captures:
     current_tests:
       - tests/config/test_evidence_policy.py::test_invalid_private_policy_is_safe
       - tests/config/test_evidence_policy.py::test_public_configuration_remains_closed
+      - tests/config/test_evidence_policy.py::test_disabled_policy_never_authorizes_any_class
       - tests/evidence/test_evidence_encoding.py::test_tagged_text_round_trips_without_formula_leading_cells
       - tests/evidence/test_evidence_encoding.py::test_unsupported_object_does_not_invoke_value_repr
       - tests/evidence/test_evidence_encoding.py::test_csv_row_accepts_only_preencoded_canonical_fields
