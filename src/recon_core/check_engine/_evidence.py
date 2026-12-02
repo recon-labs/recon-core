@@ -37,6 +37,7 @@ class _EvidenceCapture:
         self._check = check
         self._policy = policy
         self._detail: _FailureDetail | None = None
+        self._closed = False
 
     @property
     def policy(self) -> _EvidencePolicy:
@@ -61,12 +62,22 @@ class _EvidenceCapture:
     def enabled_for(self, check: LoadedCompiledCheck) -> bool:
         if check is not self._check:
             raise _InvalidFailureEvidenceError("Evidence check ownership does not match.")
-        return self.policy.failure_details is not _EvidenceRequirement.DISABLED
+        return not self._closed and self.policy.failure_details is not _EvidenceRequirement.DISABLED
 
     def record(self, check: LoadedCompiledCheck, detail: _FailureDetail) -> None:
         if not self.enabled_for(check) or self._detail is not None:
             raise _InvalidFailureEvidenceError("Evidence capture is not available.")
         self._detail = detail
+
+    def close(self, check: LoadedCompiledCheck) -> _FailureDetail | None:
+        """Consume pending values once; a closed capture cannot accept new facts."""
+        if self._closed or check is not self._check:
+            raise _InvalidFailureEvidenceError("Evidence capture ownership does not match.")
+        detail = self._detail
+        self._detail = None
+        self._budget = None
+        self._closed = True
+        return detail
 
 
 class _EvidenceOwner(Protocol):
