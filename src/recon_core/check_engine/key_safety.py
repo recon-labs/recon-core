@@ -255,9 +255,7 @@ def _evaluate_key_safety(
     if status is CheckStatus.FAIL:
         diagnostics = diagnostics + (_failure_diagnostic(check),)
         if bound and evidence is not None and evidence.enabled_for(check):
-            evidence.record(
-                check, _key_failure_detail(check, evidence.policy, total=parsed_result)
-            )
+            evidence.record(check, _key_failure_detail(check, evidence.policy, total=parsed_result))
     diagnostics = diagnostics + scan_budget_decision.diagnostics
 
     return CheckResult(

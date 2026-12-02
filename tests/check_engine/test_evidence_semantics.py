@@ -33,9 +33,9 @@ from recon_core.check_engine._evidence import (
 from recon_core.check_engine.aggregate import _compare_aggregate_result, _grouped_failure_detail
 from recon_core.check_engine.execution import _evaluate_row_count
 from recon_core.check_engine.key_safety import (
+    _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE,
     _evaluate_key_safety,
     _key_failure_detail,
-    _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE,
 )
 from recon_core.check_engine.models import CheckStatus
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
@@ -93,8 +93,12 @@ def _contract() -> LoadedCompiledContractArtifact:
     "row,classes,status,expected",
     [
         ((7, 9, -2), ("counts",), CheckStatus.FAIL, _SummaryUnit(7, 9, _OmittedValue.POLICY)),
-        ((7, 9, -2), ("differences",), CheckStatus.FAIL,
-         _SummaryUnit(_OmittedValue.POLICY, _OmittedValue.POLICY, -2)),
+        (
+            (7, 9, -2),
+            ("differences",),
+            CheckStatus.FAIL,
+            _SummaryUnit(_OmittedValue.POLICY, _OmittedValue.POLICY, -2),
+        ),
         ((7, 9, -2), ("keys",), CheckStatus.FAIL, None),
         ((7, 7, 0), ("counts",), CheckStatus.PASS, None),
         ((7, 9, 2), ("counts",), CheckStatus.ERROR, None),
@@ -120,13 +124,13 @@ def test_row_count_failure_facts_do_not_change_primary_result(
             row_count=1,
         )
 
-    args = dict(
-        renderer=DuckDbSqlRenderer(),
-        source_relation=Relation("s", "main"),
-        target_relation=Relation("t", "main"),
-        read=read,
-        bound=True,
-    )
+    args = {
+        "renderer": DuckDbSqlRenderer(),
+        "source_relation": Relation("s", "main"),
+        "target_relation": Relation("t", "main"),
+        "read": read,
+        "bound": True,
+    }
     adapter = DuckDbAdapter(connection=ConnectionConfig(name="warehouse", type="duckdb"))
     baseline = _evaluate_row_count(check, _contract(), adapter, **args)
     actual = _evaluate_row_count(check, _contract(), adapter, evidence=capture, **args)
@@ -157,14 +161,14 @@ def test_key_failure_unit_and_prerequisite_semantics(kind: str, count: int) -> N
         return QueryResult(columns=("failure_count",), rows=((count,),), row_count=1)
 
     adapter = DuckDbAdapter(connection=ConnectionConfig(name="warehouse", type="duckdb"))
-    kwargs = dict(
-        scan_budget_decision=ScanBudgetDecision(True, "bounded_local", "Allowed"),
-        renderer=DuckDbSqlRenderer(),
-        source_relation=Relation("s", "main"),
-        target_relation=Relation("t", "main"),
-        read=read,
-        bound=True,
-    )
+    kwargs = {
+        "scan_budget_decision": ScanBudgetDecision(True, "bounded_local", "Allowed"),
+        "renderer": DuckDbSqlRenderer(),
+        "source_relation": Relation("s", "main"),
+        "target_relation": Relation("t", "main"),
+        "read": read,
+        "bound": True,
+    }
     baseline = _evaluate_key_safety(check, _contract(), adapter, **kwargs)
     actual = _evaluate_key_safety(check, _contract(), adapter, evidence=capture, **kwargs)
     assert actual == baseline
@@ -190,15 +194,11 @@ def test_key_units_use_positional_identity_and_actual_occurrence_count(kind: str
         _check(kind), _policy("keys"), total=1, candidates=(candidate,), cap=1
     )
     assert detail.total_units is _OmittedValue.POLICY
-    assert detail.units == (
-        _KeyUnit(candidate.keys, _OmittedValue.POLICY if duplicate else None),
-    )
+    assert detail.units == (_KeyUnit(candidate.keys, _OmittedValue.POLICY if duplicate else None),)
     assert detail.coverage is _EvidenceCoverage.COMPLETE
     assert "private-key" not in repr(detail)
     assert "private-key" not in repr(candidate)
-    limited = _key_failure_detail(
-        _check(kind), _policy(), total=3, candidates=(candidate,), cap=1
-    )
+    limited = _key_failure_detail(_check(kind), _policy(), total=3, candidates=(candidate,), cap=1)
     assert limited.total_units == 3
     assert limited.coverage is _EvidenceCoverage.TRUNCATED
     if duplicate:
@@ -218,9 +218,7 @@ def test_key_units_use_positional_identity_and_actual_occurrence_count(kind: str
         ("extra_keys", _KeyCandidate((1, object()))),
     ],
 )
-def test_key_units_reject_malformed_native_candidates(
-    kind: str, candidate: _KeyCandidate
-) -> None:
+def test_key_units_reject_malformed_native_candidates(kind: str, candidate: _KeyCandidate) -> None:
     with pytest.raises(_InvalidFailureEvidenceError):
         _key_failure_detail(_check(kind), _policy(), total=1, candidates=(candidate,), cap=1)
 
@@ -228,12 +226,8 @@ def test_key_units_reject_malformed_native_candidates(
 def test_key_unit_cap_and_policy_omissions() -> None:
     check = _check("duplicate_source_keys")
     candidate = _KeyCandidate((1, "private-key"), 2)
-    detail = _key_failure_detail(
-        check, _policy("counts"), total=1, candidates=(candidate,), cap=1
-    )
-    assert detail.units == (
-        _KeyUnit((_OmittedValue.POLICY, _OmittedValue.POLICY), 2),
-    )
+    detail = _key_failure_detail(check, _policy("counts"), total=1, candidates=(candidate,), cap=1)
+    assert detail.units == (_KeyUnit((_OmittedValue.POLICY, _OmittedValue.POLICY), 2),)
     for candidates in ((), (candidate, candidate)):
         with pytest.raises(_InvalidFailureEvidenceError):
             _key_failure_detail(check, _policy(), total=1, candidates=candidates, cap=1)
@@ -249,15 +243,29 @@ def test_key_unit_cap_and_policy_omissions() -> None:
         ((None, 10, None), _NumericDomain.EXACT_INTEGER, "0", CheckStatus.FAIL),
         ((10, None, None), _NumericDomain.EXACT_INTEGER, "0", CheckStatus.FAIL),
         ((10, 8, 3), _NumericDomain.EXACT_INTEGER, "0", CheckStatus.ERROR),
-        ((Decimal("12345678901234567890.123"), Decimal("0.001"),
-          Decimal("12345678901234567890.122")), _NumericDomain.EXACT_DECIMAL, "0",
-         CheckStatus.FAIL),
-        ((0.3, 0.1, 0.3 - 0.1), _NumericDomain.NATIVE_FLOAT,
-         "0.19999999999999997", CheckStatus.FAIL),
-        ((0.3, 0.1, 0.3 - 0.1), _NumericDomain.NATIVE_FLOAT,
-         "0.19999999999999998", CheckStatus.PASS),
-        ((float("inf"), 1.0, float("inf")), _NumericDomain.NATIVE_FLOAT, "0",
-         CheckStatus.ERROR),
+        (
+            (
+                Decimal("12345678901234567890.123"),
+                Decimal("0.001"),
+                Decimal("12345678901234567890.122"),
+            ),
+            _NumericDomain.EXACT_DECIMAL,
+            "0",
+            CheckStatus.FAIL,
+        ),
+        (
+            (0.3, 0.1, 0.3 - 0.1),
+            _NumericDomain.NATIVE_FLOAT,
+            "0.19999999999999997",
+            CheckStatus.FAIL,
+        ),
+        (
+            (0.3, 0.1, 0.3 - 0.1),
+            _NumericDomain.NATIVE_FLOAT,
+            "0.19999999999999998",
+            CheckStatus.PASS,
+        ),
+        ((float("inf"), 1.0, float("inf")), _NumericDomain.NATIVE_FLOAT, "0", CheckStatus.ERROR),
     ],
 )
 def test_scalar_and_grouped_evidence_preserve_numeric_truth(
@@ -269,7 +277,11 @@ def test_scalar_and_grouped_evidence_preserve_numeric_truth(
     with localcontext() as context:
         context.prec = 2
         actual = _compare_aggregate_result(
-            check, _contract(), raw, domain=domain, tolerance=Decimal(tolerance),
+            check,
+            _contract(),
+            raw,
+            domain=domain,
+            tolerance=Decimal(tolerance),
             evidence=capture,
         )
     assert actual == _compare_aggregate_result(
@@ -285,12 +297,20 @@ def test_scalar_and_grouped_evidence_preserve_numeric_truth(
 
 
 def _candidate(
-    category: _GroupCategory, key: int, source: int | None, target: int | None,
+    category: _GroupCategory,
+    key: int,
+    source: int | None,
+    target: int | None,
     diff: int | None,
 ) -> _GroupedCandidate:
     return _GroupedCandidate(
-        (key,), category, category is not _GroupCategory.TARGET_ONLY,
-        category is not _GroupCategory.SOURCE_ONLY, source, target, diff,
+        (key,),
+        category,
+        category is not _GroupCategory.TARGET_ONLY,
+        category is not _GroupCategory.SOURCE_ONLY,
+        source,
+        target,
+        diff,
     )
 
 
@@ -306,15 +326,25 @@ def test_grouped_candidates_use_all_five_partitions_and_actual_tolerance() -> No
     )
     summary = (9, 1, 1, 1, 1, 5, 0, -9, 8)
     detail = _grouped_failure_detail(
-        summary, _NumericDomain.EXACT_INTEGER, Decimal(5), _policy(), rows,
-        key_count=1, cap=10,
+        summary,
+        _NumericDomain.EXACT_INTEGER,
+        Decimal(5),
+        _policy(),
+        rows,
+        key_count=1,
+        cap=10,
     )
     assert detail.coverage is _EvidenceCoverage.COMPLETE
     assert detail.total_units == 5
     assert tuple(unit.keys for unit in detail.units) == ((1,), (2,), (3,), (4,), (6,))
     truncated = _grouped_failure_detail(
-        summary, _NumericDomain.EXACT_INTEGER, Decimal(5), _policy(), rows,
-        key_count=1, cap=2,
+        summary,
+        _NumericDomain.EXACT_INTEGER,
+        Decimal(5),
+        _policy(),
+        rows,
+        key_count=1,
+        cap=2,
     )
     assert truncated.coverage is _EvidenceCoverage.TRUNCATED
     assert truncated.total_units is _OmittedValue.UNKNOWN
@@ -326,16 +356,23 @@ def test_grouped_candidates_use_all_five_partitions_and_actual_tolerance() -> No
     [
         ((2, 1, 0, 0, 0, 0, 1, None, None), ()),
         ((1, 1, 0, 0, 0, 0, 0, None, None), ()),
-        ((1, 0, 0, 0, 0, 1, 0, 2, 2),
-         (_candidate(_GroupCategory.VALID, 1, 5, 2, 2),)),
-        ((1, 0, 0, 0, 0, 1, 0, 2, 2),
-         (_candidate(_GroupCategory.VALID, 1, 4, 2, 2),
-          _candidate(_GroupCategory.VALID, 2, 4, 2, 2))),
-        ((1, 0, 0, 0, 0, 1, 0, 2, 2),
-         (_candidate(_GroupCategory.VALID, 1, 3, 2, 1),)),
-        ((1, 1, 0, 0, 0, 0, 0, None, None),
-         (replace(_candidate(_GroupCategory.SOURCE_ONLY, 1, 3, None, None),
-                  target_present=True),)),
+        ((1, 0, 0, 0, 0, 1, 0, 2, 2), (_candidate(_GroupCategory.VALID, 1, 5, 2, 2),)),
+        (
+            (1, 0, 0, 0, 0, 1, 0, 2, 2),
+            (
+                _candidate(_GroupCategory.VALID, 1, 4, 2, 2),
+                _candidate(_GroupCategory.VALID, 2, 4, 2, 2),
+            ),
+        ),
+        ((1, 0, 0, 0, 0, 1, 0, 2, 2), (_candidate(_GroupCategory.VALID, 1, 3, 2, 1),)),
+        (
+            (1, 1, 0, 0, 0, 0, 0, None, None),
+            (
+                replace(
+                    _candidate(_GroupCategory.SOURCE_ONLY, 1, 3, None, None), target_present=True
+                ),
+            ),
+        ),
     ],
 )
 def test_grouped_candidates_reject_invalid_summary_and_inconsistent_facts(
@@ -343,8 +380,13 @@ def test_grouped_candidates_reject_invalid_summary_and_inconsistent_facts(
 ) -> None:
     with pytest.raises(_InvalidFailureEvidenceError):
         _grouped_failure_detail(
-            summary, _NumericDomain.EXACT_INTEGER, Decimal(0), _policy(), candidates,
-            key_count=1, cap=1,
+            summary,
+            _NumericDomain.EXACT_INTEGER,
+            Decimal(0),
+            _policy(),
+            candidates,
+            key_count=1,
+            cap=1,
         )
 
 
@@ -352,7 +394,9 @@ def test_grouped_summary_is_not_a_failure_example_without_candidates() -> None:
     check = _check("grouped_aggregate_diff")
     capture = _EvidenceCapture(check, _policy())
     domain = _NumericDomain.EXACT_INTEGER
-    summary = _AggregateQueryResult(_SUMMARY_COLUMNS, (domain,) * 9, (1, 1, 0, 0, 0, 0, 0, None, None))
+    summary = _AggregateQueryResult(
+        _SUMMARY_COLUMNS, (domain,) * 9, (1, 1, 0, 0, 0, 0, 0, None, None)
+    )
     result = _compare_aggregate_result(
         check, _contract(), summary, domain=domain, tolerance=Decimal(0), evidence=capture
     )
@@ -360,13 +404,125 @@ def test_grouped_summary_is_not_a_failure_example_without_candidates() -> None:
     assert capture.detail is None or capture.detail.units == ()
 
 
-def test_disabled_or_unbound_capture_never_retains_values() -> None:
+def test_disabled_capture_never_retains_values() -> None:
     check = _check("sum_diff")
     capture = _EvidenceCapture(check, _parse_evidence_policy())
     domain = _NumericDomain.EXACT_INTEGER
     result = _compare_aggregate_result(
-        check, _contract(), _AggregateQueryResult(_SCALAR_COLUMNS, (domain,) * 3, (5, 2, 3)),
-        domain=domain, tolerance=Decimal(0), evidence=capture
+        check,
+        _contract(),
+        _AggregateQueryResult(_SCALAR_COLUMNS, (domain,) * 3, (5, 2, 3)),
+        domain=domain,
+        tolerance=Decimal(0),
+        evidence=capture,
+    )
+    assert result.status is CheckStatus.FAIL
+    assert capture.detail is None
+
+def test_grouped_native_float_threshold_and_policy_omissions() -> None:
+    domain = _NumericDomain.NATIVE_FLOAT
+    difference = 0.3 - 0.1
+    candidate = _GroupedCandidate(
+        ("sensitive-group",), _GroupCategory.VALID, True, True, 0.3, 0.1, difference
+    )
+    summary = (1, 0, 0, 0, 0, 1, 0, difference, difference)
+    detail = _grouped_failure_detail(
+        summary,
+        domain,
+        Decimal("0.19999999999999997"),
+        _policy("differences"),
+        (candidate,),
+        key_count=1,
+        cap=1,
+    )
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+    assert detail.total_units is _OmittedValue.POLICY
+    unit = detail.units[0]
+    assert unit.keys == (_OmittedValue.POLICY,)
+    assert unit.category is _GroupCategory.OUTSIDE_TOLERANCE
+    assert unit.source is _OmittedValue.POLICY
+    assert unit.target is _OmittedValue.POLICY
+    assert unit.difference == difference
+    assert "sensitive-group" not in repr(detail)
+    assert "sensitive-group" not in repr(candidate)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _grouped_failure_detail(
+            summary,
+            domain,
+            Decimal("0.19999999999999998"),
+            _policy(),
+            (candidate,),
+            key_count=1,
+            cap=1,
+        )
+
+
+def test_key_width_omission_does_not_establish_a_null_key() -> None:
+    check = _check("null_source_keys")
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _key_failure_detail(
+            check,
+            _policy(),
+            total=1,
+            candidates=(_KeyCandidate((_OmittedValue.WIDTH, "non-null")),),
+            cap=1,
+        )
+    detail = _key_failure_detail(
+        check,
+        _policy("keys"),
+        total=1,
+        candidates=(_KeyCandidate((None, _OmittedValue.WIDTH)),),
+        cap=1,
+    )
+    assert detail.units == (_KeyUnit((None, _OmittedValue.WIDTH)),)
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+
+
+def test_pending_capture_is_bound_to_original_check_instance() -> None:
+    check = _check("sum_diff")
+    capture = _EvidenceCapture(check, _policy())
+    domain = _NumericDomain.EXACT_INTEGER
+    raw = _AggregateQueryResult(_SCALAR_COLUMNS, (domain,) * 3, (5, 2, 3))
+    with pytest.raises(_InvalidFailureEvidenceError, match="ownership"):
+        _compare_aggregate_result(
+            replace(check),
+            _contract(),
+            raw,
+            domain=domain,
+            tolerance=Decimal(0),
+            evidence=capture,
+        )
+    assert capture.detail is None
+    result = _compare_aggregate_result(
+        check, _contract(), raw, domain=domain, tolerance=Decimal(0), evidence=capture
+    )
+    assert result.status is CheckStatus.FAIL
+    with pytest.raises(_InvalidFailureEvidenceError, match="not available"):
+        _compare_aggregate_result(
+            check, _contract(), raw, domain=domain, tolerance=Decimal(0), evidence=capture
+        )
+
+
+def test_unbound_row_count_never_retains_private_evidence() -> None:
+    check = _check("row_count_diff")
+    capture = _EvidenceCapture(check, _policy())
+
+    def read(sql: str) -> QueryResult:
+        return QueryResult(
+            columns=("source_row_count", "target_row_count", "row_count_diff"),
+            rows=((5, 2, 3),),
+            row_count=1,
+        )
+
+    result = _evaluate_row_count(
+        check,
+        _contract(),
+        DuckDbAdapter(connection=ConnectionConfig(name="warehouse", type="duckdb")),
+        renderer=DuckDbSqlRenderer(),
+        source_relation=Relation("s", "main"),
+        target_relation=Relation("t", "main"),
+        read=read,
+        evidence=capture,
     )
     assert result.status is CheckStatus.FAIL
     assert capture.detail is None

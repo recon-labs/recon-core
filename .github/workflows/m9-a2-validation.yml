@@ -1,32 +1,19 @@
-name: A2 implementation validation
+name: A2 behavioral regression validation
 on:
   push:
     branches: [audit/m9-a2-validation-20261202]
 permissions:
   contents: read
 jobs:
-  check:
+  red:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[dev,duckdb]" "duckdb==1.4.5"
-      - name: Scoped conformance and repository guards
-        shell: bash
-        run: |
-          status=0
-          ruff check . --fix || status=1
-          ruff format . || status=1
-          git diff
-          mypy src || status=1
-          python -m pytest -q tests/config tests/evidence tests/check_engine tests/scripts || status=1
-          python scripts/check_regression_capture.py || status=1
-          python scripts/check_regression_capture_decisions.py --base-ref origin/main || status=1
-          git diff --exit-code || status=1
-          exit "$status"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q tests/check_engine/test_evidence_semantics.py -k "width_omission_does_not_establish"

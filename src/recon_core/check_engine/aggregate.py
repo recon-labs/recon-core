@@ -333,21 +333,34 @@ def _group_candidate_partition(
         for value in (candidate.source, candidate.target, candidate.difference)
     )
     if candidate.category is _GroupCategory.SOURCE_ONLY:
-        if candidate.source_present and not candidate.target_present and target is None:
-            if diff is None:
-                return 0, True
+        if (
+            candidate.source_present
+            and not candidate.target_present
+            and target is None
+            and diff is None
+        ):
+            return 0, True
     elif candidate.category is _GroupCategory.TARGET_ONLY:
-        if candidate.target_present and not candidate.source_present and source is None:
-            if diff is None:
-                return 1, True
+        if (
+            candidate.target_present
+            and not candidate.source_present
+            and source is None
+            and diff is None
+        ):
+            return 1, True
     elif candidate.source_present and candidate.target_present:
         if candidate.category is _GroupCategory.NULL_MISMATCH:
             if (source is None) != (target is None) and diff is None:
                 return 2, True
-        elif candidate.category is _GroupCategory.VALID:
-            if source is not None and target is not None and diff is not None and diff != 0:
-                failed = _scalar_comparison((source, target, diff), domain, tolerance)
-                return (3 if diff < 0 else 4), failed is CheckStatus.FAIL
+        elif (
+            candidate.category is _GroupCategory.VALID
+            and source is not None
+            and target is not None
+            and diff is not None
+            and diff != 0
+        ):
+            failed = _scalar_comparison((source, target, diff), domain, tolerance)
+            return (3 if diff < 0 else 4), failed is CheckStatus.FAIL
     raise _InvalidFailureEvidenceError("Invalid grouped candidate classification.")
 
 
@@ -416,9 +429,7 @@ def _grouped_failure_detail(
             )
             source = _authorized_value(candidate.source, policy, _EvidenceClass.AGGREGATES)
             target = _authorized_value(candidate.target, policy, _EvidenceClass.AGGREGATES)
-            difference = _authorized_value(
-                candidate.difference, policy, _EvidenceClass.DIFFERENCES
-            )
+            difference = _authorized_value(candidate.difference, policy, _EvidenceClass.DIFFERENCES)
             if _has_value((*keys, source, target, difference)):
                 category = (
                     _GroupCategory.OUTSIDE_TOLERANCE
@@ -911,7 +922,11 @@ def _evaluate_aggregate(
             "Aggregate query failed before a trustworthy result was produced.",
         )
     result = _compare_aggregate_result(
-        check, contract, final, domain=domain, tolerance=tolerance,
+        check,
+        contract,
+        final,
+        domain=domain,
+        tolerance=tolerance,
         evidence=evidence if bound else None,
     )
     return replace(
