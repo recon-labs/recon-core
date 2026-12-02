@@ -250,3 +250,143 @@ and M8.3 snapshot. M9.2 depends on M9.1 and does not acquire or rerun native
 data. This is a recommendation only: the exact split, assignments, BDD, tests,
 ADR, public contract and implementation authorization remain to be approved.
 M9.5/M10 and future owners unchanged.
+
+
+## Engineering resolutions and maintainer decision checkpoint (2026-12-02)
+
+Status: proposed, not approved design or production implementation. This
+section supersedes the earlier combined-count optimization candidate. The
+technical investigation is separate from product choices below; no question
+is treated as approved simply because a probe passed.
+
+### Additional native evidence
+
+The second isolated validation branch
+`audit/m9-renderer-publication-20261202` uses the exact M8.3 product
+baseline 334f00f and one temporary workflow. All four maintained DuckDB pins
+on Linux, plus 1.4.5 on Windows and macOS, are represented. No actual Recon
+run-service integration or production code change is claimed.
+
+| Run | Exact probe commit | Outcome and scope |
+| --- | --- | --- |
+| 46862746821 | f735f1fd157084213c28d11fe9ca5823a7ad7f2f | 6/6; 696 assertions. Actual renderer SQL, representative key/scalar/grouped results, timing, fixed-path reference counterexample, unique bundles and typed CSV text encoding. |
+| 46863026167 | a219c21a2262b93d44ead2ffd9fdc462f70c86e3 | 6/6; 1110 assertions, includes previous cases. Grouped signed-extrema candidates, width suppression and actual M8 writer serialization failure. |
+| 46863307066 | fbaa823a5151eb6cc9cf44bc29389d8cb676cf87 | 0/6. Five fixture Path/string construction failures; Windows instead hit DuckDB INTERNAL Error: Attempted to access index 0 within vector of size 0, at the combined count-window/detail statement. This is not a known Core baseline regression or a proven engine root cause. |
+| 46863503350 | ea9009fd6d927107f52c68546773db358ff516a4 | 6/6; 1158 assertions after fixture correction. Protected stage/file primitives, rename identity and pre-pointer abrupt exit. A subsequent success does not invalidate the prior native failure. |
+| 46868540879 | 4b76a0a1a456914070631e23c723f8904a978250 | 5/6 successful, 1933 log-verified assertions at this checkpoint; probe (macos-15, 1.4.5, 3.12): queued. Reject combined window query; repeat separate key detail on two scales; single materialized classified relation for authoritative grouped summary plus bounded candidates. |
+
+All figures are synthetic feasibility, with overlapping assertions across runs.
+The renderer SQL fixture inspected exact rendered CTE text to derive a probe
+candidate; string surgery, unrestricted SQL and generic fetchall are not
+proposed production techniques. The actual bound lease, result transport,
+invocation and writer pipeline still need implementation-time proof.
+
+### Engineering conclusions (proposed constraints, not new public behavior)
+
+E1. Do not introduce the combined count-window key query. It was faster in
+the small scale fixture (Linux 1.4.5 200k rows per relation, median 35.7 ms
+separate versus 20.3 ms combined, 2 threads and 128 MB managed-memory
+setting), but the Windows failure invalidates the compatibility claim.
+Preserve the exact existing count and guards. If explicit evidence policy
+allows, retrieve bounded examples of the same failure relation in the same
+verified transaction. Count remains authoritative; no re-query after release,
+automatic fallback on native failure, implicit type cast, or change to
+prerequisite/duplicate/null semantics. No additional native query when
+detail disabled or check blocked. Measure incremental work, not just timing.
+
+E2. Scalar summaries use the already validated numeric/count facts, not a
+second scan. Grouped SUM must not compare two independently evaluated
+floating aggregates: the same snapshot does not guarantee the same
+floating reduction order. A candidate single statement materializes the
+classified relation once and yields the complete existing nine-field
+summary plus bounded typed detail candidates. Summary and details must
+derive from the same evaluation; core retains the exact tolerance rule and
+invalid-numeric precedence. No SQL conversion of authored Decimal
+tolerance to DOUBLE (counterexample: native 0.3-0.1 versus
+Decimal('0.19999999999999997')). Signed extrema candidates from each sign
+partition and bounded prefixes from source-only, target-only and null-
+mismatch partitions allow Core to classify at most 5*(N+1) candidates and
+detect whether more than N failed groups exist, without a native approximate
+tolerance filter. This is a candidate proof for the tested fixtures, not an
+approved transport protocol or proof of all types/size/scale. Materialization
+can increase intermediate work/spill; it needs workload, native fault and
+full supported-pin proof. If no trustworthy evidence can be obtained,
+report it unavailable according to the approved policy, not fabricated
+or re-evaluated. M9.5 owns the existing collation correction.
+
+E3. Bounded rows do not bound bytes or native work. Suppress over-width and
+unsupported values explicitly before crossing native transport, distinguish
+omitted from null, preserve exact type/value encoding and never use lossy
+normalization as identity. Budget intermediate native work via existing
+controls and admission, per-cell/record and total transported bytes, bounded
+invocation memory, serialized output and storage. No universal physical
+resource promise; unknown remains unknown. Calibrate configurable limits,
+no unapproved database-size cap or hidden sampling.
+
+E4. Fixed report paths can make a result reference another run's evidence.
+Use exclusive invocation-specific names based on validated IDs/ordinals,
+not raw identifiers; publish only complete verified files, then commit the
+authoritative JSON reference last. Publication is not a multi-file
+transaction or power-loss durability guarantee. A unique directory may
+remain unreferenced after abrupt exit; never treat existence as current.
+Do not remove another invocation's files or sweep unknown residue.
+Retention and path-root policy require maintainer decision below.
+
+E5. Reuse narrowly scoped existing filesystem primitives for verified
+directory/file identity, redirect rejection and private access protections.
+POSIX 0700/0600, Darwin no granting ACL, protected Windows DACL and file
+verification were feasible. Extract only appropriate generic primitives
+if needed; do not reuse the native session scratch lifecycle as a durable
+evidence writer. The probe did not prove race-free no-clobber directory
+rename, hostile filesystem security, or complete cross-root batch failure
+handling. Use exclusive directory ownership and refuse unverified entries;
+test actual failure/overlap/permissions in the approved product design.
+
+E6. Context-specific safe HTML escaping and reversible tagged CSV cells
+are the candidate encoding boundary. Quoting alone does not prevent
+spreadsheet formula interpretation; no universal spreadsheet-safety
+guarantee. Distinguish empty text, null, omitted and exact large numbers.
+Never render raw values into HTML, terminal, JSON, diagnostics or logs
+merely because local CSV export is opted in. See Q3/Q8 for exact public
+policy approval. Keep evidence coverage separate from comparison coverage
+and loaded-plan completeness. Do not add a new sample/selector mode.
+
+### Open questions requiring maintainer decisions
+
+| ID | Product/design decision | Recommendation (not approved) |
+| --- | --- | --- |
+| Q1 | M9 split | M9.1 private acquisition/policy, M9.2 local publication/finalization, then existing mandatory M9.5 and M10. |
+| Q2 | Default outputs | Preserve M8.3: local result JSON on by default, HTML and failure CSV explicitly enabled. No extra scan or sensitive file by default. |
+| Q3 | Sensitive export | Explicit separate allowlist for keys/group identities, counts, aggregate values and differences. Export only supported typed failure-unit fields to protected CSV; structural HTML/JSON/CLI remain value-free. No full rows, relation names, SQL, credentials, raw exceptions or profile values in M9. |
+| Q4 | Requiredness | Explicit optional/required/disabled writer policy; optional failures warn, required failures produce runtime error subject to existing validation/configuration precedence. Distinct primary comparison and command outcome; disabled is not failure. Budget/truncation per approved contract is not itself writer failure. |
+| Q5 | Terminal-only | Explicit opt-in supported now: no durable run-result or evidence files, no default change. Do not touch prior local snapshots in terminal-only mode; terminal states that no current snapshot was written. Future sink-only/table modes remain unsupported. |
+| Q6 | Retention | Explicitly allow immutable per-invocation local evidence bundles when enabled; current JSON references only its invocation. Document manual cleanup and disk growth, no automatic foreign-file sweep, history database or retention service. Prior evidence is never current merely because it exists. |
+| Q7 | Compatibility | Bump run-result artifact version to 2 for changed reference/status contract; preserve prior meanings and all other artifact versions, document v1/v2 reader behavior. No silent mutation of closed v1 fields or duplicate result output. |
+| Q8 | Format | Versioned exact reversible typed CSV cells with safe literal tag, not lossy spreadsheet formatting; HTML for readable structural summary. Null/omitted/text and exact numeric distinctions explicit; formula canaries mandatory. |
+| Q9 | Budgets | Configurable finite per-check and per-run row/byte limits for explicit detail, independent native work controls. Engineer calibrated useful defaults and disclose omissions; user need not choose arbitrary byte figures. No change to primary admission policy. |
+| Q10 | Unsupported evidence | Preserve all nine comparison families. If a permitted key/value type or native detail path cannot safely export, report unavailable/omitted with actionable safe explanation, not a fallback or change in reconciliation semantics. Requiredness follows Q4. Do not claim that all comparison-supported types can be exported. |
+| Q11 | Configured destinations | Honor existing target-path for JSON and failure bundles, report-path for HTML bundles; relative typed root+path references rather than absolute paths. Validate both roots and complete batch before writing; no inferred remote sink or global lock. Cross-root publication is not atomic; JSON remains authoritative. |
+
+No final default numbers, config syntax, type whitelist or artifact field
+schema are locked. Once the user confirms these product choices, complete
+measured evidence workload/transport proof and exact acceptance, BDD and
+responsibility map before design approval. A high-risk design cannot be
+approved solely on this draft.
+
+### Split assignment draft (implementation-bearing, approval pending)
+
+| Work | Owner | Gates and decisions | Required exit proof |
+| --- | --- | --- | --- |
+| A1 typed policy and preparation | M9.1 config/service | Q2-Q4/Q9/Q10, 3F2/6/4L | strict validation, safe provenance/defaults, disabled no extra execution, budget boundaries, no future sink config |
+| A2 failure-unit semantics and admission | M9.1 engine/bound runner | E1/E2, 1A/4I/4P/4Q | exact nine-family existing comparison semantics, blocked/no-scan, lease/type/domain guards, duplicate/null and presence units |
+| A3 bounded acquisition and typed candidate validation | M9.1 adapter and engine | E1-E3, R1-R10/T1-T10, 4O/8C | summary authority, same evaluated grouped values, exact tolerance, width/byte/row/cumulative limits, malformed/unsupported, native pins/resource/stop proof |
+| A4 private invocation handoff | M9.1 service | 5/6, Q3/Q4/Q10 | seal and cleanup, no untrusted evidence, failure/omission facts, privacy canaries, no new durable files or v1 change |
+| B1 local writer policy and batch preflight | M9.2 service/artifacts | Q2/Q4/Q5/Q6/Q9/Q11, 5A/5E/6 | disabled/terminal-only/required/optional, root/identity checks, complete batch, no stale current output |
+| B2 format writers | M9.2 evidence/artifacts | Q3/Q8, 3F2/6, E5/E6 | bounded CSV and static HTML, exact typed encoding, injection/secret/path/permissions tests |
+| B3 publication and reference contract | M9.2 artifact writer and projection | Q6/Q7/Q11, 1/5/5E, E4 | versioned closed contract, relative validated refs, overlap/fault/abrupt-exit/cleanup, no dangling current links or history mechanism |
+| B4 CLI/final outcome and cumulative compatibility | M9.2 finalizer/CLI | Q4/Q5/Q7/Q10, 3F2/5/6 | preserved primary status, final exit, safe diagnostics, exact head platform and standard CI, regression carryover and full review-fix |
+
+D1-D8 remain covered across A/B; no separate documentation milestone.
+R/T families and future selector/sink/retention/type owners remain in
+place. Exact test nodes, BDD, complete assignment/orphan check, public ADR,
+compatibility and roadmap changes will be finalized after the choices.
