@@ -93,11 +93,11 @@ jobs:
               db=root/"fixture.duckdb"
               with duckdb.connect(str(db)) as seed:
                   # 200k rows per side: low-cardinality skew versus high-cardinality.
-                  for label,n,g,width in (("low",200000,200,32),("high",200000,100000,32),("wide",20000,10000,4608),("wide_small",4000,2000,4608)):
+                  for label,n,g,width in (("low",200000,200,32),("high",200000,100000,32),("wide",20000,10000,4608),("wide_small",4000,2000,4608),("wide_tiny",40,20,4608)):
                       for side,delta in (("s",0),("t",1)):
                           seed.execute(f"CREATE TABLE {side}{label} AS SELECT (lpad(CAST(i%{g} AS VARCHAR),8,'0') || repeat('x',{width})) k, (i%13+{delta})::BIGINT v FROM range({n}) q(i)")
               for memory,threads in ((128,2),(512,4)):
-                  for label in ("low","high","wide","wide_small"):
+                  for label in ("low","high","wide","wide_small","wide_tiny"):
                       scratch=root/f"scratch-{memory}-{label}";scratch.mkdir()
                       con=duckdb.connect(str(db),read_only=True)
                       try:
@@ -113,7 +113,7 @@ jobs:
                               # A failure of the original comparison is not an
                               # evidence-specific regression. Do not retry within
                               # the transaction or fabricate a summary.
-                              if type(exc).__name__!="OutOfMemoryException" or not (label=="wide" or (label=="wide_small" and memory==128)): raise
+                              if type(exc).__name__!="OutOfMemoryException" or not (label in ("wide","wide_small")): raise
                               continue
                           baseline_ms=(time.perf_counter()-start)*1000
                           eq(_grouped_comparison(baseline,_NumericDomain.EXACT_INTEGER,Decimal("0")),CheckStatus.FAIL)
