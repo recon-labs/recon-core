@@ -295,7 +295,6 @@ def _grouped_classification(
     )
 
 
-
 def _grouped_summary_projection() -> str:
     categories = (
         "source_only",
@@ -322,7 +321,5 @@ def _grouped_summary_projection() -> str:
 def _grouped_summary(
     ctes: str, keys: tuple[str, ...], *, floating: bool, bound_grouped: bool
 ) -> str:
-    classified = _grouped_classification(
-        ctes, keys, floating=floating, bound_grouped=bound_grouped
-    )
+    classified = _grouped_classification(ctes, keys, floating=floating, bound_grouped=bound_grouped)
     return f"{classified}\nselect\n{_grouped_summary_projection()}\nfrom classified"
