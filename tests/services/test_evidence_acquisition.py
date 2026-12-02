@@ -246,6 +246,7 @@ def test_prerequisite_execution_order_charges_budget_but_seals_plan_order(projec
     assert outcome.evidence.records[0].detail.units
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_pending_capture_cannot_outlive_handoff(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -269,6 +270,7 @@ def test_pending_capture_cannot_outlive_handoff(
             capture.record(check, _FailureDetail(1, (), _EvidenceCoverage.UNKNOWN))
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_cancel_before_retention_commit(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     event = Event()
     retain = handoff_module._retain_check_detail
@@ -294,6 +296,7 @@ def test_cancel_before_retention_commit(project: Path, monkeypatch: pytest.Monke
     assert calls == 2
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_handoff_rejects_foreign_duplicate_and_unconfirmed_capture(project: Path) -> None:
     loaded = CompiledCheckLoader().load(project / "target")
     assert loaded.succeeded
@@ -336,6 +339,7 @@ def test_handoff_rejects_foreign_duplicate_and_unconfirmed_capture(project: Path
         ("duplicate_source_keys", 1, _KeyUnit((1,), None)),
     ),
 )
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_retention_rejects_invalid_typed_unit(kind: str, key_count: int, unit: Any) -> None:
     with pytest.raises(_InvalidFailureEvidenceError):
         _retain_check_detail(
@@ -350,6 +354,7 @@ def test_retention_rejects_invalid_typed_unit(kind: str, key_count: int, unit: A
         )
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_retention_exact_escaped_byte_boundary() -> None:
     invocation_id = "run-" + "1" * 32
     value = '=value,"' + chr(0) + "é"

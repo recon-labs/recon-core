@@ -5,6 +5,7 @@ Pure encoding only: no files, execution, public projection or writer lifecycle.
 
 import re
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from enum import StrEnum
 
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
@@ -85,6 +86,23 @@ def _field(value: _EvidenceValue, policy: _EvidencePolicy, kind: _EvidenceClass)
     return encoded
 
 
+def _numeric_field(
+    value: _EvidenceValue,
+    policy: _EvidencePolicy,
+    kind: _EvidenceClass,
+    *,
+    integer: bool = False,
+    minimum: int | None = None,
+) -> str:
+    if type(value) is not _OmittedValue:
+        if integer:
+            if type(value) is not int or (minimum is not None and value < minimum):
+                raise _invalid()
+        elif type(value) not in (int, Decimal, float, type(None)):
+            raise _invalid()
+    return _field(value, policy, kind)
+
+
 def _unit_fields(
     check_type: str,
     unit: _SummaryUnit | _KeyUnit | _GroupUnit,
@@ -98,10 +116,12 @@ def _unit_fields(
             _EvidenceClass.COUNTS if check_type == "row_count_diff" else _EvidenceClass.AGGREGATES
         )
         values = (unit.source, unit.target, unit.difference)
+        counts = check_type == "row_count_diff"
+        minimum = 0 if counts else None
         fields = (
-            _field(unit.source, policy, operand_class),
-            _field(unit.target, policy, operand_class),
-            _field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
+            _numeric_field(unit.source, policy, operand_class, integer=counts, minimum=minimum),
+            _numeric_field(unit.target, policy, operand_class, integer=counts, minimum=minimum),
+            _numeric_field(unit.difference, policy, _EvidenceClass.DIFFERENCES, integer=counts),
         )
     elif check_type in _KEY_TYPES and type(unit) is _KeyUnit:
         if type(unit.keys) is not tuple or len(unit.keys) != key_count:
@@ -109,7 +129,11 @@ def _unit_fields(
         fields = tuple(_field(value, policy, _EvidenceClass.KEYS) for value in unit.keys)
         values = unit.keys
         if check_type.startswith("duplicate_"):
-            fields += (_field(unit.occurrences, policy, _EvidenceClass.COUNTS),)
+            fields += (
+                _numeric_field(
+                    unit.occurrences, policy, _EvidenceClass.COUNTS, integer=True, minimum=2
+                ),
+            )
             values += (unit.occurrences,)
         elif unit.occurrences is not None:
             raise _invalid()
@@ -124,9 +148,9 @@ def _unit_fields(
         fields = tuple(_field(value, policy, _EvidenceClass.KEYS) for value in unit.keys)
         fields += (
             unit.category.value,
-            _field(unit.source, policy, _EvidenceClass.AGGREGATES),
-            _field(unit.target, policy, _EvidenceClass.AGGREGATES),
-            _field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
+            _numeric_field(unit.source, policy, _EvidenceClass.AGGREGATES),
+            _numeric_field(unit.target, policy, _EvidenceClass.AGGREGATES),
+            _numeric_field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
         )
         values = (*unit.keys, unit.source, unit.target, unit.difference)
     else:
@@ -158,6 +182,12 @@ def _retain_check_detail(
         or re.fullmatch(r"run-[0-9a-f]{32}", invocation_id) is None
         or type(check_ref) is not int
         or check_ref < 1
+        or type(check_type) is not str
+        or type(policy) is not _EvidencePolicy
+        or type(rows) is not int
+        or not 0 <= rows <= min(policy.limits.rows_per_check, policy.limits.rows_per_run)
+        or type(available_bytes) is not int
+        or not 0 <= available_bytes <= min(policy.limits.bytes_per_check, policy.limits.bytes_per_run)
         or type(detail) is not _FailureDetail
         or type(detail.coverage) is not _EvidenceCoverage
         or type(detail.units) is not tuple
@@ -166,6 +196,13 @@ def _retain_check_detail(
             or type(detail.total_units) is _OmittedValue
         )
         or (type(detail.total_units) is int and len(detail.units) > detail.total_units)
+        or (
+            detail.coverage is _EvidenceCoverage.COMPLETE
+            and (
+                not detail.units
+                or (type(detail.total_units) is int and len(detail.units) != detail.total_units)
+            )
+        )
     ):
         raise _invalid()
     columns = _header(check_type, key_count)

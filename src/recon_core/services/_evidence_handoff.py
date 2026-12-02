@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from recon_core._run_control import _RunControl
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledChecksArtifact
 from recon_core.check_engine._evidence import _EvidenceCapture
 from recon_core.check_engine.models import CheckResult, CheckStatus, RunResult
@@ -50,9 +51,12 @@ class _EvidenceHandoff:
         invocation_id: str,
         policy: _EvidencePolicy,
         artifacts: tuple[LoadedCompiledChecksArtifact, ...],
+        *,
+        control: _RunControl | None = None,
     ) -> None:
         self._invocation_id = invocation_id
         self._policy = policy
+        self._control = control
         checks = tuple(check for artifact in artifacts for check in artifact.checks)
         self._checks = {check.id: (ordinal, check) for ordinal, check in enumerate(checks, 1)}
         if len(self._checks) != len(checks):
@@ -62,6 +66,9 @@ class _EvidenceHandoff:
         self._seen: set[str] = set()
         self._records: dict[int, tuple[CheckResult, _RetainedCheckEvidence]] = {}
         self._sealed = False
+
+    def _stopped(self) -> bool:
+        return self._control is not None and self._control.observe() is not None
 
     def begin(self, check: LoadedCompiledCheck) -> _EvidenceCapture:
         entry = self._checks.get(check.id)
@@ -109,10 +116,11 @@ class _EvidenceHandoff:
         ):
             raise _InvalidFailureEvidenceError("Evidence allocation ownership does not match.")
         try:
-            if result is None or active.confirmed_result is not result:
+            pending = capture.close(check)
+            if result is None or active.confirmed_result is not result or self._stopped():
                 active.budget.finish(rows=0, encoded_bytes=0)
                 return
-            detail = capture.detail or _unavailable_detail(self._policy)
+            detail = pending or _unavailable_detail(self._policy)
             rows, _, encoded = active.budget.remaining
             try:
                 record = _retain_check_detail(
@@ -125,6 +133,9 @@ class _EvidenceHandoff:
                     rows=rows,
                     available_bytes=encoded,
                 )
+                if self._stopped():
+                    active.budget.finish(rows=0, encoded_bytes=0)
+                    return
                 active.budget.finish(
                     rows=len(record.detail.units), encoded_bytes=record.encoded_bytes
                 )
@@ -132,6 +143,8 @@ class _EvidenceHandoff:
                 # Retention never upgrades uncertain transport or malformed
                 # evidence to a value. Primary comparison remains authoritative.
                 active.budget.finish(rows=0, encoded_bytes=0)
+                if self._stopped():
+                    return
                 record = _RetainedCheckEvidence(
                     active.ordinal,
                     check.check_type,
@@ -148,6 +161,7 @@ class _EvidenceHandoff:
             raise _InvalidFailureEvidenceError("Evidence invocation is already sealed.")
         self._sealed = True
         if self._active is not None:
+            self._active.capture.close(self._active.check)
             self._active.budget.finish(rows=0, encoded_bytes=0)
             self._active = None
             complete = False

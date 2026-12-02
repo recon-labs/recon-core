@@ -323,7 +323,7 @@ class RunService:
             and self.adapter_registry is None
         ):
             invocation.evidence_owner = _EvidenceHandoff(
-                invocation.run_id, policy, load_result.artifacts
+                invocation.run_id, policy, load_result.artifacts, control=invocation.control
             )
         invocation.stage = _RunStage.RUNTIME_SETUP
         if invocation.observe_stop() is not None:
