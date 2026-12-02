@@ -316,7 +316,9 @@ class RunService:
             type(policy) is _EvidencePolicy
             and policy.failure_details is not _EvidenceRequirement.DISABLED
             and type(loader) is CompiledCheckLoader
-            and (self.contract_loader is None or type(self.contract_loader) is CompiledContractLoader)
+            and (
+                self.contract_loader is None or type(self.contract_loader) is CompiledContractLoader
+            )
             and (self.engine is None or type(self.engine) is CheckEngine)
             and self.adapter_registry is None
         ):

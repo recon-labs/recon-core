@@ -37,9 +37,7 @@ def _aggregate(*, grouped: bool) -> dict[str, object]:
     if grouped:
         for item in operations:
             item["group_by"] = groups
-    operations.append(
-        {"type": "compare_grouped_aggregates" if grouped else "compare_aggregates"}
-    )
+    operations.append({"type": "compare_grouped_aggregates" if grouped else "compare_aggregates"})
     check = _compiled_check_payload(
         check_id=f"check.ecommerce_recon.customer_revenue.{kind}",
         name=kind,
@@ -122,27 +120,45 @@ def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) ->
     assert not (project / "target" / "run_results.json").exists()
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
-    writer.writerow((
-        "invocation_id", "check_ref", "encoding_version", "check_type",
-        "total_failure_units", "source", "target", "difference",
-    ))
-    writer.writerow((outcome.run_id, "1", "1", "row_count_diff", "int:1", "int:4", "int:3", "int:1"))
+    writer.writerow(
+        (
+            "invocation_id",
+            "check_ref",
+            "encoding_version",
+            "check_type",
+            "total_failure_units",
+            "source",
+            "target",
+            "difference",
+        )
+    )
+    writer.writerow(
+        (outcome.run_id, "1", "1", "row_count_diff", "int:1", "int:4", "int:3", "int:1")
+    )
     assert records[0].encoded_bytes == len(stream.getvalue().encode("utf-8"))
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_unavailable_evidence_preserves_primary_outcome_and_privacy(project: Path) -> None:
     service = RunService(start_path=project)
-    policy = _parse_evidence_policy({"failure-details": "required", "limits": {"bytes-per-check": 1}})
+    policy = _parse_evidence_policy(
+        {"failure-details": "required", "limits": {"bytes-per-check": 1}}
+    )
     outcome = service._execute_invocation(evidence_policy=policy)
     assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
     assert outcome.evidence is not None
     assert outcome.evidence.policy == policy
     assert len(outcome.evidence.records) == 9
-    assert all(record.encoded_bytes == 0 and not record.detail.units for record in outcome.evidence.records)
-    assert all(record.detail.coverage is _EvidenceCoverage.UNKNOWN for record in outcome.evidence.records)
+    assert all(
+        record.encoded_bytes == 0 and not record.detail.units for record in outcome.evidence.records
+    )
+    assert all(
+        record.detail.coverage is _EvidenceCoverage.UNKNOWN for record in outcome.evidence.records
+    )
     assert outcome.execution_facts == service._execute_invocation().execution_facts
-    full = service._execute_invocation(evidence_policy=_parse_evidence_policy({"failure-details": "optional"}))
+    full = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+    )
     assert full.evidence is not None
     assert len(full.evidence.records) == 9
     assert all(record.detail.units for record in full.evidence.records)

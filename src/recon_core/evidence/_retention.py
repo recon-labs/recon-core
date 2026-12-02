@@ -20,13 +20,17 @@ from recon_core.evidence._models import (
     _SummaryUnit,
 )
 
-_HEADER = (
-    "invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units"
+_HEADER = ("invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units")
+_KEY_TYPES = frozenset(
+    {
+        "null_source_keys",
+        "null_target_keys",
+        "duplicate_source_keys",
+        "duplicate_target_keys",
+        "missing_keys",
+        "extra_keys",
+    }
 )
-_KEY_TYPES = frozenset({
-    "null_source_keys", "null_target_keys", "duplicate_source_keys",
-    "duplicate_target_keys", "missing_keys", "extra_keys",
-})
 _SUMMARY_TYPES = frozenset({"row_count_diff", "sum_diff"})
 
 
@@ -87,6 +91,8 @@ def _unit_fields(
     key_count: int,
     policy: _EvidencePolicy,
 ) -> tuple[str, ...]:
+    fields: tuple[str, ...]
+    values: tuple[_EvidenceValue, ...]
     if check_type in _SUMMARY_TYPES and type(unit) is _SummaryUnit:
         operand_class = (
             _EvidenceClass.COUNTS if check_type == "row_count_diff" else _EvidenceClass.AGGREGATES
@@ -189,8 +195,10 @@ def _retain_check_detail(
     elif limited and coverage is _EvidenceCoverage.COMPLETE:
         coverage = _EvidenceCoverage.TRUNCATED
     reason = (
-        _RetentionReason.BUDGET_LIMITED if limited
-        else _RetentionReason.UNAVAILABLE if not kept
+        _RetentionReason.BUDGET_LIMITED
+        if limited
+        else _RetentionReason.UNAVAILABLE
+        if not kept
         else None
     )
     return _RetainedCheckEvidence(
