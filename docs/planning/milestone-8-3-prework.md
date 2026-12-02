@@ -1,9 +1,9 @@
 # Milestone 8.3 - Run-result publication and CLI finalization
 
-Status: Maintainer-approved detailed design direction and implementation
-(2026-11-28); implementation present on the feature branch and cumulative C9
-validation in progress. Synthetic cross-platform filesystem feasibility passed
-9/9; cumulative design review completed. Baseline M8.2 merged as
+Status: Maintainer-approved design and implementation; C1-C10 complete.
+Merged in PR #48 as `334f00f3c4d4db4f5d8251918d0a0b503e43c138`, post-merge
+verified on 2026-12-02. Synthetic cross-platform filesystem feasibility passed
+9/9; cumulative review completed. Baseline M8.2 merged as
 fdde61ca2ae5f4784ffe520f543ac24458d9574d (PR #44, 19/19 CI).
 Split Decision: Already Split / Follow Existing Split. C1-C10 are one coherent
 publication contract; no new repository, execution strategy or infrastructure.
@@ -395,7 +395,7 @@ No generalized research or new infrastructure is needed for locked scope.
    until clean; docs/compatibility/changelog and future assignments updated.
 7. Present separate maintainer merge approval; no implicit release.
 
-Gate dispositions on the feature branch: Gate 5 reuses the existing sealed
+Scoped gate dispositions at verified exit: Gate 5 reuses the existing sealed
 lifecycle and publishes its exact identity, timing, status and scope; Gate 5E
 is covered by reserved-output invalidation, strict staging, atomic replacement,
 overlap ordering and owned-cleanup tests; Gates 3F2/6/4J are covered by closed
@@ -405,11 +405,14 @@ categorical C10 attempt, interruption, return and cleanup evidence across all
 nine admitted check families. Gate 4O is not applicable because no
 approximate or data-derived values are published. Gate 4P has no type-semantic
 expansion; selector readiness records whole-compiled or unknown scope only and
-does not execute a subset. Local cumulative validation on 2026-12-02 passed
+does not execute a subset. Recorded local cumulative validation passed
 2404 tests with 24 expected platform/dependency skips, strict typing,
-regression-capture validation and all pre-commit hooks. C9 still requires exact
-final-head standard and native platform CI plus cumulative clean review before
-merge approval. Future M9, M9.5, M10.5/10.6/10.8, M11-M13/M13.5/M18,
+regression-capture validation and all pre-commit hooks. C9 exact-head standard
+and native platform CI passed 10/10 and 9/9, cumulative review completed and
+maintainer merge approval was exercised. Post-merge standard CI 46753866393
+and native platform CI 46753866334 passed 10/10 and 9/9; the latter completed
+on a targeted runner-cancellation rerun without source changes.
+Future M9, M9.5, M10.5/10.6/10.8, M11-M13/M13.5/M18,
 M29/M31/M32 retain assigned gates; no global closure. No new repository until
 the existing M10.5-M10.7 checkpoint. The Unreleased changelog records the
 implementation; there is no migration from a previous public run schema.

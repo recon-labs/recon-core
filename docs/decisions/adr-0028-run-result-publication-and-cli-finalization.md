@@ -1,10 +1,10 @@
 # ADR 0028: Run-result publication and CLI finalization
 
-Status: Maintainer-approved detailed design direction (2026-11-28).
-Synthetic filesystem feasibility passed all nine maintained OS/Python lanes.
-Cumulative design review completed and implementation authorized; production
-publication and conformance remain pending. This record is not an
-implementation claim.
+Status: Accepted and implemented. Maintainer-approved detailed design
+(2026-11-28); merged in PR #48 and post-merge verified on 2026-12-02.
+Synthetic filesystem feasibility passed all nine maintained OS/Python lanes;
+post-merge standard CI passed 10/10 and native platform CI passed 9/9.
+No release authorization or future evidence gate closure is implied.
 
 ## Context
 

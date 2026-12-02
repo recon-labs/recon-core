@@ -1,15 +1,14 @@
 # Roadmap
 
-## Current implementation authorization (2026-11-27)
+## Historical implementation authorization (2026-11-27)
 
 The maintainer explicitly approved the consolidated native-first design,
 including its adapter-scoped project/target/connection configuration and
-precedence, and separately authorized implementation. This checkpoint
-supersedes earlier suspension/approval-pending wording below, not any
-required outcome or exit proof. Implement only the approved replacement
-on draft PR #42. No merge, release, production activation, or guard removal
-before the applicable proof and separate merge approval. Split Decision:
-Already Split / Follow Existing Split. No completed milestone reopening.
+precedence, and separately authorized implementation. That approved
+replacement was subsequently merged in PR #42. This historical checkpoint
+preserves its required outcomes and exit proof, not a current implementation
+or release authorization. Split Decision: Already Split / Follow Existing
+Split. No completed milestone reopening.
 
 Approved design revision c1d82f1e55fc0d5160709b8a0fd276e984ad0af8;
 base main b001d14de1fb613beaaad1f3e914f81dfb125cac.
@@ -44,10 +43,14 @@ decimal milestone split rules.
 
 ## Version 0.1
 
-M8.1.2 native-first resource controls and M8.2 invocation lifecycle are merged.
-M8.3 local run-result publication is implemented on its feature branch; final
-cumulative validation and separate merge approval remain. See the approved
-prework and [mandatory assignments](execution-resource-safety-assignments.md).
+M8.1.2 native-first resource controls, M8.2 invocation lifecycle and M8.3
+local run-result publication are merged and verified. M8.3 merged in PR #48
+at `334f00f3c4d4db4f5d8251918d0a0b503e43c138`; post-merge standard CI
+(46753866393) and native platform CI (46753866334) passed 10/10 and 9/9.
+M9 evidence preflight is next, followed by mandatory M9.5 and M10. See the
+[preflight](milestone-9-preflight.md) and
+[mandatory assignments](execution-resource-safety-assignments.md). No M9
+implementation or release is authorized by this status update.
 
 Primary goal:
 

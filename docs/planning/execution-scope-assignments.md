@@ -78,6 +78,9 @@ lifecycle integration are implemented and verified on main (PR #38); scoped exit
 ## Next work
 
 Approved M8.1.1 -> targeted M7.4 correction -> M8.1.2 -> M8.2 -> M8.3 ->
-M9 -> M9.5 -> M10. M8.1.1 scoped exit is verified; targeted M7.4 correction remains pending. M10.8 and M13.5 are planning assignments only; exact
-API/config, scope, safety, placement and compatibility decisions require
-their own research and approvals. No production code authorized here.
+M9 -> M9.5 -> M10. M8.1.1 and the targeted M7.4 correction (PR #39), M8.1.2,
+M8.2 and M8.3 are merged and verified. M9 is next. M9.5 retains the mandatory
+grouped collation correction and lossless type compatibility retrofit.
+M10.8 and M13.5 are planning assignments only; exact API/config, scope, safety,
+placement and compatibility decisions require their own research and approvals.
+No production code authorized here.
