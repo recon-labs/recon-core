@@ -267,13 +267,21 @@ def test_grouped_evidence_refuses_unproven_or_replayed_execution(
 @pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_malformed_transport_distinguishes_summary_and_detail(malformed: str) -> None:
     scope = _BindingScope(
-        "fixture", "grouped_aggregate_diff", Relation("s", "main", "db"),
-        Relation("t", "main", "db")
+        "fixture",
+        "grouped_aggregate_diff",
+        Relation("s", "main", "db"),
+        Relation("t", "main", "db"),
     )
     policy = _parse_evidence_policy({"failure-details": "optional"})
     projection = _render_projection(
-        scope, "v", ("k",), _NumericDomain.EXACT_INTEGER, ("INTEGER",),
-        "HUGEINT", policy, 1,
+        scope,
+        "v",
+        ("k",),
+        _NumericDomain.EXACT_INTEGER,
+        ("INTEGER",),
+        "HUGEINT",
+        policy,
+        1,
     )
     summary = (0, 1, 0, 0, 0, 0, 1, 0, 5, 5, *([None] * 7))
     candidate = (5, *([None] * 9), True, True, 7, 2, 5, 1, 9)
@@ -316,8 +324,7 @@ def test_grouped_actual_statement_and_partition_caps(
             "CREATE TABLE s AS SELECT i::INTEGER AS k, i::BIGINT AS v FROM range(1, 31) r(i)"
         )
         conn.execute(
-            "CREATE TABLE t AS SELECT i::INTEGER AS k, (31-i)::BIGINT AS v "
-            "FROM range(1, 31) r(i)"
+            "CREATE TABLE t AS SELECT i::INTEGER AS k, (31-i)::BIGINT AS v FROM range(1, 31) r(i)"
         )
     session, lease = _session(path)
     operations = _operations(("k",))
@@ -341,7 +348,12 @@ def test_grouped_actual_statement_and_partition_caps(
         assert result.summary.row == (30, 0, 0, 0, 0, 30, 0, -29, 29)
         assert len(result.candidates) == 6
         assert sorted(candidate.difference for candidate in result.candidates) == [
-            -29, -27, -25, 25, 27, 29,
+            -29,
+            -27,
+            -25,
+            25,
+            27,
+            29,
         ]
         final = [query for query in observed if query.startswith("with source_aggregate")]
         assert len(final) == 1

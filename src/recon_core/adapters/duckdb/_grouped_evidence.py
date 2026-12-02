@@ -34,7 +34,11 @@ from recon_core.adapters.duckdb.renderer_operations import required_string, requ
 from recon_core.adapters.duckdb.renderer_sql import column_type_expression
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.evidence._budget import _candidate_limit, _CheckEvidenceBudget, _logical_row_bytes
-from recon_core.evidence._models import _GroupCategory, _GroupedCandidate, _InvalidFailureEvidenceError
+from recon_core.evidence._models import (
+    _GroupCategory,
+    _GroupedCandidate,
+    _InvalidFailureEvidenceError,
+)
 
 _PARTITIONS = (
     ("category = 'source_only'", "", _GroupCategory.SOURCE_ONLY),
