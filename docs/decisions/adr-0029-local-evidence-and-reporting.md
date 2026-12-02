@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted product direction and report contract. Implementation requires the
-remaining native resource and transport proof, full detailed acceptance map
-and implementation authorization. Current released behavior is unchanged
+Accepted product direction and report contract. M9.1 representative native
+resource and transport feasibility and its detailed acceptance map are
+recorded in [M9.1 prework](../planning/milestone-9-1-prework.md).
+Actual implementation conformance and scoped authorization remain required;
+M9.2 has its own focused prework. Current released behavior is unchanged
 until the corresponding implementation is validated.
 
 ## Context
@@ -62,8 +64,9 @@ storage and native workload are independent controls. A limit on returned
 examples is not a limit on scanned data, intermediate native work or
 physical memory. Actual unknowns remain unknown. Limits and supported
 encodings are specified in the [implementation contract](../implementation/evidence-writers.md);
-exact calibrated numeric defaults and complete native transport proof are
-implementation prerequisites.
+the calibrated defaults and bounded private transport contract are in
+[M9.1 prework](../planning/milestone-9-1-prework.md). Actual native
+transport and lifecycle conformance remain implementation requirements.
 
 Local output roots are the configured target-path and report-path.
 Failure CSV files use target-path/evidence/<invocation-id>/check-<ordinal>.csv.

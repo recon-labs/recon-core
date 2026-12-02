@@ -508,3 +508,18 @@ changed files; historical ref retained. No new production workflow.
 ## M9.1 focused prework
 
 See [M9.1 private evidence acquisition](milestone-9-1-prework.md) for the focused source/ownership audit, A01-A12 cases, all 72 carryover records, exact private budget and typed transport refinements, new native probe and remaining prerequisites. Follow the existing split. No new product decision or public behavior.
+
+## M9.1 final feasibility and design checkpoint
+
+The [focused acquisition prework](milestone-9-1-prework.md) records
+6/6 successful representative feasibility jobs and 3828 overlapping
+assertions on expanded run 46875991880, including macos-26-arm64.
+The prior cancelled macOS jobs remain cancelled. Calibrated defaults,
+exact private policy/transport/encoded-budget rules, BDD, acceptance,
+responsibility and all 72 regression carryover dispositions are resolved
+for M9.1. Cumulative design review found no remaining in-scope design
+blocker. The actual implementation must prove A01-A12 and all applicable
+baseline and new regressions on the unchanged required CI matrix.
+M9.2 owns configuration exposure, writers and version 2; its own prework
+and report conformance remain mandatory. No production capability, gate
+closure, merge or release is claimed.

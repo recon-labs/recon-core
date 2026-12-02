@@ -11,8 +11,9 @@ Use the [local evidence decision](../decisions/adr-0029-local-evidence-and-repor
 [implementation design](milestone-9-implementation-design.md) and
 [report contract](milestone-9-report-design.md). Product direction and report
 requirements are accepted; this focused prework refines the private implementation
-contract. Design exit requires the outstanding native proof and cumulative
-review identified below. No public capability or runtime implementation is
+contract. The M9.1 feasibility and cumulative design review are recorded below.
+The resulting implementation contract is ready for the authorized test-first
+sequence; implementation conformance is not yet established. No public capability or runtime implementation is
 claimed here.
 
 Baseline: Core main 334f00f3c4d4db4f5d8251918d0a0b503e43c138, M8.3 verified
@@ -22,7 +23,8 @@ ServiceResult, CheckResult serialization, CLI, config schema and compiled
 artifacts remain unchanged throughout M9.1. Private policy may be injected
 through the existing private invocation seam only; do not expose a setting
 that silently has no writer behavior. M9.2 wires public config and publishes
-actual evidence/v2. No new files at runtime, no public adapter API, no new
+actual evidence/v2. No new durable evidence files or change to the existing
+required v1 snapshot, no public adapter API, no new
 check, type widening, SQL endpoint, selectors, external sink, state or
 report implementation. No new repo. M9.5 preserves its mandatory type
 compatibility and collation correction; M10 remains release readiness.
@@ -60,14 +62,18 @@ requires the normal decision process.
 
 ### A1 - Policy and budgets
 
-Use the approved project evidence direction and candidate defaults in the
+Use the approved project evidence direction and calibrated defaults in the
 implementation design. Resolve a single immutable private policy:
 mode, report and failure-detail requiredness, canonical authorized class
 set, rows-per-check/run, bytes-per-check/run and value-bytes. Defaults:
 disabled writers, 100 records/check, 1000/run, 4096 raw UTF-8 bytes/value,
 1048576 bytes/check and 8388608 bytes/run. Values must be real positive
-integers (not bools), within exact supported native/host integer range;
-reject overflow before rendering and do not silently coerce. No new primary
+integers (not bools), from 1 through 2^63-1 inclusive. This is the existing
+resource-policy signed integer representation range, not a database limit.
+Reject invalid inputs and never coerce. Compute products and sums with
+exact integer arithmetic; prove each actual LIMIT/fetch bound representable
+by the native driver and host before issuing a statement. An infeasible
+reservation admits no evidence request, not a smaller primary comparison. No new primary
 database admission cap. Explicit restrictions replace defaults; disabled
 or terminal-only means no evidence query or private value retention. Report
 only means no native detail. Use pure strict validation before any evidence
@@ -452,12 +458,14 @@ examples, DECIMAL(38,38), finite float signed zero, native NULL,
 boolean, VARCHAR, explicit DATE/list omission and native NaN/Infinity
 suppression. At review, Linux four pins each passed 638 assertions
 and Windows passed 636 (3188 total, overlapping previous probes);
-macOS-latest job 143442175049 queued. The preceding macOS-26 job
-143437275028 is also queued; the earlier macOS-15 run and rerun
-cancelled before steps. Earlier macOS 26 calibration and protected
-filesystem tests remain valid for their own scopes; they do not
-constitute an exact pass for this new probe. No required CI lane is
-removed or waived.
+macOS-latest job 143442175049 subsequently passed 640 assertions
+on the actual macos-26-arm64 image. The exact expanded run finished
+6/6 with 3828 log-verified assertions, superseding the incomplete
+preceding run (macOS-26 job 143437275028 cancelled) for the same
+fixture scope. The earlier macOS-15 acquisition run and rerun also
+cancelled before steps. Those cancelled jobs are not recorded as
+passes. The existing nine-lane native implementation CI, including
+macOS-15/DuckDB 1.0.0, is neither changed nor waived.
 
 Initial native evidence domains are proven finite signed integer
 widths through HUGEINT, unsigned through UBIGINT, bounded DECIMAL,
@@ -525,7 +533,7 @@ pre-claim actual implementation proof.
 
 | Sub-milestone | Scope, non-goals and high-risk surfaces | Gates and decisions | Docs and acceptance/BDD | Ownership and tests | Public impact, exit and blockers |
 | --- | --- | --- | --- | --- | --- |
-| M9.1 | A1-A4 private policy, typed acquisition, budget, sealed handoff. No writer, config exposure, v2, new check or type/scope widening. Native execution, private result and privacy/resource high risk. | ADR 0022/0026/0027/0028/0029, approved Q1-Q11, 1A/3F2/4I/4J/4L/4O/4P/4Q/5/6/8/8C, R1-R10/T1-T10/P1-P6 scoped. | This prework A01-A12, corresponding BDD and shared implementation design; current source, capture, R/T/scope, build-order and testing-plan docs. | A1-A4 source/ownership rows, exact test targets and 72 carryover rows above. | Preserve existing public behavior; full actual standard/native matrix, no new durable files, cumulative review-fix. Before coding: outstanding representative native design proof, final cumulative design/gate review and maintainer implementation approval. |
+| M9.1 | A1-A4 private policy, typed acquisition, budget, sealed handoff. No writer, config exposure, v2, new check or type/scope widening. Native execution, private result and privacy/resource high risk. | ADR 0022/0026/0027/0028/0029, approved Q1-Q11, 1A/3F2/4I/4J/4L/4O/4P/4Q/5/6/8/8C, R1-R10/T1-T10/P1-P6 scoped. | This prework A01-A12, corresponding BDD and shared implementation design; current source, capture, R/T/scope, build-order and testing-plan docs. | A1-A4 source/ownership rows, exact test targets and 72 carryover rows above. | Preserve existing public behavior; full actual standard/native matrix, no new durable files, cumulative review-fix. Before coding: accepted detailed design and scoped implementation authorization; actual conformance remains required for exit. |
 | M9.2 | B1-B4 public evidence configuration, typed CSV/static HTML, v2 projection/references, local/terminal-only publication and command outcome. No native re-query, external sinks, state, advanced exports, type/scope expansion. Public schema, artifact and privacy/lifecycle high risk. | ADR 0022/0027/0028/0029, approved Q1-Q11/H1-H12, 1/3F2/4J/4L/4O/4P/5/5A/5E/6/8, selection/sink boundary, scoped R/T/P. | Implementation design B1-B4, report RH01-RH11/BDD, approved reference fixture, version/CLI/config/diagnostic/compatibility docs and applicable carryover. | B1-B4 responsibility and planned exact tests in implementation design; future focused M9.2 prework expands variants and final path routing. | Actual new config and v2/CSV/HTML/CLI contract, full standard/native and generated report review. Before coding: verified M9.1, M9.2 detailed prework, actual publication/link/privacy proof and approval. |
 
 Cumulative budget consumption follows actual existing prerequisite-aware
@@ -551,15 +559,86 @@ inspection must identify and satisfy the affected gate/record decisions
 on the implementation revision; do not create placeholder captures
 asserting unimplemented behavior or claim a script was executed now.
 
-### Final preflight position
+### Final design review and implementation baseline
 
-The private acquisition architecture, native type/metadata direction,
-budget definition, all 72 capture preservation assignments, R/T and
-A/B ownership, A01-A12 and BDD are consolidated. No additional
-product decision is needed on Q1-Q11 or the report. The outstanding
-exact representative macOS probe and final design review remain
-prerequisites to a complete preflight claim. Prior macOS validation
-is partial evidence, not a waiver. Actual production typed reader,
-budget and service behavior remain implementation validation, not
-something to assert from synthetic feasibility. No production
-implementation started, no global gate closed.
+The representative native feasibility matrix has completed successfully on
+the exact expanded probe revision. This is sufficient feasibility evidence
+for the scoped private mechanism, not evidence of the actual new bound
+reader. M9.1 conformance remains the full actual implementation matrix.
+
+The final review preserves the following exact policy/accounting rules:
+
+- An absent evidence mapping is represented by absence at its caller, not
+  by passing YAML null. An explicitly supplied mapping must be a mapping;
+  nested null, unknown and duplicate YAML keys fail before public use.
+  The existing unique-key YAML loader owns duplicate-key detection.
+  Duplicate data-class items fail in the pure parser. Canonical class
+  order is keys, counts, aggregates, differences, independent of authored
+  list order. Use enum values and immutable validated policy; disabled
+  modes never authorize retention. Empty class list is valid only when
+  failure details are disabled. Keep valid explicit limits even when
+  disabled; do not expose public settings in M9.1.
+- The calibrated limits are 100 records/check, 1000 records/invocation,
+  4096 raw value bytes, 1048576 logical transport bytes and independently
+  1048576 encoded bytes/check, 8388608 of each/invocation. These finite
+  defaults control evidence, not comparison admission, native memory or
+  total scanned data. Exact overrides use the integer range above.
+- Use one private budget owner per invocation; a single active check
+  allocation under existing serial scheduling. Separate remaining rows,
+  logical transport and encoded bytes. A check's remaining allowance is
+  the minimum of its remaining per-check and invocation allowances for
+  each ledger. Metadata reservations are separate from candidate
+  reservations. Charge the actual approved logical shape for every
+  returned row (including discarded candidates). Settle only once;
+  charge the whole reservation on uncertain consumption. Release only
+  demonstrably unused capacity. Failed or discarded evidence never
+  refunds already consumed native transport. Retention is committed
+  once after trusted release; if a whole record cannot fit either
+  retained limit it cannot be partially retained. No retained budget
+  charge for discarded private rows. Header bytes are counted once for
+  each nonempty retained check CSV; no header-only artifact.
+- For the candidate cap formula above, H includes only *remaining*
+  summary/control/verification overhead not charged through a separate
+  reservation. K+1 per partition is the candidate truncation witness,
+  not permission to fetch an uncharged extra row. If the reader requests
+  an additional overall malformed-result sentinel, charge its maximum
+  shape separately in H before computing K. Use exact arithmetic and
+  actual finite driver limits, no overflow, double charging or unchecked
+  multiplication. Malformed collaborator returns invalidate the detail
+  and retain the full reservation; no physical allocation guarantee.
+- Shared canonical CSV field encoding is UTF-8 with JSON string
+  escaping (ensure_ascii=True, compact separators), exact integer and
+  fixed-point Decimal, finite native float round-trip repr only for the
+  proven float type, boolean and closed omission states. Size before
+  retention includes the actual UTF-8 CSV quoting/escaping, headers
+  and LF. Value-width bounds are checked on the canonical raw scalar
+  payload (UTF-8 text before JSON escaping, canonical numeric/boolean
+  payload before tag); serialized bytes are charged independently.
+  Formula-leading authored text always has a fixed text: prefix.
+  No raw generic str/repr conversion or global integer digit-limit
+  change. Counts permission includes exact total failure units,
+  occurrence counts and source/target row counts; signed differences
+  require differences permission, aggregate operands require aggregates.
+  Keys permission governs every positional key including group keys.
+  Policy-denied unit fields must not be retained just to populate a file.
+  When no meaningful authorized unit evidence can be retained, report
+  unavailable rather than generating synthetic units.
+- M9.1 remains private-only; the existing public v1 snapshot behavior
+  is preserved, including its established privacy and lifecycle. The
+  no-new-files constraint concerns new evidence output only. M9.2 owns
+  the configuration exposure, writers, exact artifact v2 and final
+  publication status.
+
+Final review checked the actual baseline policy, numeric, renderer, bound
+reader and owner cleanup seams; R1-R10, T1-T10 and S1-S8 ownership;
+A01-A12, B1-B4 and RH01-RH11 separation; all 72 capture rows and their
+443 current-test references; compatibility, diagnostics and privacy;
+the public build order, testing plan and reference report. No new
+product decision, gate reassignment, capability narrowing or new
+dependency is needed. M9.5 and M10 remain required. No orphaned
+inventory-level obligation identified; actual-path capture routing
+and new regression entries must be added/reviewed with the corresponding
+implementation changes. No claim of executed new tests or closed gates.
+The preflight is ready for M9.1 A1 test-first work under the normal
+implementation and git authorization rules; no runtime change or
+release follows from this checkpoint.

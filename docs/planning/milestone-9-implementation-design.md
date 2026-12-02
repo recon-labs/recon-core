@@ -1,8 +1,8 @@
 # Local evidence implementation contract
 
-Status: implementation design candidate for the accepted evidence and report
-direction. Native resource/transport verification and cumulative acceptance
-review remain prerequisites. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
+Status: accepted product and report direction. The M9.1 private acquisition
+design and representative feasibility review are recorded in its linked
+prework. M9.2 still requires its own focused prework before implementation. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
 [report requirements](milestone-9-report-design.md) and
 [evidence writer behavior](../implementation/evidence-writers.md).
 No new public capability is available before implementation.
@@ -27,7 +27,7 @@ evidence:
   mode: terminal_only
 ```
 
-Full configuration candidate (numeric defaults subject to final calibration):
+Resolved evidence policy defaults (public configuration exposure belongs to M9.2):
 
 ```yaml
 evidence:
@@ -268,11 +268,10 @@ terminal-only, write no current durable artifacts and preserve prior files.
 
 ## Exit
 
-Before starting runtime implementation, settle exact limits and typed
-transport proof on all required native representative cases and review
-the complete candidate against gates, all capture ledgers, current
-ownership and reference contract. Record maintainer approval of final
-design; accepted report and Q1-Q11 are not reopened. M9.1 passes private
+Before starting each implementation sub-milestone, use its focused
+prework, exact limits and type/transport proof, gates, capture ledgers,
+source ownership, acceptance and reference contract. Record the required
+maintainer authorization; accepted report and Q1-Q11 are not reopened. M9.1 passes private
 acquisition/policy and all existing comparison regressions without new
 files or schema behavior. M9.2 passes actual config, v2, CSV/report
 publication, CLI and full native/standard matrix with exact revisions and
