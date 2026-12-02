@@ -34,7 +34,7 @@ from recon_core.adapters.duckdb.renderer_operations import required_string, requ
 from recon_core.adapters.duckdb.renderer_sql import column_type_expression
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.evidence._budget import _candidate_limit, _CheckEvidenceBudget, _logical_row_bytes
-from recon_core.evidence._models import _GroupCategory, _GroupedCandidate
+from recon_core.evidence._models import _GroupCategory, _GroupedCandidate, _InvalidFailureEvidenceError
 
 _PARTITIONS = (
     ("category = 'source_only'", "", _GroupCategory.SOURCE_ONLY),
@@ -154,25 +154,45 @@ def _decode_projection(
         projection.types,
         exact=False,
     )
-    summary: _AggregateQueryResult | None = None
+    # A malformed tag can make summary uniqueness unprovable.
+    if any(type(row[0]) is not int or not 0 <= row[0] <= 5 for row in rows):
+        raise _invalid()
+    summaries = tuple(row for row in rows if row[0] == 0)
+    if len(summaries) != 1:
+        raise _invalid()
+    row = summaries[0]
+    if any(value is not None for value in row[10:]):
+        raise _invalid()
+    kind = projection.numeric_kind
+    counts = tuple(_number(value, "BIGINT") for value in row[1:8])
+    if any(type(value) is not int or value < 0 for value in counts):
+        raise _invalid()
+    summary = _AggregateQueryResult(
+        _SUMMARY_COLUMNS,
+        (_NumericDomain.EXACT_INTEGER,) * 7 + (domain,) * 2,
+        (*counts, _number(row[8], kind), _number(row[9], kind)),
+    )
+    try:
+        candidates = _decode_candidates(rows, projection)
+    except _InvalidFailureEvidenceError:
+        # The exact tagged envelope and single summary are independently
+        # established. Do not replace that comparison with a detail error
+        # or rerun native aggregation. Discard all detail and charge the
+        # uncertain reservation in the owner.
+        return _GroupedEvidenceResult(domain, summary, (), 0, True)
+    return _GroupedEvidenceResult(domain, summary, candidates, projection.cap, True)
+
+
+def _decode_candidates(
+    rows: tuple[tuple[object, ...], ...], projection: _GroupedProjection
+) -> tuple[_GroupedCandidate, ...]:
     candidates: list[_GroupedCandidate] = []
     partition_counts = [0] * 5
     kind = projection.numeric_kind
     for row in rows:
         tag = row[0]
-        if type(tag) is not int or not 0 <= tag <= 5:
-            raise _invalid()
+        assert type(tag) is int
         if tag == 0:
-            if summary is not None or any(value is not None for value in row[10:]):
-                raise _invalid()
-            counts = tuple(_number(value, "BIGINT") for value in row[1:8])
-            if any(type(value) is not int or value < 0 for value in counts):
-                raise _invalid()
-            summary = _AggregateQueryResult(
-                _SUMMARY_COLUMNS,
-                (_NumericDomain.EXACT_INTEGER,) * 7 + (domain,) * 2,
-                (*counts, _number(row[8], kind), _number(row[9], kind)),
-            )
             continue
         if any(value is not None for value in row[1:10]):
             raise _invalid()
@@ -211,9 +231,7 @@ def _decode_projection(
             for i, key_kind in enumerate(projection.kinds)
         )
         candidates.append(_GroupedCandidate(keys, _PARTITIONS[tag - 1][2], sp, tp, a, b, d))
-    if summary is None:
-        raise _invalid()
-    return _GroupedEvidenceResult(domain, summary, tuple(candidates), projection.cap, True)
+    return tuple(candidates)
 
 
 def _acquire_grouped(
@@ -310,5 +328,6 @@ def _acquire_grouped(
     except BaseException:
         budget.settle_transport(reservation, None)
         raise
-    budget.settle_transport(reservation, (1 + len(result.candidates)) * row_width)
+    consumed = (1 + len(result.candidates)) * row_width if result.cap else None
+    budget.settle_transport(reservation, consumed)
     return result
