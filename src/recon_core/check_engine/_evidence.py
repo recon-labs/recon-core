@@ -117,9 +117,7 @@ def _authorized_value(
     return value
 
 
-def _authorized_total(
-    total: int | _OmittedValue, policy: _EvidencePolicy
-) -> int | _OmittedValue:
+def _authorized_total(total: int | _OmittedValue, policy: _EvidencePolicy) -> int | _OmittedValue:
     value = _authorized_value(total, policy, _EvidenceClass.COUNTS)
     if type(value) is int or type(value) is _OmittedValue:
         return value
