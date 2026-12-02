@@ -26,8 +26,8 @@ from recon_core.evidence._models import (
     _SummaryUnit,
 )
 from recon_core.evidence._retention import _retain_check_detail, _RetentionReason
-from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services import RunService
+from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
@@ -312,9 +312,16 @@ def test_handoff_rejects_foreign_duplicate_and_unconfirmed_capture(project: Path
         owner.finish(first, _EvidenceCapture(first, policy), None)
     capture.record(first, _FailureDetail(1, (_SummaryUnit(4, 3, 1),), _EvidenceCoverage.COMPLETE))
     primary = CheckResult(
-        check_id=first.id, name=first.name, check_type=first.check_type,
-        contract_name=first.contract_name, status=CheckStatus.FAIL, executed=True,
-        message="Comparison failed.", source_value=4, target_value=3, diff_value=1,
+        check_id=first.id,
+        name=first.name,
+        check_type=first.check_type,
+        contract_name=first.contract_name,
+        status=CheckStatus.FAIL,
+        executed=True,
+        message="Comparison failed.",
+        source_value=4,
+        target_value=3,
+        diff_value=1,
     )
     with pytest.raises(_InvalidFailureEvidenceError):
         owner.confirm(second, primary)
@@ -358,17 +365,42 @@ def test_retention_rejects_invalid_typed_unit(kind: str, key_count: int, unit: A
 def test_retention_exact_escaped_byte_boundary() -> None:
     invocation_id = "run-" + "1" * 32
     value = '=value,"' + chr(0) + "é"
-    detail = _FailureDetail(2, (_KeyUnit((value,)), _KeyUnit(("other",))), _EvidenceCoverage.COMPLETE)
+    detail = _FailureDetail(
+        2, (_KeyUnit((value,)), _KeyUnit(("other",))), _EvidenceCoverage.COMPLETE
+    )
     policy = _parse_evidence_policy({"failure-details": "optional"})
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(
-        ("invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units", "key_1")
+        (
+            "invocation_id",
+            "check_ref",
+            "encoding_version",
+            "check_type",
+            "total_failure_units",
+            "key_1",
+        )
     )
-    writer.writerow((invocation_id, "1", "1", "missing_keys", "int:2", "text:" + json.dumps(value, ensure_ascii=True)))
+    writer.writerow(
+        (
+            invocation_id,
+            "1",
+            "1",
+            "missing_keys",
+            "int:2",
+            "text:" + json.dumps(value, ensure_ascii=True),
+        )
+    )
     exact = len(stream.getvalue().encode("utf-8"))
-    kwargs = dict(invocation_id=invocation_id, check_ref=1, check_type="missing_keys",
-                  key_count=1, detail=detail, policy=policy, rows=2)
+    kwargs = {
+        "invocation_id": invocation_id,
+        "check_ref": 1,
+        "check_type": "missing_keys",
+        "key_count": 1,
+        "detail": detail,
+        "policy": policy,
+        "rows": 2,
+    }
     record = _retain_check_detail(**kwargs, available_bytes=exact)
     assert record.detail.units == detail.units[:1]
     assert record.encoded_bytes == exact
