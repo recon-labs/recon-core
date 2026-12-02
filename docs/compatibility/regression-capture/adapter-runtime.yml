@@ -1022,6 +1022,10 @@ captures:
     current_tests:
       - tests/adapters/test_duckdb_evidence_evaluator.py::test_all_nine_evaluators_preserve_primary_and_private_capture
       - tests/adapters/test_duckdb_evidence_evaluator.py::test_evaluator_tiny_transport_budget_preserves_primary
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_arbitrary_width_grouped_summary_preserves_native_compatibility
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_grouped_invalid_native_number_has_no_private_evidence
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_passing_evaluators_do_not_retain_failure_units
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_native_evidence_refuses_mismatched_policy_budget
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred

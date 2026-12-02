@@ -820,7 +820,13 @@ def _execute_aggregate_check(
                 decision=decision,
                 bound=True,
                 evidence=evidence,
-                evidence_reader=reader if isinstance(reader, _GroupedEvidenceReader) else None,
+                evidence_reader=(
+                    reader
+                    if evidence is not None
+                    and evidence.enabled_for(check)
+                    and isinstance(reader, _GroupedEvidenceReader)
+                    else None
+                ),
             ),
         )
     return _evaluate_aggregate(

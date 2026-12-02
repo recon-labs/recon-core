@@ -182,7 +182,13 @@ def _execute_key_safety_check(
                 read=reader.execute,
                 bound=True,
                 evidence=evidence,
-                evidence_reader=reader if isinstance(reader, _KeyEvidenceReader) else None,
+                evidence_reader=(
+                    reader
+                    if evidence is not None
+                    and evidence.enabled_for(check)
+                    and isinstance(reader, _KeyEvidenceReader)
+                    else None
+                ),
             ),
         )
     return _evaluate_key_safety(
