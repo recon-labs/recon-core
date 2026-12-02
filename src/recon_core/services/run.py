@@ -85,6 +85,7 @@ from recon_core.check_engine.scan_budget import (
     classify_scan_budget,
 )
 from recon_core.compiler.models import RenderingStatus
+from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
@@ -98,6 +99,7 @@ from recon_core.profiles.connection_references import (
 )
 from recon_core.project import ProjectContext, load_project_context
 from recon_core.services._bound_runner import _ProjectBoundRunner
+from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _collect_run_diagnostics,
@@ -185,12 +187,14 @@ class RunService:
         timeout_seconds: int | None = None,
         cancel_event: Event | None = None,
         publication_required: bool = False,
+        evidence_policy: _EvidencePolicy | None = None,
     ) -> _InvocationOutcome:
         invocation = _RunInvocation(
             started_ns=monotonic_ns(),
             run_id=f"run-{uuid4().hex}",
             started_at=_utc_timestamp(),
             publication_required=publication_required,
+            evidence_policy=evidence_policy,
         )
         run_result: RunResult | None = None
         try:
@@ -307,6 +311,18 @@ class RunService:
         invocation.plan = _CompiledRunPlan.from_artifacts(
             context.config.name, load_result.artifacts
         )
+        policy = invocation.evidence_policy
+        if (
+            type(policy) is _EvidencePolicy
+            and policy.failure_details is not _EvidenceRequirement.DISABLED
+            and type(loader) is CompiledCheckLoader
+            and (self.contract_loader is None or type(self.contract_loader) is CompiledContractLoader)
+            and (self.engine is None or type(self.engine) is CheckEngine)
+            and self.adapter_registry is None
+        ):
+            invocation.evidence_owner = _EvidenceHandoff(
+                invocation.run_id, policy, load_result.artifacts
+            )
         invocation.stage = _RunStage.RUNTIME_SETUP
         if invocation.observe_stop() is not None:
             return self._run_loaded(invocation, load_result.artifacts, None)
@@ -326,6 +342,7 @@ class RunService:
             resource_facts=invocation.resource_facts,
             control=invocation.control,
             execution_ledger=invocation.execution_ledger,
+            evidence_owner=invocation.evidence_owner,
         )
         if runtime_dependencies.diagnostics:
             return ServiceResult(
@@ -439,6 +456,7 @@ def _prepare_runtime_execution_dependencies(
     resource_facts: dict[str, _CheckResourceFacts],
     control: _RunControl | None = None,
     execution_ledger: _ExecutionLedger | None = None,
+    evidence_owner: _EvidenceHandoff | None = None,
 ) -> _RuntimeExecutionDependencies:
     def stopped() -> bool:
         return control is not None and control.observe() is not None
@@ -658,7 +676,9 @@ def _prepare_runtime_execution_dependencies(
                 resource_facts,
                 control=control,
                 execution_ledger=execution_ledger,
+                evidence_owner=evidence_owner,
             ),
+            evidence_owner=evidence_owner,
         ),
     )
 
@@ -674,6 +694,7 @@ def _runtime_context(
     aggregate_blockers_by_check_id: Mapping[str, CheckResult] | None = None,
     aggregate_renderers_by_adapter_type: Mapping[str, _AggregateRuntimeRenderer] | None = None,
     bound_runner: _BoundRunner | None = None,
+    evidence_owner: _EvidenceHandoff | None = None,
 ) -> CheckExecutionContext:
     if bound_runner is not None:
         return _ProjectExecutionContext(
@@ -686,6 +707,7 @@ def _runtime_context(
             aggregate_blockers_by_check_id=aggregate_blockers_by_check_id or {},
             aggregate_renderers_by_adapter_type=aggregate_renderers_by_adapter_type or {},
             _bound_runner=bound_runner,
+            _evidence_owner=evidence_owner,
         )
     if tolerance_states is not None:
         return _AggregateExecutionContext(

@@ -86,6 +86,7 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) -> None:
     service = RunService(start_path=project)
     before = (project / "warehouse.duckdb").read_bytes()
@@ -129,6 +130,7 @@ def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) ->
     assert records[0].encoded_bytes == len(stream.getvalue().encode("utf-8"))
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_unavailable_evidence_preserves_primary_outcome_and_privacy(project: Path) -> None:
     service = RunService(start_path=project)
     policy = _parse_evidence_policy({"failure-details": "required", "limits": {"bytes-per-check": 1}})
@@ -153,6 +155,7 @@ def test_unavailable_evidence_preserves_primary_outcome_and_privacy(project: Pat
 
 
 @pytest.mark.parametrize("phase", ("cleanup_failure", "cancel_during_cleanup"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_stop_cleanup_and_private_handoff(
     project: Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
@@ -193,6 +196,7 @@ def test_stop_cleanup_and_private_handoff(
         assert closed == 9
 
 
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_prerequisite_execution_order_charges_budget_but_seals_plan_order(project: Path) -> None:
     first = _compiled_check_payload(check_id="first", name="first", operations=row_count_plan())
     second = _compiled_check_payload(check_id="second", name="second", operations=row_count_plan())

@@ -1,8 +1,10 @@
 """Private typed failure facts, separate from public check outcomes."""
 
 from decimal import Decimal
+from typing import Protocol
 
 from recon_core.artifacts import LoadedCompiledCheck
+from recon_core.check_engine.models import CheckResult
 from recon_core.config._evidence_policy import (
     _EvidenceClass,
     _EvidencePolicy,
@@ -65,6 +67,16 @@ class _EvidenceCapture:
         if not self.enabled_for(check) or self._detail is not None:
             raise _InvalidFailureEvidenceError("Evidence capture is not available.")
         self._detail = detail
+
+
+class _EvidenceOwner(Protocol):
+    """Private invocation collaborator; no public execution or writer API."""
+
+    def begin(self, check: LoadedCompiledCheck) -> _EvidenceCapture: ...
+
+    def finish(
+        self, check: LoadedCompiledCheck, capture: _EvidenceCapture, result: CheckResult | None
+    ) -> None: ...
 
 
 def _authorized_value(

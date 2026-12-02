@@ -15,9 +15,12 @@ from recon_core.check_engine.models import (
     aggregate_check_status,
     aggregate_contract_status,
 )
+from recon_core.config._evidence_policy import _EvidencePolicy
 from recon_core.config._local_resource_policy import _ResourceSettingFact
 from recon_core.diagnostics import Diagnostic
 from recon_core.diagnostics._run_projection import _project_run_diagnostic
+from recon_core.evidence._retention import _SealedEvidence
+from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services.results import ExitCategory, ServiceResult
 
 
@@ -289,6 +292,7 @@ class _InvocationOutcome:
     stop_cause: _StopCause | None = None
     timeout_seconds: int | None = None
     result_destination: _ResultDestination | None = field(default=None, repr=False)
+    evidence: _SealedEvidence | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -307,6 +311,8 @@ class _RunInvocation:
     execution_ledger: _ExecutionLedger = field(default_factory=_ExecutionLedger, repr=False)
     publication_required: bool = False
     result_destination: _ResultDestination | None = field(default=None, repr=False)
+    evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
+    evidence_owner: _EvidenceHandoff | None = field(default=None, repr=False)
 
     def observe_stop(self) -> _StopCause | None:
         return self.control.observe() if self.control is not None else None
@@ -358,6 +364,11 @@ class _RunInvocation:
                 diagnostic_views[id(record)] for record in service_result.diagnostics
             ),
         )
+        evidence = (
+            self.evidence_owner.seal(run_result, complete=scope_facts.complete is True)
+            if self.evidence_owner is not None
+            else None
+        )
         return _InvocationOutcome(
             run_id=self.run_id,
             project_name=self.project_name,
@@ -377,6 +388,7 @@ class _RunInvocation:
             stop_cause=stop_cause,
             timeout_seconds=self.timeout_seconds,
             result_destination=self.result_destination,
+            evidence=evidence,
         )
 
 
