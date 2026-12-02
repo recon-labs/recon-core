@@ -115,8 +115,13 @@ def test_grouped_single_evaluation_and_tolerance(
         assert result.fused is True
         assert budget.remaining[1] < policy.limits.bytes_per_check
         detail = _grouped_failure_detail(
-            result.summary.row, domain, Decimal(5), policy, result.candidates,
-            key_count=len(keys), cap=result.cap
+            result.summary.row,
+            domain,
+            Decimal(5),
+            policy,
+            result.candidates,
+            key_count=len(keys),
+            cap=result.cap,
         )
         assert _grouped_comparison(result.summary.row, domain, Decimal(5)) is CheckStatus.FAIL
         assert len(detail.units) == min(cap, 6)
@@ -125,8 +130,10 @@ def test_grouped_single_evaluation_and_tolerance(
             assert {unit.keys[0] for unit in detail.units} == {1, 2, 3, 4, 6, 9}
             assert any(unit.keys[1] is _OmittedValue.WIDTH for unit in detail.units)
             assert {unit.category for unit in detail.units} == {
-                _GroupCategory.SOURCE_ONLY, _GroupCategory.TARGET_ONLY,
-                _GroupCategory.NULL_MISMATCH, _GroupCategory.OUTSIDE_TOLERANCE,
+                _GroupCategory.SOURCE_ONLY,
+                _GroupCategory.TARGET_ONLY,
+                _GroupCategory.NULL_MISMATCH,
+                _GroupCategory.OUTSIDE_TOLERANCE,
             }
         assert session.resource_facts.execute_attempts > 0
     finally:
@@ -164,8 +171,13 @@ def test_grouped_disabled_or_unavailable_preserves_primary(
             assert len(result.candidates) == 1
             assert result.candidates[0].keys == (_OmittedValue.POLICY,)
             detail = _grouped_failure_detail(
-                result.summary.row, result.domain, Decimal(0), policy, result.candidates,
-                key_count=1, cap=result.cap,
+                result.summary.row,
+                result.domain,
+                Decimal(0),
+                policy,
+                result.candidates,
+                key_count=1,
+                cap=result.cap,
             )
             assert detail.units[0].source is _OmittedValue.POLICY
             assert detail.units[0].target is _OmittedValue.POLICY
@@ -196,12 +208,18 @@ def test_grouped_native_float_boundary(tmp_path: Path, duckdb: Any) -> None:
         diff = 0.3 - 0.1
         assert result.summary.row[7:] == (diff, diff)
         assert result.candidates[0].difference == diff
-        assert _grouped_comparison(
-            result.summary.row, result.domain, Decimal("0.19999999999999998")
-        ) is CheckStatus.PASS
+        assert (
+            _grouped_comparison(result.summary.row, result.domain, Decimal("0.19999999999999998"))
+            is CheckStatus.PASS
+        )
         detail = _grouped_failure_detail(
-            result.summary.row, result.domain, Decimal("0.19999999999999997"),
-            policy, result.candidates, key_count=1, cap=result.cap
+            result.summary.row,
+            result.domain,
+            Decimal("0.19999999999999997"),
+            policy,
+            result.candidates,
+            key_count=1,
+            cap=result.cap,
         )
         assert detail.total_units == 1
     finally:
@@ -226,9 +244,7 @@ def test_grouped_evidence_refuses_unproven_or_replayed_execution(
         if mismatch == "foreign":
             lease = _BindingLease(lease.scope)
         elif mismatch == "replay":
-            session._read_bound_grouped_evidence(
-                lease, lease.scope, operations, policy, budget
-            )
+            session._read_bound_grouped_evidence(lease, lease.scope, operations, policy, budget)
         else:
             plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
                 operations, source_relation=lease.scope.source, target_relation=lease.scope.target
@@ -238,9 +254,7 @@ def test_grouped_evidence_refuses_unproven_or_replayed_execution(
             )
         before = session.resource_facts.execute_attempts
         with pytest.raises(_BoundSessionError):
-            session._read_bound_grouped_evidence(
-                lease, lease.scope, operations, policy, budget
-            )
+            session._read_bound_grouped_evidence(lease, lease.scope, operations, policy, budget)
         assert session.resource_facts.execute_attempts == before
     finally:
         assert session.close() == ()

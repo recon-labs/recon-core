@@ -32,8 +32,8 @@ from recon_core.adapters._resource_scratch import (
     _ScratchError,
 )
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
-from recon_core.adapters.duckdb._grouped_evidence import _acquire_grouped, _GroupedEvidenceResult
 from recon_core.adapters.duckdb._evidence_runtime import _acquire_key_candidates, _render_key_plan
+from recon_core.adapters.duckdb._grouped_evidence import _acquire_grouped, _GroupedEvidenceResult
 from recon_core.adapters.duckdb._native_resource_controls import (
     _apply_native_controls,
     _native_startup_config,

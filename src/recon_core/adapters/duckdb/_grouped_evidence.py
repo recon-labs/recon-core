@@ -18,11 +18,10 @@ from recon_core.adapters.duckdb._aggregate_runtime import (
     _scalar_result,
 )
 from recon_core.adapters.duckdb._evidence_runtime import (
+    _MAX_FETCH_ROWS,
     _bounded_type,
     _decode_key,
     _invalid,
-    _MAX_FETCH_ROWS,
-    _names,
     _payload_width,
     _project_key,
     _projection_metadata_sql,
@@ -124,8 +123,14 @@ def _render_projection(
         "\nfrom classified)\n" + "\nunion all\n".join(branches)
     )
     return _GroupedProjection(
-        query, tuple(names), tuple(types), kinds, numeric_kind,
-        permit_keys, cap, policy.limits.value_bytes
+        query,
+        tuple(names),
+        tuple(types),
+        kinds,
+        numeric_kind,
+        permit_keys,
+        cap,
+        policy.limits.value_bytes,
     )
 
 
@@ -181,14 +186,15 @@ def _decode_projection(
         if (
             (tag == 1 and not (sp and not tp and b is None and d is None))
             or (tag == 2 and not (tp and not sp and a is None and d is None))
-            or (
-                tag == 3
-                and not (sp and tp and (a is None) != (b is None) and d is None)
-            )
+            or (tag == 3 and not (sp and tp and (a is None) != (b is None) and d is None))
             or (
                 tag in (4, 5)
                 and not (
-                    sp and tp and a is not None and b is not None and d is not None
+                    sp
+                    and tp
+                    and a is not None
+                    and b is not None
+                    and d is not None
                     and (d < 0 if tag == 4 else d > 0)
                 )
             )
@@ -196,8 +202,11 @@ def _decode_projection(
             raise _invalid()
         keys = tuple(
             _decode_key(
-                row[15 + 2 * i], row[16 + 2 * i], key_kind,
-                permitted=projection.permit_keys, value_bytes=projection.value_bytes,
+                row[15 + 2 * i],
+                row[16 + 2 * i],
+                key_kind,
+                permitted=projection.permit_keys,
+                value_bytes=projection.value_bytes,
             )
             for i, key_kind in enumerate(projection.kinds)
         )
@@ -217,9 +226,13 @@ def _acquire_grouped(
 ) -> _GroupedEvidenceResult | None:
     """Return None only before the fused comparison executes."""
     rows, available, encoded = budget.remaining
-    if not rows or not encoded or not any(
-        policy.permits(cls)
-        for cls in (_EvidenceClass.KEYS, _EvidenceClass.AGGREGATES, _EvidenceClass.DIFFERENCES)
+    if (
+        not rows
+        or not encoded
+        or not any(
+            policy.permits(cls)
+            for cls in (_EvidenceClass.KEYS, _EvidenceClass.AGGREGATES, _EvidenceClass.DIFFERENCES)
+        )
     ):
         return None
     keys = required_string_tuple(operations[0], "group_by")
@@ -237,10 +250,14 @@ def _acquire_grouped(
     )
     if permit_keys:
         # Metadata projection is independent of data and positional.
-        metadata_sql = metadata_sql + ", " + ", ".join(
-            f"{_bounded_type(column_type_expression(scope.source, key, metadata_only=True))} "
-            f"as m{i + 3}"
-            for i, key in enumerate(keys)
+        metadata_sql = (
+            metadata_sql
+            + ", "
+            + ", ".join(
+                f"{_bounded_type(column_type_expression(scope.source, key, metadata_only=True))} "
+                f"as m{i + 3}"
+                for i, key in enumerate(keys)
+            )
         )
     proof = _reserved_read(
         budget,
@@ -270,9 +287,7 @@ def _acquire_grouped(
     )
     if cap == 0 or not encoded:
         return None
-    projection = _render_projection(
-        scope, column, keys, domain, kinds, numeric_kind, policy, cap
-    )
+    projection = _render_projection(scope, column, keys, domain, kinds, numeric_kind, policy, cap)
     shape_sql = _projection_metadata_sql(projection.query, projection.columns)
 
     def prove_shape() -> tuple[str | None, ...]:
@@ -281,9 +296,12 @@ def _acquire_grouped(
             raise _invalid()
         return actual
 
-    if _reserved_read(
-        budget, maximum=2 * metadata_width, consumed=metadata_width, read=prove_shape
-    ) is None:
+    if (
+        _reserved_read(
+            budget, maximum=2 * metadata_width, consumed=metadata_width, read=prove_shape
+        )
+        is None
+    ):
         return None
     maximum = (2 + 5 * (cap + 1)) * row_width
     reservation = budget.reserve_transport(maximum)
