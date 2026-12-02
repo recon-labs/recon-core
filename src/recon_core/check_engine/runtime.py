@@ -7,6 +7,7 @@ from recon_core.adapters import BaseAdapter, ConnectionConfig, SqlRenderer
 from recon_core.adapters.rendering import ADAPTER_RENDERER_METADATA_INVALID
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
 from recon_core.artifacts.compiled_contract_loader import _ToleranceReferenceState
+from recon_core.check_engine._evidence import _EvidenceCapture, _EvidenceOwner
 from recon_core.check_engine.aggregate import (
     _aggregate_connection_blocker,
     _aggregate_runtime_error,
@@ -134,16 +135,36 @@ def runtime_execution_result_if_available(
     """Return a supported runtime execution result for an otherwise non-executable check."""
     if execution_context is None:
         return None
+    owner: _EvidenceOwner | None = getattr(execution_context, "_evidence_owner", None)
+    if owner is None:
+        return _route_runtime_execution(check, dispatch_result, execution_context)
+    capture = owner.begin(check)
+    result = None
+    try:
+        result = _route_runtime_execution(check, dispatch_result, execution_context, capture)
+        return result
+    finally:
+        owner.finish(check, capture, result)
+
+
+def _route_runtime_execution(
+    check: LoadedCompiledCheck,
+    dispatch_result: CheckResult,
+    execution_context: RuntimeExecutionContext,
+    evidence: _EvidenceCapture | None = None,
+) -> CheckResult | None:
     if is_aggregate_check_type(check.check_type):
-        return _aggregate_execution_result(check, dispatch_result, execution_context)
+        return _aggregate_execution_result(check, dispatch_result, execution_context, evidence)
     return _row_count_execution_result_if_available(
         check,
         dispatch_result,
         execution_context,
+        evidence,
     ) or _key_safety_execution_result_if_available(
         check,
         dispatch_result,
         execution_context,
+        evidence,
     )
 
 
@@ -151,6 +172,7 @@ def _aggregate_execution_result(
     check: LoadedCompiledCheck,
     dispatch_result: CheckResult,
     execution_context: RuntimeExecutionContext,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult | None:
     if dispatch_result.status is not CheckStatus.NOT_EXECUTABLE:
         return None
@@ -203,6 +225,7 @@ def _aggregate_execution_result(
         decision=decision,
         connections_by_name=execution_context.connections_by_name,
         bound_runner=getattr(execution_context, "_bound_runner", None),
+        evidence=evidence,
     )
 
 
@@ -210,6 +233,7 @@ def _row_count_execution_result_if_available(
     check: LoadedCompiledCheck,
     dispatch_result: CheckResult,
     execution_context: RuntimeExecutionContext,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult | None:
     if check.check_type != "row_count_diff":
         return None
@@ -260,6 +284,7 @@ def _row_count_execution_result_if_available(
         renderer=renderer,
         connections_by_name=execution_context.connections_by_name,
         bound_runner=getattr(execution_context, "_bound_runner", None),
+        evidence=evidence,
     )
 
 
@@ -267,6 +292,7 @@ def _key_safety_execution_result_if_available(
     check: LoadedCompiledCheck,
     dispatch_result: CheckResult,
     execution_context: RuntimeExecutionContext,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult | None:
     if not is_key_safety_check_type(check.check_type):
         return None
@@ -320,6 +346,7 @@ def _key_safety_execution_result_if_available(
         renderer=renderer,
         connections_by_name=execution_context.connections_by_name,
         bound_runner=getattr(execution_context, "_bound_runner", None),
+        evidence=evidence,
     )
 
 

@@ -46,6 +46,7 @@ from recon_core.diagnostics._run_projection import (
 from recon_core.evidence._budget import _CheckEvidenceBudget
 from recon_core.evidence._models import _KeyEvidenceBatch, _KeyEvidenceRequest
 from recon_core.profiles import ConnectionConfig
+from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _CleanupStatus,
@@ -143,6 +144,7 @@ class _ProjectBoundRunner:
         *,
         control: _RunControl | None = None,
         execution_ledger: _ExecutionLedger | None = None,
+        evidence_owner: _EvidenceHandoff | None = None,
     ) -> None:
         self._root = project_root
         self._connections = deepcopy(dict(connections))
@@ -150,6 +152,7 @@ class _ProjectBoundRunner:
         self._resource_policies = dict(resource_policies)
         self._resource_facts = resource_facts
         self._control = control
+        self._evidence_owner = evidence_owner
         self._execution_ledger = (
             execution_ledger if execution_ledger is not None else _ExecutionLedger()
         )
@@ -176,6 +179,15 @@ class _ProjectBoundRunner:
             and facts.admission is not _NativeAdmission.VERIFIED
         ):
             self._resource_facts[check.id] = replace(facts, admission=_NativeAdmission.REFUSED)
+        if (
+            self._evidence_owner is not None
+            and facts.admission is _NativeAdmission.VERIFIED
+            and facts.cleanup_status is _CleanupStatus.COMPLETED
+            and result.status is CheckStatus.FAIL
+            and result.executed is True
+            and (self._control is None or self._control.observe() is None)
+        ):
+            self._evidence_owner.confirm(check, result)
         return result
 
     def _run_bound_check(

@@ -641,3 +641,26 @@ captures:
       Do not reconstruct failure units from public check results or independently
       rerun floating aggregates. Exact native failure relation and comparison
       semantics remain authoritative. Pending facts are not published evidence.
+
+  - id: invocation-owned-evidence-handoff
+    title: Private evidence is retained only by the invocation after confirmed cleanup
+    area: check-engine
+    bug_class: execution_result
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/services/test_evidence_acquisition.py::test_cumulative_private_budget_and_no_extra_disabled_calls
+      - tests/services/test_evidence_acquisition.py::test_unavailable_evidence_preserves_primary_outcome_and_privacy
+      - tests/services/test_evidence_acquisition.py::test_stop_cleanup_and_private_handoff
+      - tests/services/test_evidence_acquisition.py::test_prerequisite_execution_order_charges_budget_but_seals_plan_order
+    carryover_gates:
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: private_evidence_privacy
+        rationale: Preserve bounded authorized evidence and unchanged public surfaces through publication.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A09-A11
+    notes: >
+      One invocation allocation charges exact retained records and header
+      bytes in execution order. Only the verified bound runner may confirm
+      completed cleanup and the exact failing result. Seal by plan ordinal.

@@ -1,0 +1,198 @@
+"""Canonical retained failure-unit shape and exact CSV byte accounting.
+
+Pure encoding only: no files, execution, public projection or writer lifecycle.
+"""
+
+import re
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+
+from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
+from recon_core.evidence._encoding import _encode_csv_row, _encode_field, _OmittedValue
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _EvidenceValue,
+    _FailureDetail,
+    _GroupCategory,
+    _GroupUnit,
+    _InvalidFailureEvidenceError,
+    _KeyUnit,
+    _SummaryUnit,
+)
+
+_HEADER = (
+    "invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units"
+)
+_KEY_TYPES = frozenset({
+    "null_source_keys", "null_target_keys", "duplicate_source_keys",
+    "duplicate_target_keys", "missing_keys", "extra_keys",
+})
+_SUMMARY_TYPES = frozenset({"row_count_diff", "sum_diff"})
+
+
+class _RetentionReason(StrEnum):
+    UNAVAILABLE = "unavailable"
+    BUDGET_LIMITED = "budget_limited"
+    INVALID_DETAIL = "invalid_detail"
+
+
+@dataclass(frozen=True, slots=True)
+class _RetainedCheckEvidence:
+    check_ref: int
+    check_type: str
+    detail: _FailureDetail = field(repr=False)
+    encoded_bytes: int
+    reason: _RetentionReason | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _SealedEvidence:
+    invocation_id: str
+    policy: _EvidencePolicy
+    records: tuple[_RetainedCheckEvidence, ...] = field(repr=False)
+
+
+def _invalid() -> _InvalidFailureEvidenceError:
+    return _InvalidFailureEvidenceError("Invalid retained evidence shape or policy.")
+
+
+def _header(check_type: str, key_count: int) -> tuple[str, ...]:
+    if type(key_count) is not int or key_count < 0:
+        raise _invalid()
+    if check_type in _SUMMARY_TYPES and key_count == 0:
+        return _HEADER + ("source", "target", "difference")
+    if check_type not in _KEY_TYPES | {"grouped_aggregate_diff"} or key_count == 0:
+        raise _invalid()
+    keys = tuple(f"key_{index}" for index in range(1, key_count + 1))
+    if check_type.startswith("duplicate_"):
+        return _HEADER + keys + ("occurrences",)
+    if check_type == "grouped_aggregate_diff":
+        return _HEADER + keys + ("category", "source", "target", "difference")
+    return _HEADER + keys
+
+
+def _field(value: _EvidenceValue, policy: _EvidencePolicy, kind: _EvidenceClass) -> str:
+    if not policy.permits(kind) and value is not _OmittedValue.POLICY:
+        raise _invalid()
+    encoded = _encode_field(value, value_bytes=policy.limits.value_bytes)
+    if encoded.startswith("omitted:") and type(value) is not _OmittedValue:
+        # The semantic owner must already have discarded omitted values.
+        raise _invalid()
+    return encoded
+
+
+def _unit_fields(
+    check_type: str,
+    unit: _SummaryUnit | _KeyUnit | _GroupUnit,
+    key_count: int,
+    policy: _EvidencePolicy,
+) -> tuple[str, ...]:
+    if check_type in _SUMMARY_TYPES and type(unit) is _SummaryUnit:
+        operand_class = (
+            _EvidenceClass.COUNTS if check_type == "row_count_diff" else _EvidenceClass.AGGREGATES
+        )
+        values = (unit.source, unit.target, unit.difference)
+        fields = (
+            _field(unit.source, policy, operand_class),
+            _field(unit.target, policy, operand_class),
+            _field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
+        )
+    elif check_type in _KEY_TYPES and type(unit) is _KeyUnit:
+        if type(unit.keys) is not tuple or len(unit.keys) != key_count:
+            raise _invalid()
+        fields = tuple(_field(value, policy, _EvidenceClass.KEYS) for value in unit.keys)
+        values = unit.keys
+        if check_type.startswith("duplicate_"):
+            fields += (_field(unit.occurrences, policy, _EvidenceClass.COUNTS),)
+            values += (unit.occurrences,)
+        elif unit.occurrences is not None:
+            raise _invalid()
+    elif check_type == "grouped_aggregate_diff" and type(unit) is _GroupUnit:
+        if (
+            type(unit.keys) is not tuple
+            or len(unit.keys) != key_count
+            or type(unit.category) is not _GroupCategory
+            or unit.category is _GroupCategory.VALID
+        ):
+            raise _invalid()
+        fields = tuple(_field(value, policy, _EvidenceClass.KEYS) for value in unit.keys)
+        fields += (
+            unit.category.value,
+            _field(unit.source, policy, _EvidenceClass.AGGREGATES),
+            _field(unit.target, policy, _EvidenceClass.AGGREGATES),
+            _field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
+        )
+        values = (*unit.keys, unit.source, unit.target, unit.difference)
+    else:
+        raise _invalid()
+    if all(type(value) is _OmittedValue for value in values):
+        raise _invalid()
+    return fields
+
+
+def _unavailable_detail(policy: _EvidencePolicy) -> _FailureDetail:
+    total = _OmittedValue.UNKNOWN if policy.permits(_EvidenceClass.COUNTS) else _OmittedValue.POLICY
+    return _FailureDetail(total, (), _EvidenceCoverage.UNKNOWN)
+
+
+def _retain_check_detail(
+    *,
+    invocation_id: str,
+    check_ref: int,
+    check_type: str,
+    key_count: int,
+    detail: _FailureDetail,
+    policy: _EvidencePolicy,
+    rows: int,
+    available_bytes: int,
+) -> _RetainedCheckEvidence:
+    """Retain complete authorized units only; charge a header once if nonempty."""
+    if (
+        type(invocation_id) is not str
+        or re.fullmatch(r"run-[0-9a-f]{32}", invocation_id) is None
+        or type(check_ref) is not int
+        or check_ref < 1
+        or type(detail) is not _FailureDetail
+        or type(detail.coverage) is not _EvidenceCoverage
+        or type(detail.units) is not tuple
+        or not (
+            (type(detail.total_units) is int and detail.total_units >= 1)
+            or type(detail.total_units) is _OmittedValue
+        )
+        or (type(detail.total_units) is int and len(detail.units) > detail.total_units)
+    ):
+        raise _invalid()
+    columns = _header(check_type, key_count)
+    total = _field(detail.total_units, policy, _EvidenceClass.COUNTS)
+    prefix = (invocation_id, str(check_ref), "1", check_type, total)
+    header = _encode_csv_row(columns, available_bytes=available_bytes)
+    used = 0 if header is None else len(header)
+    kept = []
+    # Check policy and field shape for every candidate that is retained. No
+    # partial cell or row and no header-only charge. Never retain raw encoded
+    # duplicates of the already bounded typed values.
+    if header is not None:
+        for unit in detail.units[:rows]:
+            fields = prefix + _unit_fields(check_type, unit, key_count, policy)
+            if len(fields) != len(columns):
+                raise _invalid()
+            encoded = _encode_csv_row(fields, available_bytes=available_bytes - used)
+            if encoded is None:
+                break
+            kept.append(unit)
+            used += len(encoded)
+    limited = len(kept) < len(detail.units)
+    coverage = detail.coverage
+    if not kept:
+        coverage = _EvidenceCoverage.UNKNOWN
+        used = 0
+    elif limited and coverage is _EvidenceCoverage.COMPLETE:
+        coverage = _EvidenceCoverage.TRUNCATED
+    reason = (
+        _RetentionReason.BUDGET_LIMITED if limited
+        else _RetentionReason.UNAVAILABLE if not kept
+        else None
+    )
+    return _RetainedCheckEvidence(
+        check_ref, check_type, replace(detail, units=tuple(kept), coverage=coverage), used, reason
+    )

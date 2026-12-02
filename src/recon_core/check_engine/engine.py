@@ -16,6 +16,7 @@ from recon_core.artifacts import (
 from recon_core.artifacts.compiled_contract_loader import _ToleranceReferenceState
 from recon_core.check_engine import prerequisites as _prerequisites
 from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._evidence import _EvidenceOwner
 from recon_core.check_engine.dispatch import CheckDispatcher
 from recon_core.check_engine.models import (
     CheckReason,
@@ -76,6 +77,7 @@ class _AggregateExecutionContext(_ControlledExecutionContext):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _ProjectExecutionContext(_AggregateExecutionContext):
     _bound_runner: _BoundRunner
+    _evidence_owner: _EvidenceOwner | None = field(default=None, repr=False, compare=False)
 
 
 class CheckEngine:
