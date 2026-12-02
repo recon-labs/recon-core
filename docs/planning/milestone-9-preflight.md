@@ -504,3 +504,7 @@ macOS 15 exact acquisition rerun is a separate lane, not silently satisfied
 by a different test run. Dedicated calibration branch restored at
 6094f3e4099cf5fc7f9808944de3fa0ea6772a5e, exact M8.3 baseline tree, zero
 changed files; historical ref retained. No new production workflow.
+
+## M9.1 focused prework
+
+See [M9.1 private evidence acquisition](milestone-9-1-prework.md) for the focused source/ownership audit, A01-A12 cases, all 72 carryover records, exact private budget and typed transport refinements, new native probe and remaining prerequisites. Follow the existing split. No new product decision or public behavior.
