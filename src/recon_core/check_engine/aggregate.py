@@ -36,6 +36,20 @@ from recon_core.artifacts.compiled_contract_loader import (
     _ToleranceReferenceState,
 )
 from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._evidence import (
+    _authorized_total,
+    _authorized_value,
+    _EvidenceCapture,
+    _EvidenceCoverage,
+    _FailureDetail,
+    _GroupCategory,
+    _GroupedCandidate,
+    _GroupUnit,
+    _has_value,
+    _InvalidFailureEvidenceError,
+    _summary_failure_detail,
+    _validate_key_values,
+)
 from recon_core.check_engine.dispatch import UNSUPPORTED_TYPED_OPERATION
 from recon_core.check_engine.execution_support import (
     ADAPTER_CONNECTION_CONTEXT_UNSUPPORTED,
@@ -53,8 +67,10 @@ from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.check_engine.scan_budget import ScanBudgetDecision, _aggregate_scan_budget_decision
 from recon_core.compiled_artifact_schema import typed_operation_payload_fields
+from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
+from recon_core.evidence._encoding import _OmittedValue
 
 _TOLERANCE_POLICY_UNRESOLVED = "RC_RUNTIME_AGGREGATE_TOLERANCE_POLICY_UNRESOLVED"
 _AGGREGATE_TYPES = frozenset({"sum_diff", "grouped_aggregate_diff"})
@@ -302,6 +318,140 @@ def _grouped_comparison(
     return CheckStatus.PASS
 
 
+def _group_candidate_partition(
+    candidate: _GroupedCandidate, domain: _NumericDomain, tolerance: Decimal
+) -> tuple[int, bool]:
+    """Validate existing native classifications and reuse scalar difference semantics."""
+    if (
+        type(candidate.category) is not _GroupCategory
+        or type(candidate.source_present) is not bool
+        or type(candidate.target_present) is not bool
+    ):
+        raise _InvalidFailureEvidenceError("Invalid grouped candidate presence.")
+    source, target, diff = (
+        None if value is None else _validated_number(value, domain)
+        for value in (candidate.source, candidate.target, candidate.difference)
+    )
+    if candidate.category is _GroupCategory.SOURCE_ONLY:
+        if candidate.source_present and not candidate.target_present and target is None:
+            if diff is None:
+                return 0, True
+    elif candidate.category is _GroupCategory.TARGET_ONLY:
+        if candidate.target_present and not candidate.source_present and source is None:
+            if diff is None:
+                return 1, True
+    elif candidate.source_present and candidate.target_present:
+        if candidate.category is _GroupCategory.NULL_MISMATCH:
+            if (source is None) != (target is None) and diff is None:
+                return 2, True
+        elif candidate.category is _GroupCategory.VALID:
+            if source is not None and target is not None and diff is not None and diff != 0:
+                failed = _scalar_comparison((source, target, diff), domain, tolerance)
+                return (3 if diff < 0 else 4), failed is CheckStatus.FAIL
+    raise _InvalidFailureEvidenceError("Invalid grouped candidate classification.")
+
+
+def _grouped_failure_detail(
+    summary: tuple[object, ...],
+    domain: _NumericDomain,
+    tolerance: Decimal,
+    policy: _EvidencePolicy,
+    candidates: tuple[_GroupedCandidate, ...],
+    *,
+    key_count: int,
+    cap: int,
+) -> _FailureDetail:
+    """Select bounded failure units from the same evaluated classified relation.
+
+    Only the verified native plan can prove that each partition is complete
+    through its limit. This semantic check does not authorize a query.
+    """
+    if (
+        type(summary) is not tuple
+        or len(summary) != 9
+        or type(domain) is not _NumericDomain
+        or type(tolerance) is not Decimal
+        or not tolerance.is_finite()
+        or tolerance < 0
+        or type(cap) is not int
+        or not 0 < cap <= min(policy.limits.rows_per_check, policy.limits.rows_per_run)
+        or type(candidates) is not tuple
+        or len(candidates) > 5 * (cap + 1)
+    ):
+        raise _InvalidFailureEvidenceError("Invalid grouped evidence envelope.")
+
+    try:
+        if _grouped_comparison(summary, domain, tolerance) is not CheckStatus.FAIL:
+            raise _InvalidFailureEvidenceError("Grouped comparison did not fail.")
+        source_only, target_only, _, null_mismatch, valid = summary[1:6]
+        assert type(source_only) is int and type(target_only) is int
+        assert type(null_mismatch) is int and type(valid) is int
+        low = None if valid == 0 else _validated_number(summary[7], domain)
+        high = None if valid == 0 else _validated_number(summary[8], domain)
+        partitions = [0] * 5
+        minimum = maximum = None
+        failures = 0
+        units: list[_GroupUnit] = []
+        for candidate in candidates:
+            if type(candidate) is not _GroupedCandidate:
+                raise _InvalidFailureEvidenceError("Invalid grouped candidate record.")
+            _validate_key_values(candidate.keys, arity=key_count)
+            partition, failed = _group_candidate_partition(candidate, domain, tolerance)
+            partitions[partition] += 1
+            if partitions[partition] > cap + 1:
+                raise _InvalidFailureEvidenceError("Grouped partition exceeded its allowance.")
+            if partition in (3, 4):
+                diff = _validated_number(candidate.difference, domain)
+                if low is None or high is None or not low <= diff <= high:
+                    raise _InvalidFailureEvidenceError("Grouped candidate contradicts extrema.")
+                minimum = diff if minimum is None else min(minimum, diff)
+                maximum = diff if maximum is None else max(maximum, diff)
+            if not failed:
+                continue
+            failures += 1
+            if len(units) == cap:
+                continue
+            keys = tuple(
+                _authorized_value(value, policy, _EvidenceClass.KEYS) for value in candidate.keys
+            )
+            source = _authorized_value(candidate.source, policy, _EvidenceClass.AGGREGATES)
+            target = _authorized_value(candidate.target, policy, _EvidenceClass.AGGREGATES)
+            difference = _authorized_value(
+                candidate.difference, policy, _EvidenceClass.DIFFERENCES
+            )
+            if _has_value((*keys, source, target, difference)):
+                category = (
+                    _GroupCategory.OUTSIDE_TOLERANCE
+                    if candidate.category is _GroupCategory.VALID
+                    else candidate.category
+                )
+                units.append(_GroupUnit(keys, category, source, target, difference))
+
+        if (
+            partitions[:3]
+            != [min(count, cap + 1) for count in (source_only, target_only, null_mismatch)]
+            or sum(partitions[3:]) > valid
+            or (low is not None and low < 0 and minimum != low)
+            or (high is not None and high > 0 and maximum != high)
+            or (low is not None and low > 0 and partitions[4] != min(valid, cap + 1))
+            or (high is not None and high < 0 and partitions[3] != min(valid, cap + 1))
+            or failures == 0
+        ):
+            raise _InvalidFailureEvidenceError("Grouped candidates contradict summary facts.")
+    except _InvalidAggregateResultError:
+        raise _InvalidFailureEvidenceError("Invalid grouped numeric evidence.") from None
+
+    total = failures if failures <= cap else _OmittedValue.UNKNOWN
+    coverage = (
+        _EvidenceCoverage.UNKNOWN
+        if len(units) < min(failures, cap)
+        else _EvidenceCoverage.TRUNCATED
+        if failures > cap
+        else _EvidenceCoverage.COMPLETE
+    )
+    return _FailureDetail(_authorized_total(total, policy), tuple(units), coverage)
+
+
 def _compare_aggregate_result(
     check: LoadedCompiledCheck,
     contract: LoadedCompiledContractArtifact,
@@ -309,6 +459,7 @@ def _compare_aggregate_result(
     *,
     domain: _NumericDomain,
     tolerance: Decimal,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     """Classify bounded typed evidence without exposing its private values."""
     grouped = check.check_type == "grouped_aggregate_diff"
@@ -348,6 +499,16 @@ def _compare_aggregate_result(
         )
         return error_result(
             check, contract, message=message, diagnostics=(_runtime_check_diagnostic(diagnostic),)
+        )
+
+    if (
+        not grouped
+        and status is CheckStatus.FAIL
+        and evidence is not None
+        and evidence.enabled_for(check)
+    ):
+        evidence.record(
+            check, _summary_failure_detail(result.row, evidence.policy, _EvidenceClass.AGGREGATES)
         )
 
     return CheckResult(
@@ -704,6 +865,7 @@ def _evaluate_aggregate(
     tolerance: Decimal,
     decision: ScanBudgetDecision,
     bound: bool = False,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     try:
         plan = _validated_runtime_plan(
@@ -748,7 +910,10 @@ def _evaluate_aggregate(
             ADAPTER_QUERY_FAILED,
             "Aggregate query failed before a trustworthy result was produced.",
         )
-    result = _compare_aggregate_result(check, contract, final, domain=domain, tolerance=tolerance)
+    result = _compare_aggregate_result(
+        check, contract, final, domain=domain, tolerance=tolerance,
+        evidence=evidence if bound else None,
+    )
     return replace(
         result,
         diagnostics=result.diagnostics + _aggregate_scan_budget_decision(decision).diagnostics,

@@ -14,6 +14,7 @@ from recon_core.adapters import (
 )
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
 from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._evidence import _EvidenceCapture, _summary_failure_detail
 from recon_core.check_engine.dispatch import (
     UNSUPPORTED_CHECK_TYPE,
     UNSUPPORTED_EXECUTION_PLACEMENT,
@@ -37,6 +38,7 @@ from recon_core.check_engine.execution_support import (
 )
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
+from recon_core.config._evidence_policy import _EvidenceClass
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
 
@@ -188,6 +190,7 @@ def _evaluate_row_count(
     target_relation: Relation,
     read: Callable[[str], QueryResult],
     bound: bool = False,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     rendered_query = _render_compare_counts_query(
         check,
@@ -227,6 +230,17 @@ def _evaluate_row_count(
 
     source_count, target_count, diff = parsed_result
     status = CheckStatus.PASS if diff == 0 else CheckStatus.FAIL
+    if (
+        bound
+        and evidence is not None
+        and status is CheckStatus.FAIL
+        and source_count >= 0
+        and target_count >= 0
+        and evidence.enabled_for(check)
+    ):
+        evidence.record(
+            check, _summary_failure_detail(parsed_result, evidence.policy, _EvidenceClass.COUNTS)
+        )
     message = "Row-count check passed." if status is CheckStatus.PASS else "Row-count check failed."
     return CheckResult(
         check_id=check.id,

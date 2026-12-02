@@ -15,6 +15,18 @@ from recon_core.adapters import (
 )
 from recon_core.artifacts import LoadedCompiledCheck, LoadedCompiledContractArtifact
 from recon_core.check_engine._bound_protocol import _BoundRunner
+from recon_core.check_engine._evidence import (
+    _authorized_total,
+    _authorized_value,
+    _EvidenceCapture,
+    _EvidenceCoverage,
+    _FailureDetail,
+    _has_value,
+    _InvalidFailureEvidenceError,
+    _KeyCandidate,
+    _KeyUnit,
+    _validate_key_values,
+)
 from recon_core.check_engine.dispatch import (
     UNSUPPORTED_CHECK_TYPE,
     UNSUPPORTED_EXECUTION_PLACEMENT,
@@ -39,8 +51,10 @@ from recon_core.check_engine.execution_support import (
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.result_metadata import identity_label
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
+from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
+from recon_core.evidence._encoding import _OmittedValue
 
 KEY_SAFETY_RESULT_INVALID: Final = "RC_RUNTIME_KEY_SAFETY_RESULT_INVALID"
 NULL_GRAIN_KEYS: Final = "RC_RUNTIME_NULL_GRAIN_KEYS"
@@ -193,6 +207,7 @@ def _evaluate_key_safety(
     target_relation: Relation,
     read: Callable[[str], QueryResult],
     bound: bool = False,
+    evidence: _EvidenceCapture | None = None,
 ) -> CheckResult:
     operation = check.plan.operations[0]
     rendered_query = _render_key_safety_count_query(
@@ -239,6 +254,10 @@ def _evaluate_key_safety(
     diagnostics = check.diagnostics + contract.diagnostics
     if status is CheckStatus.FAIL:
         diagnostics = diagnostics + (_failure_diagnostic(check),)
+        if bound and evidence is not None and evidence.enabled_for(check):
+            evidence.record(
+                check, _key_failure_detail(check, evidence.policy, total=parsed_result)
+            )
     diagnostics = diagnostics + scan_budget_decision.diagnostics
 
     return CheckResult(
@@ -668,6 +687,81 @@ def _render_key_safety_count_query(
     return (
         f"select count(*) as failure_count\nfrom (\n{rendered_sql}\n) as recon_key_safety_failures"
     )
+
+
+def _key_failure_detail(
+    check: LoadedCompiledCheck,
+    policy: _EvidencePolicy,
+    *,
+    total: int,
+    candidates: tuple[_KeyCandidate, ...] | None = None,
+    cap: int = 0,
+) -> _FailureDetail:
+    """Project exact failure units, never infer identities from a count alone.
+
+    Candidates belong to the same verified failure relation as the count.
+    Native plan/lease and candidate completeness proof belong to acquisition.
+    """
+    if (
+        type(total) is not int
+        or total < 1
+        or not is_supported_key_safety_plan_shape(check.check_type, check.plan.operations)
+    ):
+        raise _InvalidFailureEvidenceError("Invalid key failure-unit facts.")
+    authorized_total = _authorized_total(total, policy)
+    if candidates is None:
+        return _FailureDetail(authorized_total, (), _EvidenceCoverage.UNKNOWN)
+
+    if (
+        type(cap) is not int
+        or not 0 < cap <= min(policy.limits.rows_per_check, policy.limits.rows_per_run)
+        or type(candidates) is not tuple
+        or len(candidates) != min(total, cap)
+    ):
+        raise _InvalidFailureEvidenceError("Invalid key failure-unit envelope.")
+
+    operation = check.plan.operations[0]
+    identity = operation["identity"]
+    assert isinstance(identity, Mapping)
+    keys = identity["keys"]
+    assert isinstance(keys, list)
+    is_null = operation["type"] == "null_key"
+    duplicate = operation["type"] == "duplicate_key"
+    units: list[_KeyUnit] = []
+    for candidate in candidates:
+        if type(candidate) is not _KeyCandidate:
+            raise _InvalidFailureEvidenceError("Invalid key failure-unit record.")
+        _validate_key_values(candidate.keys, arity=len(keys))
+        has_null = any(value is None for value in candidate.keys)
+        has_omission = any(type(value) is _OmittedValue for value in candidate.keys)
+        if (is_null and not (has_null or has_omission)) or (not is_null and has_null):
+            raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
+        if duplicate:
+            count = candidate.occurrences
+            if not (
+                (type(count) is int and count >= 2)
+                or (count is _OmittedValue.POLICY and not policy.permits(_EvidenceClass.COUNTS))
+            ):
+                raise _InvalidFailureEvidenceError("Invalid duplicate occurrence count.")
+            occurrences = _authorized_value(count, policy, _EvidenceClass.COUNTS)
+        else:
+            if candidate.occurrences is not None:
+                raise _InvalidFailureEvidenceError("Unexpected key occurrence count.")
+            occurrences = None
+        projected = tuple(
+            _authorized_value(value, policy, _EvidenceClass.KEYS) for value in candidate.keys
+        )
+        if _has_value(projected) or (duplicate and type(occurrences) is int):
+            units.append(_KeyUnit(projected, occurrences))
+
+    coverage = (
+        _EvidenceCoverage.UNKNOWN
+        if len(units) != len(candidates)
+        else _EvidenceCoverage.TRUNCATED
+        if total > cap
+        else _EvidenceCoverage.COMPLETE
+    )
+    return _FailureDetail(authorized_total, tuple(units), coverage)
 
 
 def _parse_key_safety_count_result(result: QueryResult) -> int | Diagnostic:
