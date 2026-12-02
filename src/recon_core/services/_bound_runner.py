@@ -30,6 +30,7 @@ from recon_core.check_engine.execution_support import (
 )
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
+from recon_core.config._evidence_policy import _EvidencePolicy
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
@@ -37,6 +38,8 @@ from recon_core.diagnostics._run_projection import (
     _with_run_projection,
     _with_untrusted_run_projection,
 )
+from recon_core.evidence._budget import _CheckEvidenceBudget
+from recon_core.evidence._models import _KeyEvidenceBatch, _KeyEvidenceRequest
 from recon_core.profiles import ConnectionConfig
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
@@ -53,6 +56,13 @@ class _SessionReader:
 
     def execute(self, query: str) -> QueryResult:
         return self._session._read_bound_query(self._lease, self._lease.scope, query)
+
+    def _read_key_evidence(
+        self, request: _KeyEvidenceRequest, policy: _EvidencePolicy, budget: _CheckEvidenceBudget
+    ) -> _KeyEvidenceBatch | None:
+        return self._session._read_bound_key_evidence(
+            self._lease, self._lease.scope, request, policy, budget
+        )
 
     def _execute_aggregate_query(
         self, query: str, *, expected_columns: tuple[str, ...]

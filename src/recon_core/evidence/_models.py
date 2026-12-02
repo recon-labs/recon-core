@@ -71,3 +71,15 @@ class _FailureDetail:
     total_units: int | _OmittedValue = field(repr=False)
     units: tuple[_SummaryUnit | _KeyUnit | _GroupUnit, ...] = field(repr=False)
     coverage: _EvidenceCoverage
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _KeyEvidenceRequest:
+    check_id: str
+    keys: tuple[str, ...]
+    total: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _KeyEvidenceBatch:
+    candidates: tuple[_KeyCandidate, ...]
+    cap: int

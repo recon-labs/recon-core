@@ -950,3 +950,32 @@ captures:
       - docs/planning/milestone-8-1-2-prework.md: A10 and B9 native scratch
     notes: >
       Retire stable namespace and filesystem qualification machinery. Use existing trusted cooperative base, exclusive current directory creation, targeted native privacy proof and cleanup identity checks; no automatic recovery.
+
+  - id: owned-bounded-key-evidence
+    title: Native key evidence requires exact count provenance and bounded typed transport
+    area: adapter-runtime
+    bug_class: adapter_runtime
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_pinned_native_key_evidence_conformance
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_key_evidence_policy_suppresses_values_before_transport
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_key_candidate_row_cap_and_tiny_budget
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_key_evidence_requires_exact_existing_count_and_lease
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_disabled_native_key_evidence_does_not_execute
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_candidate_rows_and_width_are_bounded
+    carryover_gates:
+      - gate: adapter_runtime_carryover
+        status: deferred
+        expected_suite: owned_evidence_acquisition
+        rationale: Preserve same-lease typed bounded key transport; grouped transport and actual invocation handoff remain required.
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: private_evidence_privacy
+        rationale: Preserve pretransport suppression and bounded shape checks through final retained and published evidence.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A03 and A06-A10
+    notes: >
+      Bind detail to the exact verified original count and its key operation;
+      never transport raw withheld or unsupported keys. Reserve metadata and
+      candidate envelopes independently, and do not refund uncertain consumption.
