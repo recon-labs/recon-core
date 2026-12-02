@@ -19,12 +19,7 @@ from recon_core.check_engine._evidence import (
     _authorized_total,
     _authorized_value,
     _EvidenceCapture,
-    _EvidenceCoverage,
-    _FailureDetail,
     _has_value,
-    _InvalidFailureEvidenceError,
-    _KeyCandidate,
-    _KeyUnit,
     _validate_key_values,
 )
 from recon_core.check_engine.dispatch import (
@@ -55,6 +50,13 @@ from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _FailureDetail,
+    _InvalidFailureEvidenceError,
+    _KeyCandidate,
+    _KeyUnit,
+)
 
 KEY_SAFETY_RESULT_INVALID: Final = "RC_RUNTIME_KEY_SAFETY_RESULT_INVALID"
 NULL_GRAIN_KEYS: Final = "RC_RUNTIME_NULL_GRAIN_KEYS"
@@ -731,8 +733,11 @@ def _key_failure_detail(
             raise _InvalidFailureEvidenceError("Invalid key failure-unit record.")
         _validate_key_values(candidate.keys, arity=len(keys))
         has_null = any(value is None for value in candidate.keys)
-        has_omission = any(type(value) is _OmittedValue for value in candidate.keys)
-        if (is_null and not (has_null or has_omission)) or (not is_null and has_null):
+        null_unknown = any(
+            type(value) is _OmittedValue and value is not _OmittedValue.WIDTH
+            for value in candidate.keys
+        )
+        if (is_null and not (has_null or null_unknown)) or (not is_null and has_null):
             raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
         if duplicate:
             count = candidate.occurrences

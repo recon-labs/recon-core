@@ -20,16 +20,7 @@ from recon_core.artifacts import (
     LoadedCompiledContractArtifact,
     LoadedCompiledEndpoint,
 )
-from recon_core.check_engine._evidence import (
-    _EvidenceCapture,
-    _EvidenceCoverage,
-    _GroupCategory,
-    _GroupedCandidate,
-    _InvalidFailureEvidenceError,
-    _KeyCandidate,
-    _KeyUnit,
-    _SummaryUnit,
-)
+from recon_core.check_engine._evidence import _EvidenceCapture
 from recon_core.check_engine.aggregate import _compare_aggregate_result, _grouped_failure_detail
 from recon_core.check_engine.execution import _evaluate_row_count
 from recon_core.check_engine.key_safety import (
@@ -41,6 +32,15 @@ from recon_core.check_engine.models import CheckStatus
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
 from recon_core.config._evidence_policy import _EvidencePolicy, _parse_evidence_policy
 from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _GroupCategory,
+    _GroupedCandidate,
+    _InvalidFailureEvidenceError,
+    _KeyCandidate,
+    _KeyUnit,
+    _SummaryUnit,
+)
 
 
 def _policy(*classes: str) -> _EvidencePolicy:
@@ -419,6 +419,8 @@ def test_disabled_capture_never_retains_values() -> None:
     assert result.status is CheckStatus.FAIL
     assert capture.detail is None
 
+
+@pytest.mark.regression_capture("private-failure-unit-semantics")
 def test_grouped_native_float_threshold_and_policy_omissions() -> None:
     domain = _NumericDomain.NATIVE_FLOAT
     difference = 0.3 - 0.1
@@ -457,6 +459,7 @@ def test_grouped_native_float_threshold_and_policy_omissions() -> None:
         )
 
 
+@pytest.mark.regression_capture("private-failure-unit-semantics")
 def test_key_width_omission_does_not_establish_a_null_key() -> None:
     check = _check("null_source_keys")
     with pytest.raises(_InvalidFailureEvidenceError):

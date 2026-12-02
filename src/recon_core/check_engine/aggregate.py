@@ -40,13 +40,7 @@ from recon_core.check_engine._evidence import (
     _authorized_total,
     _authorized_value,
     _EvidenceCapture,
-    _EvidenceCoverage,
-    _FailureDetail,
-    _GroupCategory,
-    _GroupedCandidate,
-    _GroupUnit,
     _has_value,
-    _InvalidFailureEvidenceError,
     _summary_failure_detail,
     _validate_key_values,
 )
@@ -71,6 +65,14 @@ from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _FailureDetail,
+    _GroupCategory,
+    _GroupedCandidate,
+    _GroupUnit,
+    _InvalidFailureEvidenceError,
+)
 
 _TOLERANCE_POLICY_UNRESOLVED = "RC_RUNTIME_AGGREGATE_TOLERANCE_POLICY_UNRESOLVED"
 _AGGREGATE_TYPES = frozenset({"sum_diff", "grouped_aggregate_diff"})
