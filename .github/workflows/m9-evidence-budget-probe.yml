@@ -103,10 +103,19 @@ jobs:
                       try:
                           con.execute(f"SET threads={threads}")
                           con.execute(f"SET memory_limit='{memory}MiB'")
-                          con.execute("SET temp_directory=?",[str(scratch)])
+                          con.execute("SET temp_directory='"+str(scratch).replace("'","''")+"'")
                           con.execute("BEGIN TRANSACTION")
                           sql=get_sql(con,"s"+label,"t"+label)
-                          start=time.perf_counter(); baseline=con.execute(sql).fetchone(); baseline_ms=(time.perf_counter()-start)*1000
+                          start=time.perf_counter()
+                          try: baseline=con.execute(sql).fetchone()
+                          except duckdb.Error as exc:
+                              print("workload",memory,label,"baseline_native_error",type(exc).__name__)
+                              # A failure of the original comparison is not an
+                              # evidence-specific regression. Do not retry within
+                              # the transaction or fabricate a summary.
+                              if label!="wide" or memory!=128: raise
+                              continue
+                          baseline_ms=(time.perf_counter()-start)*1000
                           eq(_grouped_comparison(baseline,_NumericDomain.EXACT_INTEGER,Decimal("0")),CheckStatus.FAIL)
                           start=time.perf_counter()
                           try:
@@ -118,7 +127,7 @@ jobs:
                               # Native workload failure is explicitly a result, not
                               # evidence of a candidate pass; no fallback.
                               print("workload",memory,label,"candidate_native_error",type(exc).__name__)
-                              continue
+                              raise
                           eq(len(got)<=1+5*(ROW_CAP+1),True)
                           eq([x[1:10] for x in got if x[0]==0],[baseline])
                           details=[x[10:] for x in got if x[0]==1]
