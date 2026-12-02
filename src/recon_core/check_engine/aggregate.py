@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
@@ -15,8 +16,8 @@ from recon_core.adapters._aggregate_runtime import (
     _AggregateRuntimePlan,
     _GroupedEvidenceResult,
     _InvalidAggregateGuardError,
-    _prove_aggregate_domain,
     _NumericDomain,
+    _prove_aggregate_domain,
 )
 from recon_core.adapters.capabilities import (
     ADAPTER_CAPABILITY_UNSUPPORTED,
@@ -930,8 +931,11 @@ def _evaluate_aggregate(
         evidence=evidence if bound else None,
     )
     if (
-        bound and grouped and result.status is CheckStatus.FAIL
-        and evidence is not None and evidence.enabled_for(check)
+        bound
+        and grouped
+        and result.status is CheckStatus.FAIL
+        and evidence is not None
+        and evidence.enabled_for(check)
     ):
         detail = _FailureDetail(
             _authorized_total(_OmittedValue.UNKNOWN, evidence.policy), (), _EvidenceCoverage.UNKNOWN
@@ -939,14 +943,17 @@ def _evaluate_aggregate(
         if acquired is not None and acquired.fused and acquired.cap:
             groups = check.plan.operations[0]["group_by"]
             assert isinstance(groups, list)
-            try:
+            # The verified summary remains authoritative.
+            with suppress(_InvalidFailureEvidenceError):
                 detail = _grouped_failure_detail(
-                    final.row, domain, tolerance, evidence.policy, acquired.candidates,
-                    key_count=len(groups), cap=acquired.cap,
+                    final.row,
+                    domain,
+                    tolerance,
+                    evidence.policy,
+                    acquired.candidates,
+                    key_count=len(groups),
+                    cap=acquired.cap,
                 )
-            except _InvalidFailureEvidenceError:
-                # The verified summary remains authoritative.
-                pass
         evidence.record(check, detail)
     return replace(
         result,
