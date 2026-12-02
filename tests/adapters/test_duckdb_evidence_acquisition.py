@@ -326,6 +326,7 @@ def test_native_candidate_rows_and_width_are_bounded(rows: list[tuple]) -> None:
         (("wrong", "BIGINT"), ("s0", "INTEGER")),
     ],
 )
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_native_type_description_is_rejected_before_fetch(description: tuple) -> None:
     class Cursor:
         def __init__(self) -> None:
@@ -355,6 +356,7 @@ def test_native_type_description_is_rejected_before_fetch(description: tuple) ->
     assert cursor.fetches == 0
 
 
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
 def test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch(
     tmp_path: Path, duckdb: Any
 ) -> None:
