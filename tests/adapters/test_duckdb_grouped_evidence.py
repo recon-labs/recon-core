@@ -1,0 +1,243 @@
+"""Same-evaluation grouped evidence on the owned native reader."""
+
+import importlib
+import os
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from recon_core.adapters._aggregate_runtime import _NumericDomain
+from recon_core.adapters._project_binding import _BindingLease, _BoundSessionError
+from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
+from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
+from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
+from recon_core.check_engine.aggregate import _grouped_comparison, _grouped_failure_detail
+from recon_core.check_engine.models import CheckStatus
+from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.evidence._budget import _EvidenceBudget
+from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._models import _GroupCategory
+from recon_core.profiles import ConnectionConfig
+
+
+@pytest.fixture
+def duckdb() -> Any:
+    if os.environ.get("RECON_REQUIRE_DUCKDB_TESTS") == "1":
+        try:
+            return importlib.import_module("duckdb")
+        except ImportError:
+            pytest.fail("Required grouped evidence tests need .[dev,duckdb].", pytrace=False)
+    return pytest.importorskip("duckdb")
+
+
+def _operations(keys: tuple[str, ...]) -> tuple[dict[str, object], ...]:
+    operations = tuple(
+        {
+            "type": "grouped_aggregate",
+            "side": side,
+            "aggregate": "sum",
+            "column": "v",
+            "group_by": list(keys),
+        }
+        for side in ("source", "target")
+    )
+    return (*operations, {"type": "compare_grouped_aggregates"})
+
+
+def _session(path: Path) -> tuple[_OwnedDuckDbSession, _BindingLease]:
+    identity = _local_file_identity(
+        ConnectionConfig(name="warehouse", type="duckdb", config={"database": path.name}),
+        path.parent,
+    )
+    assert identity is not None
+    session = _OwnedDuckDbSession(identity)
+    session.open()
+    try:
+        lease = session.bind(
+            check_id="fixture", operation="grouped_aggregate_diff", source="main.s", target="main.t"
+        )
+        assert lease is not None
+    except BaseException:
+        session.close()
+        raise
+    return session, lease
+
+
+@pytest.mark.parametrize(
+    "kind,domain",
+    [
+        ("BIGINT", _NumericDomain.EXACT_INTEGER),
+        ("DECIMAL(38,3)", _NumericDomain.EXACT_DECIMAL),
+        ("DOUBLE", _NumericDomain.NATIVE_FLOAT),
+    ],
+)
+@pytest.mark.parametrize("cap", (1, 3, 20))
+def test_grouped_single_evaluation_and_tolerance(
+    tmp_path: Path, duckdb: Any, kind: str, domain: _NumericDomain, cap: int
+) -> None:
+    path = tmp_path / "grouped.db"
+    with duckdb.connect(str(path)) as conn:
+        for table in ("s", "t"):
+            conn.execute(f'CREATE TABLE {table} (category INT, "d" VARCHAR, v {kind})')
+        conn.execute(
+            """INSERT INTO s VALUES
+            (1,'source only',NULL),(3,'null mismatch',NULL),
+            (4,'negative',1),(5,'equal tolerance',2),
+            (6,'positive',10),(7,'both null',NULL),
+            (8,NULL,7),(9,repeat('é',3000),9),(10,'zero',3)"""
+        )
+        conn.execute(
+            """INSERT INTO t VALUES
+            (2,'target only',2),(3,'null mismatch',5),
+            (4,'negative',10),(5,'equal tolerance',7),
+            (6,'positive',2),(7,'both null',NULL),
+            (8,NULL,7),(9,repeat('é',3000),1),(10,'zero',3)"""
+        )
+    keys = ("category", "d")
+    operations = _operations(keys)
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"rows-per-check": cap}}
+    )
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    session, lease = _session(path)
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, operations, policy, budget
+        )
+        assert result.domain is domain
+        assert result.summary.row[:7] == (10, 1, 1, 1, 1, 6, 0)
+        assert result.summary.row[7:] == (-9, 8)
+        assert result.cap == cap
+        assert len(result.candidates) <= 5 * (cap + 1)
+        assert result.fused is True
+        assert budget.remaining[1] < policy.limits.bytes_per_check
+        detail = _grouped_failure_detail(
+            result.summary.row, domain, Decimal(5), policy, result.candidates,
+            key_count=len(keys), cap=result.cap
+        )
+        assert _grouped_comparison(result.summary.row, domain, Decimal(5)) is CheckStatus.FAIL
+        assert len(detail.units) == min(cap, 6)
+        if cap == 20:
+            assert detail.total_units == 6
+            assert {unit.keys[0] for unit in detail.units} == {1, 2, 3, 4, 6, 9}
+            assert any(unit.keys[1] is _OmittedValue.WIDTH for unit in detail.units)
+            assert {unit.category for unit in detail.units} == {
+                _GroupCategory.SOURCE_ONLY, _GroupCategory.TARGET_ONLY,
+                _GroupCategory.NULL_MISMATCH, _GroupCategory.OUTSIDE_TOLERANCE,
+            }
+        assert session.resource_facts.execute_attempts > 0
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("mode", ("disabled", "tiny", "withheld"))
+def test_grouped_disabled_or_unavailable_preserves_primary(
+    tmp_path: Path, duckdb: Any, mode: str
+) -> None:
+    path = tmp_path / "grouped.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE s AS SELECT 'private-canary' AS k, 7::BIGINT AS v")
+        conn.execute("CREATE TABLE t AS SELECT 'private-canary' AS k, 2::BIGINT AS v")
+    operations = _operations(("k",))
+    raw: dict[str, object] = {}
+    if mode != "disabled":
+        raw["failure-details"] = "optional"
+        if mode == "tiny":
+            raw["limits"] = {"bytes-per-check": 1}
+        else:
+            raw["data-classes"] = ["differences"]
+    policy = _parse_evidence_policy(raw)
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    session, lease = _session(path)
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, operations, policy, budget
+        )
+        assert result.summary.row == (1, 0, 0, 0, 0, 1, 0, 5, 5)
+        if mode == "withheld":
+            assert result.fused
+            assert len(result.candidates) == 1
+            assert result.candidates[0].keys == (_OmittedValue.POLICY,)
+            detail = _grouped_failure_detail(
+                result.summary.row, result.domain, Decimal(0), policy, result.candidates,
+                key_count=1, cap=result.cap,
+            )
+            assert detail.units[0].source is _OmittedValue.POLICY
+            assert detail.units[0].target is _OmittedValue.POLICY
+            assert detail.units[0].difference == 5
+        else:
+            assert not result.fused
+            assert result.candidates == ()
+            assert result.cap == 0
+            assert budget.remaining[1] == policy.limits.bytes_per_check
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+def test_grouped_native_float_boundary(tmp_path: Path, duckdb: Any) -> None:
+    path = tmp_path / "grouped.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE s AS SELECT 1 AS k, 0.3::DOUBLE AS v")
+        conn.execute("CREATE TABLE t AS SELECT 1 AS k, 0.1::DOUBLE AS v")
+    session, lease = _session(path)
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, _operations(("k",)), policy, budget
+        )
+        diff = 0.3 - 0.1
+        assert result.summary.row[7:] == (diff, diff)
+        assert result.candidates[0].difference == diff
+        assert _grouped_comparison(
+            result.summary.row, result.domain, Decimal("0.19999999999999998")
+        ) is CheckStatus.PASS
+        detail = _grouped_failure_detail(
+            result.summary.row, result.domain, Decimal("0.19999999999999997"),
+            policy, result.candidates, key_count=1, cap=result.cap
+        )
+        assert detail.total_units == 1
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("mismatch", ("foreign", "replay", "already_read"))
+def test_grouped_evidence_refuses_unproven_or_replayed_execution(
+    tmp_path: Path, duckdb: Any, mismatch: str
+) -> None:
+    path = tmp_path / "grouped.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE s AS SELECT 1 AS k, 7 AS v")
+        conn.execute("CREATE TABLE t AS SELECT 1 AS k, 2 AS v")
+    operations = _operations(("k",))
+    session, lease = _session(path)
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    try:
+        if mismatch == "foreign":
+            lease = _BindingLease(lease.scope)
+        elif mismatch == "replay":
+            session._read_bound_grouped_evidence(
+                lease, lease.scope, operations, policy, budget
+            )
+        else:
+            plan = _DuckDbAggregateRuntimeRenderer().render_bound_grouped_plan(
+                operations, source_relation=lease.scope.source, target_relation=lease.scope.target
+            )
+            session._read_bound_aggregate(
+                lease, lease.scope, plan.type_guards[0].sql, expected_columns=("type_check",)
+            )
+        before = session.resource_facts.execute_attempts
+        with pytest.raises(_BoundSessionError):
+            session._read_bound_grouped_evidence(
+                lease, lease.scope, operations, policy, budget
+            )
+        assert session.resource_facts.execute_attempts == before
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
