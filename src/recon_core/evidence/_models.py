@@ -72,6 +72,7 @@ class _FailureDetail:
     units: tuple[_SummaryUnit | _KeyUnit | _GroupUnit, ...] = field(repr=False)
     coverage: _EvidenceCoverage
 
+
 @dataclass(frozen=True, slots=True, repr=False)
 class _KeyEvidenceRequest:
     check_id: str

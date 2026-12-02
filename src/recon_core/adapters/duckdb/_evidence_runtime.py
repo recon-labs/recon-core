@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from recon_core.adapters._key_runtime import (
     _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE,
@@ -145,9 +145,7 @@ def _value_type_matches(value: object, kind: str, value_bytes: int) -> bool:
     if kind in _INTEGER_BITS:
         bits, signed = _INTEGER_BITS[kind]
         return type(value) is int and (
-            -(1 << (bits - 1)) <= value < (1 << (bits - 1))
-            if signed
-            else 0 <= value < (1 << bits)
+            -(1 << (bits - 1)) <= value < (1 << (bits - 1)) if signed else 0 <= value < (1 << bits)
         )
     if kind.startswith("DECIMAL("):
         match = re.fullmatch(_DECIMAL_PATTERN, kind)
@@ -213,11 +211,7 @@ class _KeyEvidencePlan:
         return _logical_row_bytes((16,) * len(self.keys))
 
     def candidate_width(self, kinds: tuple[str | None, ...], value_bytes: int) -> int:
-        widths = [
-            width
-            for kind in kinds
-            for width in (_payload_width(kind, value_bytes), 40)
-        ]
+        widths = [width for kind in kinds for width in (_payload_width(kind, value_bytes), 40)]
         if self.duplicate and self.permit_counts:
             widths.append(40)
         return _logical_row_bytes(tuple(widths))
@@ -228,9 +222,9 @@ class _KeyEvidencePlan:
         if len(kinds) != len(self.keys) or not 0 < limit < _MAX_FETCH_ROWS:
             raise _invalid()
         aliases = _names("p", len(kinds))
-        expressions = []
-        names = []
-        types = []
+        expressions: list[str] = []
+        names: list[str] = []
+        types: list[str] = []
         for index, (alias, kind) in enumerate(zip(aliases, kinds, strict=True)):
             value, state, logical = _project_key(
                 alias, kind, permitted=self.permit_keys, value_bytes=value_bytes
@@ -274,9 +268,11 @@ def _render_key_plan(
     }
     source = scope.source
     target = scope.target
-    failure_sql = DuckDbSqlRenderer().render_operation(
-        operation, source_relation=source, target_relation=target
-    ).sql.strip()
+    failure_sql = (
+        DuckDbSqlRenderer()
+        .render_operation(operation, source_relation=source, target_relation=target)
+        .sql.strip()
+    )
     permit_keys = policy.permits(_EvidenceClass.KEYS)
     duplicate = operation["type"] == "duplicate_key"
     permit_counts = duplicate and policy.permits(_EvidenceClass.COUNTS)
@@ -345,8 +341,7 @@ def _decode_key(
     if state == 3 and value is None and kind in (None, "FLOAT", "DOUBLE"):
         return _OmittedValue.UNSUPPORTED
     if state == 1 and kind is not None and _value_type_matches(value, kind, value_bytes):
-        assert type(value) in (int, Decimal, float, bool, str)
-        return value
+        return cast(_EvidenceValue, value)
     raise _invalid()
 
 
@@ -380,8 +375,11 @@ def _read_key_candidates(
     for row in rows:
         keys = tuple(
             _decode_key(
-                row[2 * i], row[2 * i + 1], kind,
-                permitted=permit_keys, value_bytes=value_bytes,
+                row[2 * i],
+                row[2 * i + 1],
+                kind,
+                permitted=permit_keys,
+                value_bytes=value_bytes,
             )
             for i, kind in enumerate(kinds)
         )
@@ -396,6 +394,7 @@ def _read_key_candidates(
                 count = _OmittedValue.POLICY
         result.append(_KeyCandidate(keys, count))
     return tuple(result)
+
 
 _T = TypeVar("_T")
 
@@ -467,9 +466,12 @@ def _acquire_key_candidates(
             raise _invalid()
         return actual
 
-    if _reserved_read(
-        budget, maximum=2 * metadata_width, consumed=metadata_width, read=read_projection
-    ) is None:
+    if (
+        _reserved_read(
+            budget, maximum=2 * metadata_width, consumed=metadata_width, read=read_projection
+        )
+        is None
+    ):
         return None
 
     def read_candidates() -> tuple[_KeyCandidate, ...]:
