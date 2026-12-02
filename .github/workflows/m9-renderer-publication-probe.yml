@@ -314,7 +314,7 @@ jobs:
                       if sys.platform=="darwin":
                           from recon_core.adapters._darwin_scratch_security import _darwin_no_acl_grants
                           eq(_darwin_no_acl_grants(p,p.lstat(),fd=stream.fileno()),True)
-              final=report_root/"run-"+("e"*32)
+              final=report_root/("run-"+("e"*32))
               # Use a distinct name under the same verified parent in this cooperative
               # synthetic experiment. This does not prove atomic no-clobber rename.
               os.rename(stage,final)
