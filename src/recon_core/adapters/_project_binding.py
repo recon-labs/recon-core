@@ -1,12 +1,17 @@
 """Private adapter-neutral project binding contract and built-in dispatch."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from recon_core._run_control import _RunControl
-from recon_core.adapters._aggregate_runtime import _AggregateQueryResult
+from recon_core.adapters._aggregate_runtime import (
+    _AggregateQueryResult,
+    _AggregateRuntimePlan,
+    _GroupedEvidenceResult,
+)
 from recon_core.adapters.models import QueryResult, Relation
 from recon_core.config._evidence_policy import _EvidencePolicy
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
@@ -141,7 +146,7 @@ class _OwnedSession(Protocol):
     ) -> _BindingLease | None: ...
 
     def _read_bound_query(
-        self, lease: _BindingLease, scope: _BindingScope, query: str
+        self, lease: _BindingLease, scope: _BindingScope, query: str, *, evidence_proof: bool = False
     ) -> QueryResult: ...
 
     def _read_bound_key_evidence(
@@ -152,6 +157,17 @@ class _OwnedSession(Protocol):
         policy: _EvidencePolicy,
         budget: _CheckEvidenceBudget,
     ) -> _KeyEvidenceBatch | None: ...
+
+    def _read_bound_grouped_evidence(
+        self,
+        lease: _BindingLease,
+        scope: _BindingScope,
+        operations: tuple[Mapping[str, Any], ...],
+        policy: _EvidencePolicy,
+        budget: _CheckEvidenceBudget,
+        *,
+        expected_plan: _AggregateRuntimePlan | None = None,
+    ) -> _GroupedEvidenceResult: ...
 
     def _read_bound_aggregate(
         self,

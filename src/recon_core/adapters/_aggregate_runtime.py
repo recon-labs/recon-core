@@ -1,12 +1,13 @@
 """Private typed aggregate transport contract, independent of SQL dialect."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
 
 from recon_core.adapters.models import Relation, RenderedSql
+from recon_core.evidence._models import _GroupedCandidate
 
 _NumericValue = int | Decimal | float | None
 
@@ -37,6 +38,15 @@ class _AggregateQueryResult:
     columns: tuple[str, ...]
     domains: tuple[_NumericDomain, ...]
     row: tuple[_NumericValue, ...] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupedEvidenceResult:
+    domain: _NumericDomain
+    summary: _AggregateQueryResult
+    candidates: tuple[_GroupedCandidate, ...] = field(repr=False)
+    cap: int
+    fused: bool
 
 
 class _AggregateQueryExecutor(Protocol):
@@ -104,3 +114,38 @@ class _AggregateRuntimeRenderer(Protocol):
     ) -> _AggregateRuntimePlan:
         """Render for owned bound execution with all ordered guards still required."""
         ...
+
+
+class _InvalidAggregateGuardError(ValueError):
+    """Ordered aggregate guards did not establish the required numeric proof."""
+
+
+def _guard_integer(result: object, column: str) -> int:
+    if (
+        type(result) is not _AggregateQueryResult
+        or type(result.columns) is not tuple
+        or any(type(name) is not str for name in result.columns)
+        or result.columns != (column,)
+        or type(result.domains) is not tuple
+        or len(result.domains) != 1
+        or result.domains[0] is not _NumericDomain.EXACT_INTEGER
+        or type(result.row) is not tuple
+        or len(result.row) != 1
+        or type(result.row[0]) is not int
+    ):
+        raise _InvalidAggregateGuardError
+    return result.row[0]
+
+
+def _prove_aggregate_domain(
+    plan: _AggregateRuntimePlan, execute: Callable[..., _AggregateQueryResult]
+) -> _NumericDomain:
+    """Run the original ordered guards for either final comparison shape."""
+    for guard in plan.type_guards:
+        proof = execute(guard.sql, expected_columns=("type_check",))
+        if _guard_integer(proof, "type_check") != 1:
+            raise _InvalidAggregateGuardError
+    proof = execute(plan.domain_guard.sql, expected_columns=("numeric_domain",))
+    if _guard_integer(proof, "numeric_domain") not in (1, 2, 3):
+        raise _InvalidAggregateGuardError
+    return plan.domain_from_guard(proof)

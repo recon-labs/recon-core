@@ -1012,3 +1012,28 @@ captures:
       change tolerance. Refuse foreign or replayed lease access, and preserve
       the original comparison when acquisition cannot be admitted before
       fused execution.
+
+  - id: owned-evidence-evaluator-integration
+    title: Private evidence is opt-in at the existing comparison evaluator boundaries
+    area: adapter-runtime
+    bug_class: adapter_runtime
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_all_nine_evaluators_preserve_primary_and_private_capture
+      - tests/adapters/test_duckdb_evidence_evaluator.py::test_evaluator_tiny_transport_budget_preserves_primary
+    carryover_gates:
+      - gate: adapter_testkit_regression_carryover
+        status: deferred
+        expected_suite: owned_evidence_acquisition
+        rationale: Preserve opt-in acquisition and original primary execution through invocation handoff.
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: private_evidence_privacy
+        rationale: Keep private evidence and comparison-only values outside public results.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A03-A10
+    notes: >
+      All nine private evaluator paths preserve existing results. Disabled
+      evidence executes the original statements and retains no key count proof.
+      A tiny transport allowance cannot change primary comparison semantics.

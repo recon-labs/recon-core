@@ -8,6 +8,7 @@ from recon_core.config._evidence_policy import (
     _EvidencePolicy,
     _EvidenceRequirement,
 )
+from recon_core.evidence._budget import _CheckEvidenceBudget
 from recon_core.evidence._encoding import _encode_field, _OmittedValue
 from recon_core.evidence._models import (
     _EvidenceCoverage,
@@ -21,7 +22,13 @@ from recon_core.evidence._models import (
 class _EvidenceCapture:
     """Pending check-local facts; invocation retention requires confirmed release."""
 
-    def __init__(self, check: LoadedCompiledCheck, policy: _EvidencePolicy) -> None:
+    def __init__(
+        self, check: LoadedCompiledCheck, policy: _EvidencePolicy, *,
+        budget: _CheckEvidenceBudget | None = None,
+    ) -> None:
+        if budget is not None and budget.limits != policy.limits:
+            raise _InvalidFailureEvidenceError("Evidence policy and budget do not match.")
+        self._budget = budget
         self._check = check
         self._policy = policy
         self._detail: _FailureDetail | None = None
@@ -29,6 +36,18 @@ class _EvidenceCapture:
     @property
     def policy(self) -> _EvidencePolicy:
         return self._policy
+
+    def acquisition_budget(
+        self, check: LoadedCompiledCheck, *classes: _EvidenceClass
+    ) -> _CheckEvidenceBudget | None:
+        if (
+            self.enabled_for(check)
+            and self._budget is not None
+            and any(self.policy.permits(kind) for kind in classes)
+            and all(self._budget.remaining)
+        ):
+            return self._budget
+        return None
 
     @property
     def detail(self) -> _FailureDetail | None:
