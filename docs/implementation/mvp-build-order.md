@@ -927,6 +927,12 @@ requirements and the normal full validation and review-fix loop.
 
 ## Milestone 9: evidence
 
+Accepted split: M9.1 private evidence acquisition and policy; M9.2 local
+publication, report and command finalization. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
+[the evidence contract](evidence-writers.md) and [the report contract](../planning/milestone-9-report-design.md).
+The split and presentation direction are accepted; runtime work remains gated
+by the complete detailed design and native proof. M9.5 and M10 remain in sequence.
+
 Type-compatibility checkpoint: Apply Gate 4P and [mandatory type compatibility assignments](../planning/type-compatibility-assignments.md); expand the assigned operation-specific families into prework and exit proof.
 
 Resource-safety checkpoint: Budget evidence retrieval, export/movement, memory/disk and cleanup independently of output size. See [mandatory assignments](../planning/execution-resource-safety-assignments.md).

@@ -420,3 +420,54 @@ BDD and approval/change-control rules. That document is a design candidate
 requiring final review; exact report appearance and test nodes are not
 implemented or locked yet. The existing Q1-Q11 product direction is approved.
 Retain all previous native findings and outstanding proof requirements.
+
+## Accepted report contract and resource calibration (2026-12-02)
+
+The maintainer approved the report design and requested a self-contained,
+production-quality report free of project-process wording. Accepted
+presentation requirements are in milestone-9-report-design.md; ADR 0029
+locks the product direction, and evidence-writers.md describes the accepted
+failure-unit, privacy, encoding and lifecycle contract. The reference fixture
+under docs/examples/evidence-report uses the real run-ID format, default
+root-relative paths and actual synthetic CSV files. No internal workflow,
+agent, milestone or preview language appears in the HTML. The fixture is
+not generated production output.
+
+Browser review: Chromium 144.0.7559.96 Linux, injected HTML via set_content
+because direct file URLs are blocked by the environment administrator.
+1280px and 390px viewports had no page-wide horizontal overflow; native
+details toggle, keyboard focus, offline rendering and print CSS verified.
+Visual top-of-page review at both sizes completed. Static parse of the
+final default-root fixture verified all internal anchors and CSV paths.
+Direct file navigation, full keyboard/contrast/print review and actual
+generated-report conformance remain required. No production browser
+runtime dependency introduced.
+
+The original 46868540879 macOS job 143416268839 cancelled before steps;
+no logs available. Targeted rerun accepted and macOS job 143425895535
+queued at this checkpoint. Prior 5/6 successful lanes are retained; no
+claim of six-lane completion.
+
+Calibration branch audit/m9-evidence-budget-20261202 (baseline 334f00f):
+run 46872041122 at adcbb3aa0ba14abf95eb31badae115665e651751 tests proposed
+100 records/check, 4096 raw bytes/value, 1 MiB encoded/check and 8 MiB
+encoded/run, actual renderer summary vs materialized classified candidate,
+200k rows/side, low and high cardinality, 20k wide-key rows, 128 MiB/2
+threads and 512 MiB/4 threads. Two Linux pins completed with 72 assertions
+each. DuckDB 1.0.0 rejected the experiment parameterized SET temp_directory
+statement; Linux/Windows 1.4.5 original baseline grouped query hit managed
+memory error on wide keys at 128 MiB (not an evidence-specific failure).
+No evidence-only OOM claim. The corrected probe 46872336096 at
+1c47f73b4a2d2938f44c7327d4d800167f8d11aa uses a trusted synthetic literal
+setting and explicitly records baseline wide-key native errors instead of
+fabricating evidence; candidate-only native failures remain hard failures.
+The correction does not modify Recon source or waive native admission.
+Candidate numbers are not locked public defaults. Complete the transport
+budget proof, per-run row count, multi-key/typed width and resource
+calibration; no final design exit claim from these probes.
+
+No repeat maintainer decision on accepted Q1-Q11 or report design is
+needed. Exact config keys/defaults, complete v2 field table/validation,
+full R/T/acceptance/BDD and responsibility map remain to be integrated
+before production implementation; report contract acceptance does not waive
+these gates. No new product questions found in this iteration.

@@ -1,10 +1,6 @@
-# M9 - HTML report and evidence design contract
+# Local evidence report
 
-Status: proposed detailed report design for maintainer review (2026-12-02).
-Q1-Q11 product direction approved in [M9 preflight](milestone-9-preflight.md).
-Implementation not authorized. When accepted and integrated into the M9 ADR,
-this document becomes the normative report presentation/behavior contract;
-it is not yet a public implemented capability.
+Status: accepted report presentation and behavior requirements. The report is not yet implemented.
 
 ## Purpose and scope
 
@@ -12,11 +8,11 @@ A small, useful, local evidence report for an invocation, not a dashboard,
 web service, interactive analytics application or additional reconciliation
 engine. The user should be able to answer in order: what happened, what needs
 attention, why, what can be inspected, and what was actually covered.
-M9.2 owns presentation and artifact references. M9.1 owns trusted evidence
-acquisition. ADR 0022 privacy and ADR 0027/0028 lifecycle authority remain.
-Q1-Q11 and E1-E6 in the preflight apply, including M9.5 ownership.
+The report renders a trusted invocation outcome and verified artifact references.
+Acquisition, reconciliation, and publication remain separate responsibilities.
+See [the local evidence decision](../decisions/adr-0029-local-evidence-and-reporting.md).
 
-## H1-H12 normative candidate design invariants
+## Report requirements
 
 | ID | Requirement |
 | --- | --- |
@@ -31,7 +27,7 @@ Q1-Q11 and E1-E6 in the preflight apply, including M9.5 ownership.
 | H9 | Restrained single-column reading flow, consistent sections, system font, neutral background, text-labelled pass/fail/warn/error/blocked/skip statuses with color only as a redundant cue, modest borders and spacing. Default open attention; optional per-check details expandable with native controls. No complex charts, ornamental cards, external fonts or custom theme infrastructure. |
 | H10 | Semantic landmarks/headings, meaningful labels, table headers/scope, keyboard navigation, visible focus, usable contrast, text wrapping for long identifiers, small-screen layout (table-local horizontal overflow only if needed) and basic readable print view. No status solely communicated by color. |
 | H11 | One trusted structural projection shared by report and result publication; report formatter consumes approved bounded data, cannot execute native queries, infer check truth, mutate invocation, open arbitrary paths, reapply policy or emit raw errors. Context-specific HTML text/attribute escaping, validated link encoding, no raw HTML insertion from data; output and metadata budgets apply. |
-| H12 | Versioned report contract (proposed HTML report version 1) and versioned CSV detail encoding; v2 run-result artifact holds typed refs and writer/coverage status. Versioned schema and compatible reader behavior are normative; presentation may be refined only within the accepted contract and approval/change rules below. |
+| H12 | Versioned report contract (HTML report version 1) and versioned CSV detail encoding; v2 run-result artifact holds typed refs and writer/coverage status. Versioned schema and compatible reader behavior are normative; presentation may be refined only within the accepted contract and approval/change rules below. |
 
 ## Layout and interaction
 
@@ -46,7 +42,7 @@ and coverage, with safe navigation where representable. Footer explains
 version, invocation and report limitations. Keep visual styling local to
 the report; no theme/config abstraction for hypothetical future reports.
 
-Example (synthetic, not a schema fixture): nine planned checks, five pass,
+[Reference report](../examples/evidence-report/reports/evidence/run-6f3a8d1b2c4e4796a5d0f3b8e2c79164/report.html) (synthetic fixture): nine planned checks, five pass,
 two fail, two blocked, seven executed. Source duplicate keys fail; missing
 and extra keys are blocked by the relevant prerequisite; independent
 grouped SUM fails. Show both mismatches and the blocked checks immediately.
@@ -56,14 +52,13 @@ groups and occurrence counts, missing/extra identities, row-count summary,
 scalar SUM summary and grouped mismatch examples, according to the
 approved privacy class and acquisition contract. Detail coverage must be
 truthful even for grouped totals that are not exactly known. No full source
-rows. Simple evidence opt-in and granular restrictions belong to the
-approved configuration contract; no exact YAML syntax invented here.
+rows. The evidence policy controls which CSV data classes may be included; the HTML remains structural and value-free.
 
-## Planned conformance and regression matrix
+## Required conformance and regression matrix
 
-Proposed test IDs below are planned nodes, not existing tests or executed
-validation. Resolve exact file placement with the final responsibility map.
-All relevant baseline regression captures remain mandatory.
+The test nodes below are required implementation targets, not executed tests.
+All relevant baseline regressions remain mandatory. The static reference
+fixture is a visual and semantic baseline, not a substitute for generated-output tests.
 
 | ID / invariant | Required variants and oracle | Proposed test node |
 | --- | --- | --- |
@@ -115,13 +110,12 @@ conformance stays under the full M9 matrix.
 
 ## Durable design and future change control
 
-After final maintainer design approval, integrate accepted report/CSV
-contract with the M9 ADR, implementation guide, artifact versions,
-resource/type/scope assignments, test plan, changelog as appropriate,
-regression capture index/ledgers and companion gate/instruction routing.
+The accepted report and CSV contract must remain consistent with the evidence
+ADR, implementation guide, artifact versions, resource/type/scope assignments,
+test plan, changelog and regression capture.
 The ADR should point to this accepted report contract and required test
-IDs, not duplicate competing rules. Store the reviewed synthetic
-reference fixture in the owning test suite; link it in public documentation.
+IDs, not duplicate competing rules. Use the version-controlled synthetic reference fixture as the design baseline;
+compare actual generated output in the owning test suite.
 Existing regression capture is the durable carryover mechanism, not a new
 design governance service. Before M9.2 exit register concrete capture
 records for report structure/semantics, evidence privacy/encoding,
@@ -152,10 +146,7 @@ CI cannot prevent a privileged actor from changing tests and approvals
 together; existing maintainer review and merge authorization remain
 essential. No new mandatory workflow/repository/approval system proposed.
 
-Final lock/exit: approved exact product contract plus measured acquisition
-and publication proof, dimension-expanded full M9 acceptance/BDD,
-responsibility map, exact test IDs, capture decisions, relevant standard
-and native exact-head CI, reviewed HTML fixture/browser evidence and
-cumulative review-fix clean within scope. Only then claim design-conformant
-implementation. Q1-Q11 accepted but detailed design approval and
-implementation authorization still separate.
+Release acceptance requires measured acquisition and publication proof, the
+complete evidence acceptance matrix, actual generated-output tests, relevant
+standard/native CI, browser review and cumulative review-fix. The accepted
+presentation requirements do not by themselves prove the runtime implementation.

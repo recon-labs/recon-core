@@ -1,180 +1,133 @@
-# Evidence Writers
+# Evidence writers
 
-## Purpose
+Evidence explains the outcome of an actual reconciliation invocation.
+The contract below describes accepted behavior; implementation is pending.
+See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md)
+and the [local report contract](../planning/milestone-9-report-design.md).
 
-Evidence writers produce artifacts that explain what Recon checked, what assumptions were used, and what happened.
+## Outputs and privacy
 
-## Evidence writer responsibilities
+Default: versioned local run-results JSON only. Enable an optional or
+required HTML report and/or bounded failure details independently.
+Terminal-only mode is explicit and produces no durable result or evidence
+files. It does not remove earlier files. No external output is implied.
+A simple detail opt-in authorizes relevant supported failure-unit classes;
+an explicit narrower allowlist restricts keys, counts, aggregate values
+and differences independently. Full source/target rows, unrelated columns,
+private paths, relation names, SQL, credentials and raw exceptions are
+never failure-detail fields. HTML, JSON, CLI and logs are structural,
+regardless of CSV authorization. Data belongs to evidence, not state.
 
-Evidence writers should handle:
+## Failure-detail records
 
-- terminal summaries,
-- JSON run results,
-- failure detail files,
-- compiled artifact references,
-- HTML reports,
-- state references,
-- sample key references.
+Only trusted executed failing checks can supply mismatch evidence. A
+blocked, skipped, not-executable, malformed, interrupted or untrustworthy
+comparison does not have invented failure rows. The record unit depends
+on the check, not the number of source rows scanned.
 
-Writers should distinguish local generated artifacts, result/evidence sinks,
-and state:
+| Check family | Record unit | Permitted fields after policy |
+| --- | --- | --- |
+| Source/target null keys | One offending row's grain identity | Positional key components (including actual NULL) |
+| Source/target duplicate keys | One non-null duplicate group | Positional keys, occurrence count |
+| Missing/extra keys | One distinct missing/extra non-null identity | Positional keys |
+| Row count difference | One comparison summary | Source count, target count, signed difference |
+| Scalar SUM difference | One comparison summary | Source SUM, target SUM, signed difference |
+| Grouped SUM difference | One failing group | Positional group keys, presence/null/tolerance category, source SUM, target SUM, signed difference |
 
-- local artifact writers publish files under ignored paths such as `target/`
-  and `reports/`,
-- sink writers publish result or evidence records to explicit configured
-  destinations after execution,
-- state writers persist data that powers future runs, such as watermarks,
-  previous-failure keys, or persisted sample keys.
+Positional key columns follow the validated authored identity/group order.
+A missing side is not a present NULL aggregate; explicit group category
+preserves the distinction. Grouped invalid numeric evidence is an error,
+not a failure example. Exact total failure units are included in permitted
+CSV only when proven by the comparison owner; unknown grouped totals are
+not inferred from the number of examples.
 
-Result/evidence sink placement is independent from execution placement. A check
-may execute in one context and later write results elsewhere, but the sink must
-not imply where the comparison ran.
+CSV encoding version 1 is UTF-8, comma-delimited, standard CSV quoting,
+LF record terminators, fixed generated headers. Every emitted record begins
+with invocation_id, check_ref, encoding_version, check_type,
+total_failure_units (typed integer or explicit omission). The family
+fields follow in the order shown above, key_1 through key_N, occurrences,
+category, source, target and difference as applicable. Metadata values
+are canonical invocation IDs, positive decimal ordinals, fixed version and
+check type, not arbitrary authored text. No file is published with zero
+useful detail records. CSV data cells are tagged, reversible values:
+text: followed by JSON string; int: followed by exact signed base-10
+integer; decimal: followed by exact finite fixed-point decimal (scale
+preserved); float: followed by a finite round-trip native float decimal
+representation (signed zero preserved); bool:true or bool:false;
+null:; omitted:policy, omitted:width, omitted:unsupported,
+omitted:unknown. Additional native key types require a proven exact
+encoding before export; comparison support is not removed. No lossy
+truncation within a cell, guessed value, generic str/repr conversion,
+non-finite numeric output or formula-leading untagged text. The tagged
+encoding preserves meaning when decoded; CSV quoting alone does not
+protect all spreadsheet consumers. Unsupported fields are explicitly
+omitted. If no meaningful authorized detail can be produced, report
+unavailable rather than creating misleading records.
 
-## Writer boundaries
+Row limits are enforced before publication, independently of per-value,
+per-check and per-invocation byte budgets. Account for escaping expansion
+and headers in exact serialized UTF-8 bytes. Retained memory and native
+transport have independent limits; cap returned rows and width before
+transport, not after unbounded fetch. Cumulative budget follows plan order.
+Never claim full coverage from limited examples. Report record coverage
+(complete, truncated, unknown, not applicable) and field omissions
+separately. Comparison scope and loaded-record completeness remain
+independent. No sampling or new execution mode is introduced.
 
-Check implementations should return structured data and artifact requests.
+## Local lifecycle and reference paths
 
-Evidence writers should handle file formats and paths.
-
-Avoid writing files directly from deep check logic unless the check is explicitly producing a generated SQL file through the artifact layer.
-
-Check logic should not write result tables, evidence tables, state files, or
-failure-detail files directly. It should return structured outcomes and bounded
-artifact or sink write requests for the appropriate writer layer.
-
-The first check-engine boundary defines no generated evidence writer behavior.
-A later run-result artifact phase owns local run-result artifacts. A later
-evidence phase owns basic local evidence, reports, and bounded failure details.
-Production table/result sinks belong to later result-store work after sink
-schema, write semantics, privacy, and adapter conformance are locked.
-
-## Failure detail writer
-
-Failure detail output should support:
-
-- CSV initially,
-- JSONL later,
-- row limits,
-- optional disabling,
-- masking/redaction hooks later.
-
-Suggested path:
-
+Under configured target-path:
 ```text
-target/failures/{contract_name}__{check_name}.csv
+run_results.json
+evidence/<invocation-id>/check-<check-ref>.csv
 ```
 
-Large failure-detail movement, JSONL, streaming, pagination, chunking, external
-large-result stores, and writing large failure records through sink adapters are
-advanced evidence/result-store concerns unless a later split explicitly changes
-that boundary. Failure-detail writers should prefer bounded files and
-references over unbounded rows in memory or run-result artifacts.
-
-## HTML report writer
-
-The HTML report should summarize:
-
-- run status,
-- contract status,
-- check results,
-- sampling scope,
-- tolerances,
-- null rules,
-- schema ignores,
-- CDC mode,
-- declared grain keys,
-- declared CDC keys,
-- blocked checks and their prerequisites,
-- failure links,
-- warnings and errors.
-
-A simple static HTML report is enough at first.
-
-Local HTML is an evidence writer, not a required proof side effect. Future
-policy may allow local HTML to be disabled when table-backed or external
-evidence is configured, unless a contract or run policy explicitly requires a
-human-readable report.
-
-## Result And Evidence Sink Writers
-
-Future table-backed sinks may target the source connection, target connection,
-or a third configured connection only when the sink destination is explicit and
-the adapter declares compatible write/sink capabilities. Recon must not infer
-sink destinations from available adapters.
-
-Future sink modes may include terminal-only, local artifacts, table sink, both,
-or disabled optional writers. Every configured sink must also define
-requiredness and write status so a failed evidence write is distinguishable
-from a failed reconciliation check.
-
-Production table sinks need a separate schema/versioning and write contract
-covering table creation policy, migration, append/upsert/merge behavior,
-idempotency, retries, partial-write handling, retention, privacy, and links
-back to local artifacts or state references.
-
-## Terminal summary writer
-
-Terminal output should be concise and readable.
-
-Example:
-
+Under configured report-path:
 ```text
-Compiled 8 checks for 2 contracts
-PASS customer_revenue.row_count_diff
-FAIL customer_revenue.revenue_by_month
+evidence/<invocation-id>/report.html
 ```
 
-## Sensitive data handling
+Paths use only validated invocation IDs and ordinals. Create exclusive,
+private invocation-owned entries; reject redirects, collisions and unsafe
+identities. Files are immutable after verified publication. Commit evidence
+before the authoritative JSON reference. Distinct configured roots can
+fail independently; do not imply a transaction across files. No external
+sink, source database mutation, history index or automatic deletion of
+other runs. Earlier evidence bundles are not current solely because they
+exist; match the invocation ID. Users may remove old bundles locally when
+not needed. Do not share sensitive files without review.
 
-Evidence, failure details, reports, run results, terminal output, logs, adapter
-runtime errors, and test snapshots may contain source/target values or private
-source/target context.
+The report is the static offline presentation of the trusted outcome and
+verified evidence, with clearly labelled limitations. Links use verified
+relative paths when safe (including the known default target/report
+siblings and a shared verified root). Custom or cross-volume roots that
+cannot be represented without disclosing private paths use an explicit
+root-relative locator instead. No authored URL, remote link or script.
+Report generation does not assert later JSON publication success.
 
-Before execution, runner/results, or evidence/reporting surfaces are
-implemented, Recon should define a source/target data privacy policy that
-classifies raw rows, comparison keys, normalized values, aggregate values, row
-counts, relation names, query text, runtime adapter errors, and database error
-text as public, sensitive, or policy-controlled.
+## Ownership
 
-Initial protections:
+The execution owner acquires authorized evidence before sealing/releasing
+the invocation. A shared typed safe projection supplies both the report and
+the versioned result. Format writers serialize bounded approved records,
+not native sessions, raw result objects or SQL. The publication owner
+validates destinations, tracks confirmed writes and cleanup, and finalizes
+the command without changing the sealed comparison. A required evidence
+failure yields runtime error except existing higher-precedence validation
+or configuration errors; optional failure warns. Disabled is not failure.
+The terminal displays final command and publication outcome separately.
 
-- do not emit raw source/target rows by default,
-- limit failure rows,
-- allow failure detail export to be disabled,
-- prefer summaries and artifact references over embedded values,
-- sanitize runtime adapter and database errors before public output,
-- clearly document generated evidence paths.
-- represent large or sensitive failure details with bounded samples and
-  artifact/sink references rather than embedding rows in run results.
+## Reference example
 
-Future protections:
+The [example report](../examples/evidence-report/reports/evidence/run-6f3a8d1b2c4e4796a5d0f3b8e2c79164/report.html)
+and corresponding CSV files are a synthetic, non-production design fixture
+using the default output roots. They establish the accepted visual and
+structural reference, not proof of actual runtime output.
 
-- masking,
-- redaction,
-- hash-only keys,
-- sensitive column policies.
+## Future surfaces
 
-Serialized probabilistic summaries, Bloom-filter-like summaries, set sketches,
-and intermediate probe outputs are sensitive or policy-controlled until a later
-strategy proves safer handling. Candidate missing or extra records from a
-probabilistic strategy must not be written as exact failure details or table
-rows unless exact confirmation is required and performed.
-
-## Full versus sampled
-
-Every report should show whether each check ran on:
-
-- full data,
-- deterministic sample,
-- incremental window,
-- persisted random sample,
-- previous failure set.
-
-Sampled evidence should not imply full-data equivalence.
-
-Every report should also show whether key-dependent checks used `grain.keys` or
-`cdc.keys`, and should identify any CDC behavior intentionally not validated.
-
-## Design principle
-
-Evidence should make Recon trustworthy by showing assumptions, scope, and generated behavior.
+Advanced streaming/JSONL, pagination, external sinks, data masking and
+normalization policies beyond the authorized fields, automated retention,
+state, sampled/selected execution and richer report workflows require their
+own compatibility and conformance design. Current evidence remains local
+and bounded.
