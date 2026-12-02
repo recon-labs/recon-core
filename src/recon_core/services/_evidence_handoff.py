@@ -11,10 +11,10 @@ from recon_core.evidence._budget import _CheckEvidenceBudget, _EvidenceBudget, _
 from recon_core.evidence._encoding import _EvidenceEncodingError
 from recon_core.evidence._models import _InvalidFailureEvidenceError
 from recon_core.evidence._retention import (
+    _retain_check_detail,
     _RetainedCheckEvidence,
     _RetentionReason,
     _SealedEvidence,
-    _retain_check_detail,
     _unavailable_detail,
 )
 
@@ -66,8 +66,11 @@ class _EvidenceHandoff:
     def begin(self, check: LoadedCompiledCheck) -> _EvidenceCapture:
         entry = self._checks.get(check.id)
         if (
-            self._sealed or self._active is not None or check.id in self._seen
-            or entry is None or entry[1] is not check
+            self._sealed
+            or self._active is not None
+            or check.id in self._seen
+            or entry is None
+            or entry[1] is not check
         ):
             raise _InvalidFailureEvidenceError("Evidence check ownership does not match.")
         allocation = self._budget.begin_check()
@@ -80,11 +83,16 @@ class _EvidenceHandoff:
         """Called only by the actual bound runner after verified successful cleanup."""
         active = self._active
         if (
-            self._sealed or active is None or active.check is not check
-            or active.confirmed_result is not None or type(result) is not CheckResult
-            or result.check_id != check.id or result.check_type != check.check_type
+            self._sealed
+            or active is None
+            or active.check is not check
+            or active.confirmed_result is not None
+            or type(result) is not CheckResult
+            or result.check_id != check.id
+            or result.check_type != check.check_type
             or result.contract_name != check.contract_name
-            or result.status is not CheckStatus.FAIL or result.executed is not True
+            or result.status is not CheckStatus.FAIL
+            or result.executed is not True
         ):
             raise _InvalidFailureEvidenceError("Evidence result ownership does not match.")
         active.confirmed_result = result
@@ -93,7 +101,12 @@ class _EvidenceHandoff:
         self, check: LoadedCompiledCheck, capture: _EvidenceCapture, result: CheckResult | None
     ) -> None:
         active = self._active
-        if self._sealed or active is None or active.check is not check or active.capture is not capture:
+        if (
+            self._sealed
+            or active is None
+            or active.check is not check
+            or active.capture is not capture
+        ):
             raise _InvalidFailureEvidenceError("Evidence allocation ownership does not match.")
         try:
             if result is None or active.confirmed_result is not result:
@@ -112,13 +125,18 @@ class _EvidenceHandoff:
                     rows=rows,
                     available_bytes=encoded,
                 )
-                active.budget.finish(rows=len(record.detail.units), encoded_bytes=record.encoded_bytes)
+                active.budget.finish(
+                    rows=len(record.detail.units), encoded_bytes=record.encoded_bytes
+                )
             except (_InvalidFailureEvidenceError, _EvidenceEncodingError, _EvidenceBudgetError):
                 # Retention never upgrades uncertain transport or malformed
                 # evidence to a value. Primary comparison remains authoritative.
                 active.budget.finish(rows=0, encoded_bytes=0)
                 record = _RetainedCheckEvidence(
-                    active.ordinal, check.check_type, _unavailable_detail(self._policy), 0,
+                    active.ordinal,
+                    check.check_type,
+                    _unavailable_detail(self._policy),
+                    0,
                     _RetentionReason.INVALID_DETAIL,
                 )
             self._records[active.ordinal] = (result, record)
@@ -142,7 +160,12 @@ class _EvidenceHandoff:
                 0 < ordinal <= len(checks) and checks[ordinal - 1] is confirmed
                 for ordinal, (confirmed, _) in self._records.items()
             ):
-                records = tuple(record for _, record in sorted(self._records.values(), key=lambda pair: pair[1].check_ref))
+                records = tuple(
+                    record
+                    for _, record in sorted(
+                        self._records.values(), key=lambda pair: pair[1].check_ref
+                    )
+                )
         self._records.clear()
         self._checks.clear()
         return _SealedEvidence(self._invocation_id, self._policy, records)
