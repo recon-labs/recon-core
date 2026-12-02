@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from recon_core.adapters._project_binding import _BoundSessionError
 from recon_core.adapters._key_runtime import _EXPECTED_KEY_OPERATION_BY_CHECK_TYPE, _key_count_sql
+from recon_core.adapters._project_binding import _BoundSessionError
 from recon_core.adapters.duckdb import DuckDbAdapter, DuckDbSqlRenderer
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
 from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
@@ -258,6 +258,7 @@ def test_evaluator_tiny_transport_budget_preserves_primary(database: Path, kind:
 
 
 @pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_native_evidence_refuses_mismatched_policy_budget(database: Path, kind: str) -> None:
     connection = ConnectionConfig(
         name="warehouse", type="duckdb", config={"database": database.name}
@@ -304,6 +305,7 @@ def test_native_evidence_refuses_mismatched_policy_budget(database: Path, kind: 
 
 
 @pytest.mark.parametrize("kind", ("duplicate_source_keys", "grouped_aggregate_diff"))
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_passing_evaluators_do_not_retain_failure_units(
     database: Path, duckdb: Any, kind: str
 ) -> None:
@@ -336,6 +338,7 @@ def test_passing_evaluators_do_not_retain_failure_units(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_grouped_invalid_native_number_has_no_private_evidence(
     tmp_path: Path, duckdb: Any
 ) -> None:
@@ -361,6 +364,7 @@ def test_grouped_invalid_native_number_has_no_private_evidence(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("owned-evidence-evaluator-integration")
 def test_arbitrary_width_grouped_summary_preserves_native_compatibility(
     tmp_path: Path, duckdb: Any
 ) -> None:

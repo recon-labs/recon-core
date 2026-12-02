@@ -862,6 +862,23 @@ class _OwnedDuckDbSession:
             self._invalidated = True
             raise
 
+    def _verify_evidence_budget(
+        self, policy: _EvidencePolicy, budget: _CheckEvidenceBudget
+    ) -> None:
+        try:
+            if (
+                type(policy) is not _EvidencePolicy
+                or type(budget) is not _CheckEvidenceBudget
+                or budget.limits != policy.limits
+            ):
+                raise _InvalidFailureEvidenceError("Evidence policy and budget do not match.")
+            # Verify the allocation is still active before any native work.
+            _ = budget.remaining
+        except Exception:
+            self._key_count_proof = None
+            self._invalidated = True
+            raise _proof_error() from None
+
     def _read_bound_key_evidence(
         self,
         lease: _BindingLease,
@@ -872,6 +889,7 @@ class _OwnedDuckDbSession:
     ) -> _KeyEvidenceBatch | None:
         """Use only the same verified, positive key-failure count and lease."""
         self.verify_lease(lease, scope)
+        self._verify_evidence_budget(policy, budget)
         proof = self._key_count_proof
         self._key_count_proof = None
         try:
@@ -912,6 +930,7 @@ class _OwnedDuckDbSession:
     ) -> _GroupedEvidenceResult:
         """Evaluate the existing guarded plan with at most one final native query."""
         self.verify_lease(lease, scope)
+        self._verify_evidence_budget(policy, budget)
         if scope.operation != "grouped_aggregate_diff" or self._execute_attempts:
             self._invalidated = True
             raise _proof_error()
