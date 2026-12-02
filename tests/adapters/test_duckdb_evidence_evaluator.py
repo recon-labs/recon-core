@@ -50,7 +50,8 @@ def database(tmp_path: Path, duckdb: Any) -> Path:
         conn.execute("CREATE TABLE s (k INTEGER, label VARCHAR, v BIGINT)")
         conn.execute("CREATE TABLE t (k INTEGER, label VARCHAR, v BIGINT)")
         conn.execute(
-            "INSERT INTO s VALUES (1,'private-canary',7),(1,'private-canary',3),(2,NULL,1),(3,'source',4)"
+            "INSERT INTO s VALUES (1,'private-canary',7),(1,'private-canary',3),"
+            "(2,NULL,1),(3,'source',4)"
         )
         conn.execute("INSERT INTO t VALUES (4,'target',1),(4,'target',2),(5,NULL,2)")
     return path
