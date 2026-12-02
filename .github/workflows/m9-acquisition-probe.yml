@@ -112,6 +112,49 @@ jobs:
               # Confirm the database can be reopened after the read-only experiment.
               with duckdb.connect(path, read_only=True) as reopened:
                   check(reopened.execute("SELECT count(*) FROM s").fetchone()[0],len(source))
+              # Independent follow-up fixture exercises real NULL group identity and
+              # presence flags. The first probe only covered non-null integer groups.
+              gpath = str(pathlib.Path(root) / "grouped.duckdb")
+              gs = [(None, 10), (1, None), (2, None), (3, 8), (5, 5), (6, 7), (7, 11)]
+              gt = [(None, 10), (1, None), (2, 4), (4, 8), (5, 6), (6, 7), (7, 15)]
+              with duckdb.connect(gpath) as seed:
+                  for table, rows in (("s",gs),("t",gt)):
+                      seed.execute(f"CREATE TABLE {table}(g BIGINT,v BIGINT)")
+                      seed.executemany(f"INSERT INTO {table} VALUES (?,?)",rows)
+              con = duckdb.connect(gpath,read_only=True)
+              try:
+                  con.execute("BEGIN TRANSACTION")
+                  classified = """WITH a AS (SELECT g,sum(v) x,1 ap FROM s GROUP BY g),
+                  b AS (SELECT g,sum(v) y,1 bp FROM t GROUP BY g)
+                  SELECT coalesce(a.g,b.g) g, x,y,
+                  CASE WHEN ap IS NULL THEN 'target_only'
+                  WHEN bp IS NULL THEN 'source_only'
+                  WHEN x IS NULL AND y IS NULL THEN 'both_null'
+                  WHEN x IS NULL OR y IS NULL THEN 'null_mismatch'
+                  WHEN abs(x-y)>1 THEN 'different'
+                  ELSE 'within' END category
+                  FROM a FULL OUTER JOIN b ON a.g IS NOT DISTINCT FROM b.g"""
+                  truth = {None:(10,10,"within"),1:(None,None,"both_null"),
+                           2:(None,4,"null_mismatch"),3:(8,None,"source_only"),
+                           4:(None,8,"target_only"),5:(5,6,"within"),
+                           6:(7,7,"within"),7:(11,15,"different")}
+                  got = con.execute(classified).fetchall()
+                  check({r[0]:tuple(r[1:]) for r in got},truth)
+                  expected = [(g, *vals) for g,vals in truth.items()
+                              if vals[-1] in ("source_only","target_only","null_mismatch","different")]
+                  failure = "SELECT * FROM ("+classified+") c WHERE category IN ('source_only','target_only','null_mismatch','different')"
+                  probe(con,failure,expected)
+                  # A non-null value of a different type is not authorization to coerce.
+                  from decimal import Decimal
+                  d = con.execute("SELECT CAST(999999999999999999.99 AS DECIMAL(22,2))-CAST(999999999999999999.98 AS DECIMAL(22,2))").fetchone()[0]
+                  check(d,Decimal("0.01"))
+                  f = con.execute("SELECT CAST(0.3 AS DOUBLE)-CAST(0.1 AS DOUBLE)").fetchone()[0]
+                  check(f,0.3-0.1)
+                  # NULL vs missing is distinct; scalar NULL result cannot be fabricated zero.
+                  check(con.execute("SELECT sum(v) FROM s WHERE g=1").fetchone()[0],None)
+                  con.execute("ROLLBACK")
+              finally:
+                  con.close()
           print(f"duckdb={duckdb.__version__} assertions={checks} synthetic-only; not Recon implementation or physical resource proof")
           
           PY
