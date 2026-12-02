@@ -981,3 +981,32 @@ captures:
       Bind detail to the exact verified original count and its key operation;
       never transport raw withheld or unsupported keys. Reserve metadata and
       candidate envelopes independently, and do not refund uncertain consumption.
+
+  - id: owned-grouped-evidence-single-evaluation
+    title: Grouped evidence shares the authoritative native evaluated classification
+    area: adapter-runtime
+    bug_class: adapter_runtime
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_single_evaluation_and_tolerance
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_disabled_or_unavailable_preserves_primary
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_native_float_boundary
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_evidence_refuses_unproven_or_replayed_execution
+    carryover_gates:
+      - gate: adapter_testkit_regression_carryover
+        status: deferred
+        expected_suite: owned_evidence_acquisition
+        rationale: Preserve ordered guards, exact numeric domain and same-evaluation summary and candidates through integration.
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: private_evidence_privacy
+        rationale: Preserve pretransport omissions and discard comparison-only operands before authorized retention.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A05-A10
+    notes: >
+      Derive summary and bounded signed/structural partitions from one native
+      classification. Do not independently rerun floating aggregation or
+      change tolerance. Refuse foreign or replayed lease access, and preserve
+      the original comparison when acquisition cannot be admitted before
+      fused execution.

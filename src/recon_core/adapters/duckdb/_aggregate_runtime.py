@@ -238,8 +238,13 @@ def _scalar_result(ctes: str) -> str:
     )
 
 
-def _grouped_summary(
-    ctes: str, keys: tuple[str, ...], *, floating: bool, bound_grouped: bool
+def _grouped_classification(
+    ctes: str,
+    keys: tuple[str, ...],
+    *,
+    floating: bool,
+    bound_grouped: bool,
+    details: bool = False,
 ) -> str:
     # The owned snapshot and ordered key guard prove identical physical key
     # types. Do not repeat typeof in this join; unbound callers still need it.
@@ -256,6 +261,42 @@ def _grouped_summary(
         if floating
         else "false"
     )
+    representatives = ""
+    detail_columns = ""
+    materialized = ""
+    if details:
+        representatives = "".join(
+            f"case when s.present is true then s.group_key_{i} "
+            f"else t.group_key_{i} end as group_key_{i}, "
+            for i in range(len(keys))
+        )
+        detail_columns = "".join(f"group_key_{i}, " for i in range(len(keys)))
+        detail_columns += "sp, tp, a, b, "
+        materialized = "materialized "
+    return (
+        f"{ctes}, joined_aggregate as (\n"
+        f"  select {representatives}s.present as sp, t.present as tp,\n"
+        "    s.aggregate_value as a, t.aggregate_value as b,\n"
+        "    case when s.present is true and t.present is true\n"
+        "      and s.aggregate_value is not null and t.aggregate_value is not null\n"
+        "      then s.aggregate_value - t.aggregate_value end as d\n"
+        "  from source_aggregate s full outer join target_aggregate t\n"
+        f"  on {join}\n"
+        f"), classified as {materialized}(\n"
+        f"  select {detail_columns}d, case\n"
+        f"    when {invalid} then 'invalid'\n"
+        "    when tp is null then 'source_only'\n"
+        "    when sp is null then 'target_only'\n"
+        "    when a is null and b is null then 'both_null'\n"
+        "    when a is null or b is null then 'null_mismatch'\n"
+        "    else 'valid' end as category\n"
+        "  from joined_aggregate\n"
+        ")"
+    )
+
+
+
+def _grouped_summary_projection() -> str:
     categories = (
         "source_only",
         "target_only",
@@ -268,7 +309,7 @@ def _grouped_summary(
         f"count(*) filter (where category = '{category}') as {name}"
         for category, name in zip(categories, _SUMMARY_COLUMNS[1:7], strict=True)
     )
-    summary = select_lines(
+    return select_lines(
         (
             "count(*) as total_group_count",
             *counts,
@@ -276,24 +317,12 @@ def _grouped_summary(
             "max(d) filter (where category = 'valid') as max_signed_diff",
         )
     )
-    return (
-        f"{ctes}, joined_aggregate as (\n"
-        "  select s.present as sp, t.present as tp,\n"
-        "    s.aggregate_value as a, t.aggregate_value as b,\n"
-        "    case when s.present is true and t.present is true\n"
-        "      and s.aggregate_value is not null and t.aggregate_value is not null\n"
-        "      then s.aggregate_value - t.aggregate_value end as d\n"
-        "  from source_aggregate s full outer join target_aggregate t\n"
-        f"  on {join}\n"
-        "), classified as (\n"
-        "  select d, case\n"
-        f"    when {invalid} then 'invalid'\n"
-        "    when tp is null then 'source_only'\n"
-        "    when sp is null then 'target_only'\n"
-        "    when a is null and b is null then 'both_null'\n"
-        "    when a is null or b is null then 'null_mismatch'\n"
-        "    else 'valid' end as category\n"
-        "  from joined_aggregate\n"
-        ")\n"
-        f"select\n{summary}\nfrom classified"
+
+
+def _grouped_summary(
+    ctes: str, keys: tuple[str, ...], *, floating: bool, bound_grouped: bool
+) -> str:
+    classified = _grouped_classification(
+        ctes, keys, floating=floating, bound_grouped=bound_grouped
     )
+    return f"{classified}\nselect\n{_grouped_summary_projection()}\nfrom classified"
