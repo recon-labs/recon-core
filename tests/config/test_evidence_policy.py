@@ -90,6 +90,7 @@ def test_policy_validation_and_defaults(raw: object, expected: _EvidencePolicy) 
         {"limits": {"bytes-per-run": 2**63}},
     ],
 )
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_invalid_private_policy_is_safe(raw: object) -> None:
     with pytest.raises(_InvalidEvidencePolicyError) as caught:
         _parse_evidence_policy(raw)
@@ -159,6 +160,7 @@ def test_consumed_and_retained_ledgers_are_independent() -> None:
     f.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_discard_and_uncertain_consumption_do_not_refund_transport() -> None:
     b = _EvidenceBudget(_EvidenceLimits(3, 4, 100, 150, 10))
     c = b.begin_check()
@@ -222,6 +224,7 @@ def test_unsettled_or_uncertain_reservation_discards_retention() -> None:
     e.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_exhausted_retention_prevents_new_transport_reservations() -> None:
     for rows, size in ((1, 1), (1, 100)):
         b = _EvidenceBudget(_EvidenceLimits(2, 1 if size == 1 else 2, 100, 100, 10))
@@ -233,6 +236,7 @@ def test_exhausted_retention_prevents_new_transport_reservations() -> None:
         d.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_public_configuration_remains_closed(tmp_path: Path) -> None:
     project = tmp_path / "recon_project.yml"
     project.write_text("name: fixture\nevidence:\n  failure-details: optional\n", encoding="utf-8")

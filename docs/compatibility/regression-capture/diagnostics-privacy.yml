@@ -171,3 +171,32 @@ captures:
       policies, data counts or arbitrary references. Use the validated plan
       and invocation-local ordinals; untrusted diagnostics require separate
       owner-derived safe projection before public output.
+
+  - id: private-evidence-policy-and-encoding
+    title: Private evidence policy and field encoding reject unauthorized or unsafe representations
+    area: diagnostics-privacy
+    bug_class: validation_defaults
+    owner_surface: source_target_privacy
+    severity: P2
+    current_tests:
+      - tests/config/test_evidence_policy.py::test_invalid_private_policy_is_safe
+      - tests/config/test_evidence_policy.py::test_public_configuration_remains_closed
+      - tests/evidence/test_evidence_encoding.py::test_tagged_text_round_trips_without_formula_leading_cells
+      - tests/evidence/test_evidence_encoding.py::test_unsupported_object_does_not_invoke_value_repr
+      - tests/evidence/test_evidence_encoding.py::test_csv_row_accepts_only_preencoded_canonical_fields
+    carryover_gates:
+      - gate: diagnostics_privacy_carryover
+        status: deferred
+        expected_suite: evidence_policy_and_encoding
+        rationale: Preserve private field and policy tests; actual acquisition and public writer/diagnostic privacy remain required in M9.1 and M9.2.
+      - gate: parser_compiler_contract_carryover
+        status: deferred
+        expected_suite: evidence_policy_configuration
+        rationale: Private validation must remain strict; public configuration exposure belongs to M9.2.
+    requirement_refs:
+      - docs/planning/milestone-9-1-prework.md: A01 and A02
+      - docs/implementation/evidence-writers.md: Failure-detail records
+    notes: >
+      Never infer permission from a value or stringify unsupported data.
+      Keep tagged authored text distinct from metadata and explicit omissions.
+      Public configuration remains closed during private acquisition.
