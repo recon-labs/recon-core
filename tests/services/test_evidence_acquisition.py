@@ -5,7 +5,8 @@ import io
 import json
 from dataclasses import replace
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
+from time import sleep
 from typing import Any
 
 import pytest
@@ -753,38 +754,26 @@ def test_active_evidence_call_and_grouped_faults(
     reader = binding._OwnedDuckDbSession._verified_reader
     settle = _CheckEvidenceBudget.settle_transport
 
-    def stop_gate() -> bool:
+    def request_stop() -> None:
         nonlocal now
-        calls.append("gate_enter")
+        calls.append("stop_requested")
         if phase == "deadline_execute":
             now = 1_000_000_000
         else:
             event.set()
+
+    def stop_gate() -> None:
+        calls.append("gate_enter")
+        request_stop()
         if not interrupted.wait(timeout=10):
             raise AssertionError("Active evidence interrupt did not return.")
         calls.append("gate_exit")
-        return True
 
-    # Python UDF registration is a catalog operation, not evidence SQL.
-    # Register on the second private actor before its read-only transaction.
-    connect = native_driver.connect
-    actor_connections: list[Any] = []
-    registration_errors: list[str] = []
-
-    def open_connection(database: str, *args: Any, **kwargs: Any) -> Any:
-        native = connect(database, *args, **kwargs)
-        if database == ":memory:":
-            actor_connections.append(native)
-            if len(actor_connections) == 2 and phase in ("cancel_execute", "deadline_execute"):
-                try:
-                    native.create_function(
-                        "recon_test_gate", stop_gate, [], "BOOLEAN", side_effects=True
-                    )
-                except Exception as exc:
-                    registration_errors.append(str(exc))
-                    native.close()
-                    raise
-        return native
+    def request_during_execute() -> None:
+        # Give the real native call a chance to enter the driver. The test
+        # requires the actual native interrupt exception, not elapsed time.
+        sleep(0.05)
+        request_stop()
 
     class FaultConnection:
         def __init__(self, native: Any, query: str) -> None:
@@ -805,11 +794,18 @@ def test_active_evidence_call_and_grouped_faults(
             if statement != self.query:
                 return self.native.execute(statement, *args)
             calls.append("execute")
+            stopper: Thread | None = None
             try:
-                # Inject a test-only predicate at the actual driver call. The
-                # production renderer and all earlier metadata proof are unchanged.
+                # Add a bounded, streaming CPU workload to the test driver call.
+                # No UDF, extra dependency, stored data or production SQL change.
                 if phase in ("cancel_execute", "deadline_execute"):
-                    statement = f"select * from ({statement}) q where recon_test_gate()"
+                    statement = (
+                        f"select * from ({statement}) q where "
+                        "(select sum(hash(i)) from range(100000000) work(i)) > 0"
+                    )
+                    calls.append("driver_enter")
+                    stopper = Thread(target=request_during_execute)
+                    stopper.start()
                 elif phase == "driver_error":
                     statement = (
                         f"select * from ({statement}) q "
@@ -822,6 +818,9 @@ def test_active_evidence_call_and_grouped_faults(
                 raise
             finally:
                 calls.append("execute_return")
+                if stopper is not None:
+                    stopper.join(timeout=10)
+                    assert not stopper.is_alive()
 
         def fetchmany(self, size: int) -> Any:
             calls.append("fetch")
@@ -871,8 +870,6 @@ def test_active_evidence_call_and_grouped_faults(
         if selected is None and target:
             selected = session
             native = session._connection
-            if phase in ("cancel_execute", "deadline_execute"):
-                assert native is actor_connections[1]
             session._connection = FaultConnection(native, query)
         return reader(session, lease, scope, query, describe=describe)
 
@@ -883,7 +880,6 @@ def test_active_evidence_call_and_grouped_faults(
             settlements.append((ticket.maximum, consumed))
         settle(budget, ticket, consumed)
 
-    monkeypatch.setattr(native_driver, "connect", open_connection)
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
     monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
     outcome = service._execute_invocation(
@@ -891,7 +887,6 @@ def test_active_evidence_call_and_grouped_faults(
         cancel_event=event,
         timeout_seconds=1 if phase == "deadline_execute" else None,
     )
-    assert not registration_errors, registration_errors
     assert selected is not None
     assert calls.count("execute") == calls.count("execute_return") == 1
     assert calls.count("close") == calls.count("rollback") == 1
@@ -912,13 +907,17 @@ def test_active_evidence_call_and_grouped_faults(
     if phase.startswith(("cancel", "deadline")):
         assert interrupted.is_set()
         assert native.native_interrupt_requested is True
-        assert calls.index("gate_enter") < calls.index("interrupt_return")
-        assert calls.index("interrupt_return") < calls.index("gate_exit") < calls.index("rollback")
+        assert calls.index("stop_requested") < calls.index("interrupt_return")
+        assert calls.index("interrupt_return") < calls.index("rollback")
         if phase.endswith("execute"):
+            assert calls.index("driver_enter") < calls.index("stop_requested")
+            assert calls.index("execute_return") < calls.index("rollback")
             assert "InterruptException" in native_errors
             assert calls.count("fetch") == 0
             assert native.fetch_attempts == baseline_native.fetch_attempts - 1
         else:
+            assert calls.index("gate_enter") < calls.index("interrupt_return")
+            assert calls.index("interrupt_return") < calls.index("gate_exit")
             assert calls.count("fetch") == calls.count("fetch_return") == 1
             assert calls.index("fetch_return") < calls.index("rollback")
             assert native.fetch_attempts == baseline_native.fetch_attempts
