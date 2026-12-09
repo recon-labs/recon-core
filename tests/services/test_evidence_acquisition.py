@@ -1586,11 +1586,10 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     fault: str,
 ) -> None:
     """Exercise existing CLI and v1 writer with private policy only at the service seam."""
+    caplog.set_level("DEBUG")
     duckdb = _duckdb_module()
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
-        conn.execute(
-            "update qa.source_customers set revenue=12345678901234567 where customer_id=3"
-        )
+        conn.execute("update qa.source_customers set revenue=12345678901234567 where customer_id=3")
     before = (project / "warehouse.duckdb").read_bytes()
     policy = _parse_evidence_policy({"failure-details": requirement})
     service = RunService(start_path=project)
@@ -1673,6 +1672,15 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     original = baseline.run_result.contract_results[0].check_results
     assert checks[:3] == original[:3] and checks[4:] == original[4:]
     assert records[8].detail.units
+    # The sensitive fixtures actually reach the private sealed result.
+    assert any(
+        type(unit) is _KeyUnit and "private-canary" in unit.keys
+        for unit in records[6].detail.units
+    )
+    assert any(
+        type(unit) is _GroupUnit and unit.source == 12345678901234567
+        for unit in records[9].detail.units
+    )
     if fault == "native_error":
         assert len(driver_errors) == 1 and "private-native-error-canary" in driver_errors[0]
         assert checks[3].status is CheckStatus.ERROR and not checks[3].executed
