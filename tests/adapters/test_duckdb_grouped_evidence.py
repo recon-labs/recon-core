@@ -291,8 +291,8 @@ def test_grouped_malformed_transport_distinguishes_summary_and_detail(malformed:
         policy,
         1,
     )
-    summary = (0, 1, 0, 0, 0, 0, 1, 0, 5, 5, *([None] * 7))
-    candidate = (5, *([None] * 9), True, True, 7, 2, 5, 1, 9)
+    summary = (0, 1, 0, 0, 0, 0, 1, 0, 5, 5, *([None] * 7), 0, 1)
+    candidate = (5, *([None] * 9), True, True, 7, 2, 5, 1, 9, None, None)
     rows = {
         "candidate": (summary, candidate),
         "missing_summary": (candidate,),
@@ -482,10 +482,11 @@ def test_pinned_grouped_evidence_against_independent_truth(
         budget.finish(rows=0, encoded_bytes=0)
 
 
+@pytest.mark.parametrize("cap", (1, 100))
 @pytest.mark.parametrize("removed_difference", (-8, 8))
 @pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
 def test_grouped_transport_rejects_missing_signed_candidate(
-    tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch, removed_difference: int
+    tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch, removed_difference: int, cap: int
 ) -> None:
     """Dropping a non-extreme real signed candidate must not imply complete coverage."""
     path = tmp_path / "signed.db"
@@ -495,7 +496,9 @@ def test_grouped_transport_rejects_missing_signed_candidate(
             "(4,0),(5,8),(6,10)) r(k,v)"
         )
         conn.execute("CREATE TABLE t AS SELECT k, 0::INTEGER AS v FROM s")
-    policy = _parse_evidence_policy({"failure-details": "optional"})
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"rows-per-check": cap}}
+    )
     budget = _EvidenceBudget(policy.limits).begin_check()
     session, lease = _session(path)
     reader = session._verified_reader
@@ -515,7 +518,7 @@ def test_grouped_transport_rejects_missing_signed_candidate(
         nonlocal removed
         rows = fetch(cursor, size)
         if active:
-            assert len(rows) == 6
+            assert len(rows) == 1 + min(3, cap + 1) + min(2, cap + 1)
             filtered = [
                 row for row in rows if row[0] not in (4, 5) or row[14] != removed_difference
             ]

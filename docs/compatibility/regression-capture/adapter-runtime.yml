@@ -1013,7 +1013,10 @@ captures:
     notes: >
       Derive summary and bounded signed/structural partitions from one native
       classification. Do not independently rerun floating aggregation or
-      change tolerance. Refuse foreign or replayed lease access, and preserve
+      change tolerance. Verify exact signed and structural partition cardinalities
+      before accepting bounded transport; a dropped candidate discards detail
+      and charges the uncertain reservation. Refuse foreign or replayed lease
+      access, and preserve
       the original comparison when acquisition cannot be admitted before
       fused execution.
 

@@ -48,6 +48,7 @@ _PARTITIONS = (
     ("category = 'valid' and d < 0", " order by d asc", _GroupCategory.VALID),
     ("category = 'valid' and d > 0", " order by d desc", _GroupCategory.VALID),
 )
+_SIGNED_COUNT_COLUMNS = ("negative_candidate_count", "positive_candidate_count")
 
 
 def _numeric_kind_matches(kind: str | None, domain: _NumericDomain) -> bool:
@@ -105,6 +106,16 @@ def _render_projection(
         types.extend((logical, "INTEGER"))
         summary_fields.extend((f"null::{logical}", "null::INTEGER"))
         candidate_fields.extend((value, state))
+    # The primary summary alone cannot establish the cardinality of each
+    # mixed-sign partition. Count them in the same materialized classification.
+    names.extend(_SIGNED_COUNT_COLUMNS)
+    types.extend(("BIGINT",) * len(_SIGNED_COUNT_COLUMNS))
+    summary_fields.extend(_SIGNED_COUNT_COLUMNS)
+    candidate_fields.extend(("null::BIGINT",) * len(_SIGNED_COUNT_COLUMNS))
+    signed_counts = ", ".join(
+        f"count(*) filter (where {predicate}) as {name}"
+        for (predicate, _, _), name in zip(_PARTITIONS[3:], _SIGNED_COUNT_COLUMNS, strict=True)
+    )
     summary = ", ".join(
         f"{value} as {name}" for value, name in zip(summary_fields, names, strict=True)
     )
@@ -115,7 +126,7 @@ def _render_projection(
             f"(select {values} from classified where {predicate}{order} limit {cap + 1})"
         )
     query = (
-        f"{classified}, grouped_summary as (select\n{_grouped_summary_projection()}"
+        f"{classified}, grouped_summary as (select\n{_grouped_summary_projection()}, {signed_counts}"
         "\nfrom classified)\n" + "\nunion all\n".join(branches)
     )
     return _GroupedProjection(
@@ -157,7 +168,7 @@ def _decode_projection(
     if len(summaries) != 1:
         raise _invalid()
     row = summaries[0]
-    if any(value is not None for value in row[10:]):
+    if any(value is not None for value in row[10:-len(_SIGNED_COUNT_COLUMNS)]):
         raise _invalid()
     kind = projection.numeric_kind
     counts = tuple(_number(value, "BIGINT") for value in row[1:8])
@@ -169,7 +180,16 @@ def _decode_projection(
         (*counts, _number(row[8], kind), _number(row[9], kind)),
     )
     try:
-        candidates = _decode_candidates(rows, projection)
+        signed = tuple(_number(value, "BIGINT") for value in row[-len(_SIGNED_COUNT_COLUMNS):])
+        if any(type(value) is not int or value < 0 for value in signed):
+            raise _invalid()
+        negative, positive = cast(tuple[int, int], signed)
+        _, source_only, target_only, _, null_mismatch, valid, _ = cast(tuple[int, ...], counts)
+        if negative + positive > valid:
+            raise _invalid()
+        candidates = _decode_candidates(
+            rows, projection, (source_only, target_only, null_mismatch, negative, positive)
+        )
     except _InvalidFailureEvidenceError:
         # The exact tagged envelope and single summary are independently
         # established. Do not replace that comparison with a detail error
@@ -180,7 +200,9 @@ def _decode_projection(
 
 
 def _decode_candidates(
-    rows: tuple[tuple[object, ...], ...], projection: _GroupedProjection
+    rows: tuple[tuple[object, ...], ...],
+    projection: _GroupedProjection,
+    partition_totals: tuple[int, ...],
 ) -> tuple[_GroupedCandidate, ...]:
     candidates: list[_GroupedCandidate] = []
     partition_counts = [0] * 5
@@ -190,7 +212,7 @@ def _decode_candidates(
         assert type(tag) is int
         if tag == 0:
             continue
-        if any(value is not None for value in row[1:10]):
+        if any(value is not None for value in (*row[1:10], *row[-len(_SIGNED_COUNT_COLUMNS):])):
             raise _invalid()
         sp, tp = row[10:12]
         if type(sp) is not bool or type(tp) is not bool:
@@ -227,6 +249,8 @@ def _decode_candidates(
             for i, key_kind in enumerate(projection.kinds)
         )
         candidates.append(_GroupedCandidate(keys, _PARTITIONS[tag - 1][2], sp, tp, a, b, d))
+    if partition_counts != [min(total, projection.cap + 1) for total in partition_totals]:
+        raise _invalid()
     return tuple(candidates)
 
 
@@ -292,6 +316,7 @@ def _acquire_grouped(
     widths = [40, *([40] * 7), numeric_width, numeric_width, 5, 5, *([numeric_width] * 3)]
     for kind in kinds:
         widths.extend((_payload_width(kind, policy.limits.value_bytes), 40))
+    widths.extend([40] * len(_SIGNED_COUNT_COLUMNS))
     row_width = _logical_row_bytes(tuple(widths))
     metadata_width = _logical_row_bytes((16,) * len(widths))
     rows, available, encoded = budget.remaining
