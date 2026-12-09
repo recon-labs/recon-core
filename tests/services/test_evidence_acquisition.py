@@ -1674,8 +1674,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     assert records[8].detail.units
     # The sensitive fixtures actually reach the private sealed result.
     assert any(
-        type(unit) is _KeyUnit and "private-canary" in unit.keys
-        for unit in records[6].detail.units
+        type(unit) is _KeyUnit and "private-canary" in unit.keys for unit in records[6].detail.units
     )
     assert any(
         type(unit) is _GroupUnit and unit.source == 12345678901234567
