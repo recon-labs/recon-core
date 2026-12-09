@@ -9,9 +9,11 @@ from threading import Event
 from typing import Any
 
 import pytest
+import yaml
 
 import recon_core.services._evidence_handoff as handoff_module
 import recon_core.services.run as run_module
+from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
 from recon_core.check_engine import CheckStatus
@@ -37,8 +39,10 @@ from tests.services._run_service_fixtures import (
     _compiled_check_payload,
     _duckdb_module,
     _write_duckdb_key_safety_tables,
+    _write_duckdb_row_count_tables,
     row_count_plan,
     write_compiled_checks,
+    write_compiled_contract,
     write_duckdb_key_safety_run_inputs,
 )
 
@@ -497,7 +501,9 @@ def test_key_evidence_native_return_faults(
             settlements.append((ticket.maximum, consumed))
         settle(budget, ticket, consumed)
 
-    monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition)
+    monkeypatch.setattr(
+        binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition
+    )
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_record_comparison_return", observe_return)
     monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", fault_fetch)
     monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
@@ -508,7 +514,9 @@ def test_key_evidence_native_return_faults(
     )
     assert started and returns == return_at
     assert settlements and settlements[-1][1] is None
-    assert all(0 <= consumed <= maximum for maximum, consumed in settlements[:-1] if consumed is not None)
+    assert all(
+        0 <= consumed <= maximum for maximum, consumed in settlements[:-1] if consumed is not None
+    )
     assert outcome.run_result is not None
     assert outcome.scope_facts.complete is True
     assert outcome.evidence is not None
@@ -516,7 +524,9 @@ def test_key_evidence_native_return_faults(
     assert checks[0] == baseline_checks[0]
     records = {record.check_ref: record for record in outcome.evidence.records}
     assert records[1].detail.units
-    native = next(fact.native for fact in outcome.resource_facts if fact.check_id == checks[1].check_id)
+    native = next(
+        fact.native for fact in outcome.resource_facts if fact.check_id == checks[1].check_id
+    )
     assert native is not None
     assert native.execute_attempts == expected_executes
     assert native.fetch_attempts == expected_fetches
@@ -553,3 +563,130 @@ def test_key_evidence_native_return_faults(
     assert "private-canary" not in repr(snapshot)
     assert not (project / "target" / "evidence").exists()
     assert not (project / "reports").exists()
+
+
+@pytest.mark.parametrize("failure", ("native_close", "scratch"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_evidence_cleanup_uncertainty_isolates_database(
+    project: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Do not retain a failed release; retain earlier and independent failures."""
+    database = project / "warehouse.duckdb"
+    independent = project / "independent.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), independent, source_rows=((1,), (2,)), target_rows=((3,),)
+    )
+    before = {path: path.read_bytes() for path in (database, independent)}
+    profile_path = project / "connections" / "profiles.yml"
+    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    connections = profile["profiles"]["local"]["outputs"]["dev"]["connections"]
+    connections["alias"] = dict(connections["warehouse"])
+    connections["independent"] = dict(connections["warehouse"], database=str(independent))
+    profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+
+    for contract_name, connection_name in (
+        ("other_revenue", "alias"),
+        ("zeta_revenue", "independent"),
+    ):
+        check = _compiled_check_payload(
+            check_id=f"check.ecommerce_recon.{contract_name}.row_count_diff",
+            operations=row_count_plan(),
+        )
+        check["plan"] = {
+            "id": f"plan.ecommerce_recon.{contract_name}.row_count_diff",
+            "operations": row_count_plan(),
+            "required_capabilities": ["row_count"],
+        }
+        write_compiled_checks(project, contract_name=contract_name, checks=[check])
+        write_compiled_contract(
+            project,
+            contract_name=contract_name,
+            source_connection=connection_name,
+            target_connection=connection_name,
+        )
+
+    original_open = binding._OwnedDuckDbSession.open
+    original_cleanup = _CheckScratch.cleanup
+    opened: list[binding._OwnedDuckDbSession] = []
+    retained: list[_CheckScratch] = []
+
+    class CloseFailure:
+        def __init__(self, native: Any) -> None:
+            self.native = native
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def close(self) -> None:
+            # Actual native release occurs, but its caller cannot prove that it did.
+            self.native.close()
+            raise RuntimeError("private-close-canary")
+
+    def open_session(session: binding._OwnedDuckDbSession) -> None:
+        original_open(session)
+        opened.append(session)
+        if len(opened) == 2 and failure == "native_close":
+            session._connection = CloseFailure(session._connection)
+
+    def cleanup(scratch: _CheckScratch, *, native_closed: bool) -> None:
+        if len(opened) == 2 and scratch is opened[1]._scratch and failure == "scratch":
+            assert native_closed
+            retained.append(scratch)
+            raise _ScratchError()
+        original_cleanup(scratch, native_closed=native_closed)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
+            patch.setattr(_CheckScratch, "cleanup", cleanup)
+            outcome = RunService(start_path=project)._execute_invocation(
+                evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+            )
+        assert outcome.run_result is not None
+        assert outcome.scope_facts.complete is True
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert outcome.evidence is not None
+        assert tuple(record.check_ref for record in outcome.evidence.records) == (1, 11)
+        assert all(record.detail.units for record in outcome.evidence.records)
+        contracts = {
+            contract.contract_name: contract for contract in outcome.run_result.contract_results
+        }
+        checks = contracts["customer_revenue"].check_results
+        assert checks[0].status is CheckStatus.FAIL and checks[0].executed
+        assert checks[1].status is CheckStatus.ERROR and not checks[1].executed
+        assert "RC_ADAPTER_CLOSE_FAILED" in {d.code for d in checks[1].diagnostics}
+        assert "RC_RUNTIME_CHECK_FAILURE_BEFORE_CLEANUP" in {d.code for d in checks[1].diagnostics}
+        for check in (*checks[2:], *contracts["other_revenue"].check_results):
+            assert check.status is CheckStatus.ERROR and not check.executed
+            assert "RC_RUNTIME_EXECUTION_CONTEXT_UNAVAILABLE" in {d.code for d in check.diagnostics}
+        unrelated = contracts["zeta_revenue"].check_results[0]
+        assert unrelated.status is CheckStatus.FAIL and unrelated.executed
+        assert outcome.execution_facts.attempted_check_count == 3
+        assert [session._identity.path for session in opened] == [database, database, independent]
+        failed = next(fact for fact in outcome.resource_facts if fact.check_id == checks[1].check_id)
+        assert failed.native is not None
+        assert failed.native.native_calls_returned is True
+        assert failed.native.native_released is (failure == "scratch")
+        assert failed.native.scratch_release is False
+        assert failed.cleanup_status is not None and failed.cleanup_status.value == "failed"
+        assert opened[1].released is False
+        assert opened[0].released is True and opened[2].released is True
+        envelope = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+        assert envelope["artifact_version"] == 1
+        for token in ("private-canary", "private-close-canary", str(project)):
+            assert token not in repr(envelope)
+        assert all(path.read_bytes() == content for path, content in before.items())
+        assert not (project / "target" / "evidence").exists()
+        assert not (project / "reports").exists()
+    finally:
+        # Dispose only test-owned retained resources, never change production release facts.
+        if len(opened) >= 2 and failure == "native_close":
+            session = opened[1]
+            if isinstance(session._connection, CloseFailure):
+                session._connection.native.close()
+            if session._guard is not None:
+                session._guard.close()
+            if session._scratch is not None:
+                original_cleanup(session._scratch, native_closed=True)
+        for scratch in retained:
+            original_cleanup(scratch, native_closed=True)
