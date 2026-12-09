@@ -701,9 +701,16 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         ("key", "cancel_execute"),
         ("key", "deadline_execute"),
         ("key", "cancel_fetch"),
+        ("key", "cancel_before_metadata"),
+        ("key", "cancel_metadata_execute"),
+        ("key", "cancel_metadata_fetch"),
+        ("key", "malformed_metadata"),
         ("grouped", "cancel_execute"),
         ("grouped", "deadline_execute"),
         ("grouped", "cancel_fetch"),
+        ("grouped", "cancel_before_metadata"),
+        ("grouped", "cancel_metadata_execute"),
+        ("grouped", "cancel_metadata_fetch"),
         ("grouped", "driver_error"),
         ("grouped", "malformed_candidate"),
         ("grouped", "malformed_summary"),
@@ -751,6 +758,7 @@ def test_active_evidence_call_and_grouped_faults(
     calls: list[str] = []
     settlements: list[tuple[int, int | None]] = []
     selected: binding._OwnedDuckDbSession | None = None
+    selected_counts: tuple[int, int] | None = None
     reader = binding._OwnedDuckDbSession._verified_reader
     settle = _CheckEvidenceBudget.settle_transport
 
@@ -798,7 +806,7 @@ def test_active_evidence_call_and_grouped_faults(
             try:
                 # Add a bounded, streaming CPU workload to the test driver call.
                 # No UDF, extra dependency, stored data or production SQL change.
-                if phase in ("cancel_execute", "deadline_execute"):
+                if phase.endswith("execute"):
                     statement = (
                         f"select * from ({statement}) q where "
                         "(select sum(hash(i)) from range(100000000) work(i)) > 0"
@@ -825,7 +833,7 @@ def test_active_evidence_call_and_grouped_faults(
         def fetchmany(self, size: int) -> Any:
             calls.append("fetch")
             try:
-                if phase == "cancel_fetch":
+                if phase.endswith("fetch"):
                     # The native API call is held at its fetch entry. This
                     # proves active-span ownership, not native fetch preemption.
                     stop_gate()
@@ -855,22 +863,25 @@ def test_active_evidence_call_and_grouped_faults(
         *,
         describe: bool = False,
     ) -> binding._VerifiedReadConnection:
-        nonlocal selected
-        target = (
-            scope.check_id == checks_before[1].check_id
-            and (
-                query.startswith("with evidence_projection")
-                if phase == "malformed_metadata"
-                else query.startswith("with source_aggregate")
-                and "classified as materialized" in query
-                if family == "grouped"
-                else query.startswith("select ") and "as failures(" in query and " as s0" in query
+        nonlocal selected, selected_counts
+        if "metadata" in phase:
+            target_query = query.startswith("with evidence_projection")
+        elif family == "grouped":
+            target_query = (
+                query.startswith("with source_aggregate") and "classified as materialized" in query
             )
-        )
-        if selected is None and target:
+        else:
+            target_query = (
+                query.startswith("select ") and "as failures(" in query and " as s0" in query
+            )
+        if selected is None and scope.check_id == checks_before[1].check_id and target_query:
             selected = session
-            native = session._connection
-            session._connection = FaultConnection(native, query)
+            facts = session.resource_facts
+            assert facts.execute_attempts is not None and facts.fetch_attempts is not None
+            selected_counts = (facts.execute_attempts, facts.fetch_attempts)
+            session._connection = FaultConnection(session._connection, query)
+            if phase == "cancel_before_metadata":
+                request_stop()
         return reader(session, lease, scope, query, describe=describe)
 
     def observe_settlement(
@@ -887,8 +898,9 @@ def test_active_evidence_call_and_grouped_faults(
         cancel_event=event,
         timeout_seconds=1 if phase == "deadline_execute" else None,
     )
-    assert selected is not None
-    assert calls.count("execute") == calls.count("execute_return") == 1
+    assert selected is not None and selected_counts is not None
+    expected_calls = int(phase != "cancel_before_metadata")
+    assert calls.count("execute") == calls.count("execute_return") == expected_calls
     assert calls.count("close") == calls.count("rollback") == 1
     assert settlements and settlements[-1][1] is None
     assert outcome.run_result is not None and outcome.evidence is not None
@@ -905,23 +917,32 @@ def test_active_evidence_call_and_grouped_faults(
     assert native.native_released is True
     assert native.scratch_release is True
     if phase.startswith(("cancel", "deadline")):
-        assert interrupted.is_set()
-        assert native.native_interrupt_requested is True
-        assert calls.index("stop_requested") < calls.index("interrupt_return")
-        assert calls.index("interrupt_return") < calls.index("rollback")
-        if phase.endswith("execute"):
-            assert calls.index("driver_enter") < calls.index("stop_requested")
-            assert calls.index("execute_return") < calls.index("rollback")
-            assert "InterruptException" in native_errors
+        if phase == "cancel_before_metadata":
+            assert not interrupted.is_set()
+            assert native.native_interrupt_requested is False
             assert calls.count("fetch") == 0
-            assert native.fetch_attempts == baseline_native.fetch_attempts - 1
         else:
-            assert calls.index("gate_enter") < calls.index("interrupt_return")
-            assert calls.index("interrupt_return") < calls.index("gate_exit")
-            assert calls.count("fetch") == calls.count("fetch_return") == 1
-            assert calls.index("fetch_return") < calls.index("rollback")
-            assert native.fetch_attempts == baseline_native.fetch_attempts
-        assert native.execute_attempts == baseline_native.execute_attempts
+            assert interrupted.is_set()
+            assert native.native_interrupt_requested is True
+            assert calls.index("stop_requested") < calls.index("interrupt_return")
+            assert calls.index("interrupt_return") < calls.index("rollback")
+            if phase.endswith("execute"):
+                assert calls.index("driver_enter") < calls.index("stop_requested")
+                assert calls.index("execute_return") < calls.index("rollback")
+                assert "InterruptException" in native_errors
+                assert calls.count("fetch") == 0
+            else:
+                assert calls.index("gate_enter") < calls.index("interrupt_return")
+                assert calls.index("interrupt_return") < calls.index("gate_exit")
+                assert calls.count("fetch") == calls.count("fetch_return") == 1
+                assert calls.index("fetch_return") < calls.index("rollback")
+        assert native.execute_attempts == selected_counts[0] + expected_calls
+        assert native.fetch_attempts == selected_counts[1] + int(phase.endswith("fetch"))
+        if "metadata" not in phase:
+            assert native.execute_attempts == baseline_native.execute_attempts
+            assert native.fetch_attempts == baseline_native.fetch_attempts - int(
+                phase.endswith("execute")
+            )
         assert outcome.stop_cause is not None
         assert outcome.stop_cause.value == (
             "run_deadline_exceeded" if phase.startswith("deadline") else "run_cancelled"
