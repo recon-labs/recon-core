@@ -25,8 +25,10 @@ from recon_core.adapters.duckdb._evidence_runtime import (
     _invalid,
     _payload_width,
     _project_key,
+    _projection_description_width,
     _projection_metadata_sql,
     _read_metadata,
+    _read_projection_description,
     _read_rows,
     _reserved_read,
     _value_type_matches,
@@ -319,26 +321,34 @@ def _acquire_grouped(
         widths.extend((_payload_width(kind, policy.limits.value_bytes), 40))
     widths.extend([40] * len(_SIGNED_COUNT_COLUMNS))
     row_width = _logical_row_bytes(tuple(widths))
-    metadata_width = _logical_row_bytes((16,) * len(widths))
+    # Fixed generated alias names are known once the projection is rendered.
+    shape = _render_projection(scope, column, keys, domain, kinds, numeric_kind, policy, 1)
+    metadata_width = _projection_description_width(shape.columns)
+    metadata_maximum = (len(shape.columns) + 1) * metadata_width
     rows, available, encoded = budget.remaining
     cap = min(
         (_MAX_FETCH_ROWS - 2) // 5 - 1,
-        _candidate_limit(rows, available, row_width, 2 * row_width + 2 * metadata_width, 5),
+        _candidate_limit(rows, available, row_width, 2 * row_width + metadata_maximum, 5),
     )
     if cap == 0 or not encoded:
         return None
     projection = _render_projection(scope, column, keys, domain, kinds, numeric_kind, policy, cap)
-    shape_sql = _projection_metadata_sql(projection.query, projection.columns)
+    shape_sql = f"DESCRIBE {projection.query}"
 
     def prove_shape() -> tuple[str | None, ...]:
-        actual = _read_metadata(reader(shape_sql), shape_sql, len(projection.columns))
+        actual = _read_projection_description(
+            reader(shape_sql), shape_sql, projection.columns, projection.types
+        )
         if actual != projection.types:
             raise _invalid()
         return actual
 
     if (
         _reserved_read(
-            budget, maximum=2 * metadata_width, consumed=metadata_width, read=prove_shape
+            budget,
+            maximum=metadata_maximum,
+            consumed=len(shape.columns) * metadata_width,
+            read=prove_shape
         )
         is None
     ):

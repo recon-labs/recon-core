@@ -1,4 +1,4 @@
-name: M9.1 bounded native metadata feasibility
+name: M9.1 direct native metadata feasibility
 on:
   push:
     branches: [audit/m9-a12-review-fix-20261209]

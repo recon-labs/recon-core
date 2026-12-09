@@ -135,6 +135,41 @@ def _read_metadata(connection: Any, query: str, count: int) -> tuple[str | None,
     return tuple(_logical_type(value) for value in rows[0])
 
 
+
+def _read_projection_description(
+    connection: Any, query: str, columns: tuple[str, ...], expected: tuple[str, ...]
+) -> tuple[str | None, ...]:
+    """Bind a generated, finite-type projection without executing its data."""
+    cursor = connection.execute(query)
+    metadata_columns = ("column_name", "column_type", "null", "key", "default", "extra")
+    _description_matches(cursor.description, metadata_columns)
+    rows = cursor.fetchmany(len(columns) + 1)
+    if not isinstance(rows, list | tuple) or len(rows) != len(columns):
+        raise _invalid()
+    resolved = []
+    for row, column, kind in zip(rows, columns, expected, strict=True):
+        if (
+            not isinstance(row, list | tuple)
+            or len(row) != len(metadata_columns)
+            or type(row[0]) is not str
+            or row[0] != column
+            or type(row[2]) is not str
+            or row[2] not in ("YES", "NO")
+            or any(value is not None for value in row[3:])
+        ):
+            raise _invalid()
+        actual = _logical_type(row[1])
+        if actual != kind:
+            raise _invalid()
+        resolved.append(actual)
+    return tuple(resolved)
+
+
+def _projection_description_width(columns: tuple[str, ...]) -> int:
+    # The generated projection has fixed aliases, finite types, and no
+    # key/default/extra attributes. Charge an extra malformed-row sentinel.
+    return max(_logical_row_bytes((len(name), 16, 3, 0, 0, 0)) for name in columns)
+
 def _payload_width(kind: str | None, value_bytes: int) -> int:
     if kind is None:
         return 0
@@ -312,21 +347,14 @@ def _render_key_plan(
 
 
 def _projection_metadata_sql(query: str, columns: tuple[str, ...]) -> str:
-    # DESCRIBE binds the exact SELECT without evaluating materialized data.
-    # Collapse the known metadata schema to one bounded row in native SQL.
-    names = ", ".join(sql_string_literal(column) for column in columns)
     expressions = (
-        f"min(case when column_name = {sql_string_literal(column)} "
-        f"then {_bounded_type('column_type')} end) as m{i}"
+        f"{_bounded_type(f'typeof((select {column} from evidence_shape))')} as m{i}"
         for i, column in enumerate(columns)
     )
     return (
-        f"with evidence_projection as (describe {query}) select "
+        f"with evidence_projection as ({query}), "
+        "evidence_shape as (select * from evidence_projection where false) select "
         + ", ".join(expressions)
-        + " from evidence_projection "
-        + f"having count(*) = {len(columns)} "
-        + f"and count(distinct column_name) = {len(columns)} "
-        + f"and count(*) filter (where column_name in ({names})) = {len(columns)}"
     )
 
 
