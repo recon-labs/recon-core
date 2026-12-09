@@ -1060,7 +1060,9 @@ def test_evidence_native_resource_admission(
         assert all(check.status is CheckStatus.FAIL and check.executed for check in checks)
         assert len(enabled.evidence.records) == 9
         assert all(record.detail.units for record in enabled.evidence.records)
-        assert any(a.execute_attempts > b.execute_attempts for a, b in zip(actual, baseline))
+        assert any(
+            a.execute_attempts > b.execute_attempts for a, b in zip(actual, baseline, strict=True)
+        )
     for fact in actual:
         assert fact.memory_capacity_known is (capacity is not None)
         assert fact.cpu_capacity_known is False
