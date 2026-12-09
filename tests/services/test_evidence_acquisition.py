@@ -1413,11 +1413,11 @@ def test_independent_data_class_authorization_in_sealed_evidence(
         assert (record.detail.total_units is _OmittedValue.POLICY) is (authorized != "counts")
         assert (record.encoded_bytes > 0) == bool(record.detail.units)
         for unit in record.detail.units:
-            if isinstance(unit, (_KeyUnit, _GroupUnit)):
+            if isinstance(unit, _KeyUnit | _GroupUnit):
                 assert all((v is _OmittedValue.POLICY) == (authorized != "keys") for v in unit.keys)
             if isinstance(unit, _KeyUnit) and record.check_type.startswith("duplicate_"):
                 assert (unit.occurrences is _OmittedValue.POLICY) == (authorized != "counts")
-            if isinstance(unit, (_SummaryUnit, _GroupUnit)):
+            if isinstance(unit, _SummaryUnit | _GroupUnit):
                 operands = "counts" if record.check_type == "row_count_diff" else "aggregates"
                 assert (unit.source is _OmittedValue.POLICY) == (authorized != operands)
                 assert (unit.target is _OmittedValue.POLICY) == (authorized != operands)
