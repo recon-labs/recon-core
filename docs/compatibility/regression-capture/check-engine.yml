@@ -663,6 +663,10 @@ captures:
       - tests/services/test_evidence_acquisition.py::test_active_evidence_call_and_grouped_faults
       - tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission
       - tests/services/test_evidence_acquisition.py::test_evidence_actual_managed_memory_pressure
+      - tests/services/test_evidence_acquisition.py::test_cumulative_encoded_budget_at_actual_invocation_boundary
+      - tests/services/test_evidence_acquisition.py::test_cumulative_transport_charges_discarded_candidates
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_acquisition.py::test_final_scope_or_result_identity_rejects_private_evidence
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
