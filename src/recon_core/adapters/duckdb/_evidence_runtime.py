@@ -312,14 +312,21 @@ def _render_key_plan(
 
 
 def _projection_metadata_sql(query: str, columns: tuple[str, ...]) -> str:
+    # DESCRIBE binds the exact SELECT without evaluating materialized data.
+    # Collapse the known metadata schema to one bounded row in native SQL.
+    names = ", ".join(sql_string_literal(column) for column in columns)
     expressions = (
-        f"{_bounded_type(f'typeof((select {column} from evidence_shape))')} as m{i}"
+        f"min(case when column_name = {sql_string_literal(column)} "
+        f"then {_bounded_type('column_type')} end) as m{i}"
         for i, column in enumerate(columns)
     )
     return (
-        f"with evidence_projection as ({query}), "
-        "evidence_shape as (select * from evidence_projection where false) select "
+        f"with evidence_projection as (describe {query}) select "
         + ", ".join(expressions)
+        + " from evidence_projection "
+        + f"having count(*) = {len(columns)} "
+        + f"and count(distinct column_name) = {len(columns)} "
+        + f"and count(*) filter (where column_name in ({names})) = {len(columns)}"
     )
 
 

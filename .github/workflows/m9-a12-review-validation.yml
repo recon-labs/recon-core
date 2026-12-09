@@ -1,4 +1,4 @@
-name: M9.1 isolated reduced resource diagnostic
+name: M9.1 bounded native metadata feasibility
 on:
   push:
     branches: [audit/m9-a12-review-fix-20261209]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        duckdb: ["1.0.0"]
+        duckdb: ["1.0.0", "1.3.2", "1.4.5", "2.0.1"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,9 +27,8 @@ jobs:
           RECON_REQUIRE_DUCKDB_TESTS: "1"
         run: |
           status=0
-          for attempt in 1 2 3; do
-            python -m pytest -s -q --tb=short "tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission[reduced]" || status=1
-          done
+          python -m pytest -s -q --tb=short tests/adapters/test_duckdb_grouped_evidence.py -k "projection_metadata_does_not_execute_materialized_data or grouped_transport_rejects_missing_signed_candidate" || status=1
+          python -m pytest -s -q --tb=short "tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission[reduced]" || status=1
           if [ "${{ matrix.duckdb }}" = "1.4.5" ]; then
             ruff check . || status=1
             pre-commit run --all-files || status=1

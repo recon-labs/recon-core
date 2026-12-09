@@ -12,6 +12,7 @@ from recon_core.adapters._aggregate_runtime import _NumericDomain
 from recon_core.adapters._project_binding import _BindingLease, _BindingScope, _BoundSessionError
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
 from recon_core.adapters.duckdb._bound_execution import _ControlledReadCursor, _OwnedDuckDbSession
+from recon_core.adapters.duckdb._evidence_runtime import _projection_metadata_sql, _read_metadata
 from recon_core.adapters.duckdb._grouped_evidence import _decode_projection, _render_projection
 from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
 from recon_core.adapters.models import Relation
@@ -549,3 +550,18 @@ def test_grouped_transport_rejects_missing_signed_candidate(
     finally:
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
+def test_projection_metadata_does_not_execute_materialized_data(duckdb: Any) -> None:
+    query = (
+        "with classified as materialized ("
+        "select cast(error('synthetic metadata must not execute') as bigint) as v"
+        ") select v, v::decimal(38,3) as d from classified"
+    )
+    columns = ("v", "d")
+    sql = _projection_metadata_sql(query, columns)
+    with duckdb.connect(":memory:", config={"threads": "1", "memory_limit": "64MiB"}) as conn:
+        assert _read_metadata(conn, sql, len(columns)) == ("BIGINT", "DECIMAL(38,3)")
+        with pytest.raises(duckdb.Error):
+            conn.execute(query)
