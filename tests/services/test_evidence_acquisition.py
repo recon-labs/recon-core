@@ -1260,9 +1260,7 @@ def test_cumulative_encoded_budget_at_actual_invocation_boundary(
     project: Path, shortfall: int
 ) -> None:
     checks = [
-        _compiled_check_payload(
-            check_id=f"count{i}", name=f"count{i}", operations=row_count_plan()
-        )
+        _compiled_check_payload(check_id=f"count{i}", name=f"count{i}", operations=row_count_plan())
         for i in range(1, 5)
     ]
     checks.append(_key_safety_payload_for("missing_keys", keys=("customer_id", "month")))
@@ -1434,12 +1432,35 @@ def test_independent_data_class_authorization_in_sealed_evidence(
 
 
 @pytest.mark.parametrize(
-    "mutation", ("foreign_run", "foreign_project", "foreign_check", "reordered", "cloned_result")
+    "mutation",
+    (
+        "foreign_run",
+        "foreign_project",
+        "foreign_check",
+        "foreign_unretained",
+        "reordered",
+        "cloned_result",
+    ),
 )
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_final_scope_or_result_identity_rejects_private_evidence(
     project: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
+    if mutation == "foreign_unretained":
+        blocked = _compiled_check_payload(
+            check_id="blocked", name="blocked", operations=row_count_plan()
+        )
+        blocked["prerequisites"] = ["check.ecommerce_recon.customer_revenue.sum_diff"]
+        write_compiled_checks(
+            project,
+            checks=[
+                _compiled_check_payload(operations=row_count_plan()),
+                *_all_key_safety_checks(keys=("customer_id", "month")),
+                _aggregate(grouped=False),
+                _aggregate(grouped=True),
+                blocked,
+            ],
+        )
     run = CheckEngine.run
     owners: list[_EvidenceHandoff] = []
     seal = _EvidenceHandoff.seal
@@ -1458,7 +1479,9 @@ def test_final_scope_or_result_identity_rejects_private_evidence(
             return replace(result, project_name="foreign")
         contract = result.contract_results[0]
         checks = contract.check_results
-        if mutation == "foreign_check":
+        if mutation in ("foreign_check", "foreign_unretained"):
+            if mutation == "foreign_unretained":
+                assert checks[-1].status is CheckStatus.BLOCKED
             checks = (*checks[:-1], replace(checks[-1], check_id="foreign"))
         elif mutation == "reordered":
             checks = (checks[1], checks[0], *checks[2:])
@@ -1482,3 +1505,62 @@ def test_final_scope_or_result_identity_rejects_private_evidence(
     with pytest.raises(_InvalidFailureEvidenceError):
         seal(owners[0], outcome.run_result, complete=True)
     assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_passing_and_blocked_checks_do_not_consume_evidence(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb = _duckdb_module()
+    with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
+        conn.execute("delete from qa.source_customers where customer_id is null")
+    keys = ("customer_id", "month")
+    duplicate = _key_safety_payload_for("duplicate_source_keys", keys=keys)
+    blocked = _compiled_check_payload(
+        check_id="blocked", name="blocked", operations=row_count_plan()
+    )
+    blocked["prerequisites"] = [duplicate["id"]]
+    write_compiled_checks(
+        project,
+        checks=[
+            _compiled_check_payload(operations=row_count_plan()),
+            _key_safety_payload_for("null_source_keys", keys=keys),
+            duplicate,
+            blocked,
+            _key_safety_payload_for("null_target_keys", keys=keys),
+        ],
+    )
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    observed: list[str] = []
+    acquire = binding._OwnedDuckDbSession._read_bound_key_evidence
+
+    def observe(session: binding._OwnedDuckDbSession, *args: Any, **kwargs: Any) -> Any:
+        observed.append(args[1].operation)
+        return acquire(session, *args, **kwargs)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe)
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "limits": {"rows-per-run": 1}}
+        )
+    )
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    checks = outcome.run_result.contract_results[0].check_results
+    assert tuple(check.status for check in checks) == (
+        CheckStatus.PASS,
+        CheckStatus.PASS,
+        CheckStatus.FAIL,
+        CheckStatus.BLOCKED,
+        CheckStatus.FAIL,
+    )
+    assert outcome.scope_facts.complete is True
+    assert outcome.execution_facts.attempted_check_count == 4
+    assert observed == ["duplicate_source_keys"]
+    records = outcome.evidence.records
+    assert tuple(record.check_ref for record in records) == (3, 5)
+    assert len(records[0].detail.units) == 1
+    assert records[1].detail.units == () and records[1].encoded_bytes == 0
+    assert outcome.service_result.exit_category == baseline.service_result.exit_category
