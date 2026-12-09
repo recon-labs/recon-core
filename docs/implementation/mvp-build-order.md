@@ -1304,6 +1304,10 @@ Use shared M8 binding/resource/lifecycle and M9.5 type domains; no alternate
 runner or automatic writable fallback. Resolve explicit permissions,
 dependency identity, scope, side effects, transaction ownership, lock
 conflicts, settings isolation, workload, bounded transport and cleanup.
+Evaluate independently configured local DuckDB files and reusable local
+connector/binding mechanisms under the [DuckDB connector and comparison
+placement evaluation](../planning/execution-scope-assignments.md#duckdb-connector-and-comparison-placement-evaluation).
+Remote access and third-engine cross-system placement remain M13.5 work.
 
 Gate 4Q primary; Gates 4/4I/4L/4P, 4A/4B/4C/4J, 5/5E, 6, 8/8C as
 applicable. Expand S1-S5/R1-R10/T1-T10 to exact approved matrix, ADR,
@@ -1542,7 +1546,12 @@ operation/comparison placement, native pushdown, explicit movement or
 materialization, consistent/fresh source and target evidence, type
 compatibility, permissions, budgets, cleanup, evidence and diagnostics.
 No default unrestricted transfer, arbitrary remote access, silent
-Python fallback or unsupported adapter claims.
+Python fallback or unsupported adapter claims. Evaluate native DuckDB
+extensions versus direct adapters and DuckDB as an explicitly authorized
+comparison engine, including candidate object storage and managed database
+access, under the [DuckDB connector and comparison placement evaluation](../planning/execution-scope-assignments.md#duckdb-connector-and-comparison-placement-evaluation).
+Select a scoped, reusable architecture only after native capability and
+resource/type/privacy evidence; no default connector or placement is locked.
 
 Gate 4Q, 4I, 4L, 4P, 4B/4C/4J, 5/5E, 6, 8/8C and other applicable
 gates. Require approved S/R/T acceptance matrix, native/differential

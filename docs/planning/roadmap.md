@@ -126,7 +126,12 @@ After the 0.1 release-readiness decision, review the ecosystem roadmap's
 repository introduction checkpoints alongside core milestone planning. Early
 experimental test-kit, PostgreSQL and Snowflake work may proceed in parallel
 only after their assigned prework and approvals; no official adapter release
-or compatibility promise is implied.
+or compatibility promise is implied. M10.8 restores scoped local multi-file
+and file-backed execution; M13.5 implements approved cross-context and remote
+scope. Their focused prework includes the [DuckDB connector and comparison
+placement evaluation](execution-scope-assignments.md#duckdb-connector-and-comparison-placement-evaluation).
+Connector choices and comparison placement remain subject to capability proof
+and approval, not current support claims.
 
 Primary goal:
 

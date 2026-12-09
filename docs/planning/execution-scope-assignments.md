@@ -32,6 +32,70 @@ restoration from new support; do not claim compatibility before proof.
 | S7 | Authored SQL/query endpoints with dependency/scope and side-effect validation, explicit typed plan, wrapping and capabilities; reuse S1-S6 mechanisms, not a bypass. | M18 |
 | S8 | Shared executable conformance for all claimed contexts, unsupported combinations, supported engine versions, resource/placement and privacy proof; no production adapter promotion without scoped proof. | M29 |
 
+## DuckDB connector and comparison placement evaluation
+
+DuckDB's embedded execution model and external access mechanisms are candidates
+for extending reconciliation beyond a single database file. The current
+single-context local restriction is not the intended permanent scope.
+Distinguish two possible roles: DuckDB as the native source/target adapter,
+and DuckDB as a separately authorized comparison engine reading data from
+other systems. Neither role implies automatic cross-system support.
+
+The following evaluation is required in the focused prework of the existing
+delivery owners, not a separate milestone or a commitment to every connector.
+
+| Owner | Candidate scope to evaluate | Required design decision |
+| --- | --- | --- |
+| M10.8 / S1-S5 local | Separately configured local DuckDB files in one controlled execution context, authorized read-only attachments, local Parquet/CSV, views and populated in-memory contexts. | Reuse existing binding, admission, type and lifecycle ownership; define independent source/target identities and explicit file/dependency permissions. |
+| M13.5 / S5 remote | Object storage (AWS S3 and compatible services), scoped remote file access and cloud-deployed execution. | Evaluate native extensions and direct adapters, credential and endpoint authorization, actual pushdown, locality, transfer/cost and resource controls. |
+| M13.5 / S6 | Remote PostgreSQL (including managed services such as Amazon RDS), Snowflake and separately configured database connections; evaluate MySQL, hosted DuckDB-compatible services and remote DuckDB mechanisms where relevant. | Compare native source/target execution, bounded summary comparison in Core and an explicitly authorized third computation engine (including DuckDB). Select per operation and proven capability, not one universal placement. |
+
+Prioritize local multi-file and file-backed feasibility before remote
+integration. Prefer existing supported native connectors or extensions over
+implementing another database/network driver. Research current upstream
+versions, extension availability and deployment/authentication requirements
+at the assigned milestone; a DuckDB capability is not by itself a Recon
+capability. Candidate evaluation does not authorize a new adapter,
+repository, dependency, connector promise or expanded MVP scope.
+
+Before approving implementation, the focused prework must:
+
+- Compare native pushdown and bounded summary transfer for simple checks with
+  the exact key/group/row comparison and movement needed for other operations.
+  Record execution and comparison placement separately, including local/client
+  and remote resource use. No automatic full-table download, staging, sampling,
+  lossy coercion, or fallback to Python or DuckDB.
+- Reuse or narrowly extend existing connection/profile, typed plan, binding,
+  admission, resource, cancellation, evidence and cleanup owners. Separate
+  connection/data-access capability from comparison placement. Keep common
+  policy and semantics shared and native connection/extension behavior with
+  the appropriate adapter. Do not create a duplicate execution pipeline for
+  each extension or prematurely impose a universal connector abstraction.
+- Define authorized files, catalogs, endpoints and network destinations;
+  prove actual relation/dependency identity, read-only permissions, snapshot
+  consistency/freshness, TLS and authentication where applicable. Evaluate
+  host/port/database credentials, secret references, short-lived tokens,
+  cloud IAM or workload identities as appropriate; no hardcoded secrets,
+  raw connection strings in diagnostics, or implicit credential forwarding.
+  Treat extension installation/loading, version compatibility and supply-chain
+  trust as explicit admission decisions, not uncontrolled runtime side effects.
+- Establish independent source, target, client and comparison-engine budgets
+  for scans, intermediate work, returned bytes, network movement, memory,
+  threads, spill and cleanup. Prove interruption and release; report unknown
+  capacity honestly. Verify actual pushdown and workload rather than assuming
+  an extension runs queries at the remote source. Respect permissions, privacy,
+  egress/data-residency and cost constraints.
+- Expand applicable S1-S8, R1-R10, T1-T10 and P1-P6 into a capability/placement
+  matrix, positive and negative native truth tests, boundary/failure cases,
+  supported-version/platform proof and regression capture. Reassess the split
+  and any named dependency or unsupported subcase with maintainer approval.
+  Carry approved coverage to M18 and M29 where applicable.
+
+The prework must compare tradeoffs and recommend a scoped architecture for
+approval. DuckDB as a general-purpose comparison engine remains an option,
+not a locked default. M10.8 and M13.5 retain their existing mandatory
+implementation and exit obligations; no existing scope or gate is waived.
+
 ## Implementation and exit obligations
 
 M10.8 is a mandatory post-MVP implementation milestone, not a research-only
