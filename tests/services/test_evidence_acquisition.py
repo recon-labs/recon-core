@@ -692,3 +692,247 @@ def test_evidence_cleanup_uncertainty_isolates_database(
                 original_cleanup(session._scratch, native_closed=True)
         for scratch in retained:
             original_cleanup(scratch, native_closed=True)
+
+
+@pytest.mark.parametrize(
+    "family,phase",
+    (
+        ("key", "cancel_execute"),
+        ("key", "deadline_execute"),
+        ("key", "cancel_fetch"),
+        ("grouped", "cancel_execute"),
+        ("grouped", "deadline_execute"),
+        ("grouped", "cancel_fetch"),
+        ("grouped", "driver_error"),
+        ("grouped", "malformed_candidate"),
+        ("grouped", "malformed_summary"),
+        ("grouped", "malformed_metadata"),
+    ),
+)
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_active_evidence_call_and_grouped_faults(
+    project: Path, monkeypatch: pytest.MonkeyPatch, family: str, phase: str
+) -> None:
+    """Exercise the real invocation, driver, interrupt observer and release owner."""
+    if family == "grouped":
+        write_compiled_checks(
+            project,
+            checks=[
+                _compiled_check_payload(operations=row_count_plan()),
+                _aggregate(grouped=True),
+                *_all_key_safety_checks(keys=("customer_id", "month")),
+                _aggregate(grouped=False),
+            ],
+        )
+    service = RunService(start_path=project)
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    baseline = service._execute_invocation(evidence_policy=policy)
+    assert baseline.run_result is not None and baseline.evidence is not None
+    checks_before = baseline.run_result.contract_results[0].check_results
+    assert len(checks_before) == 9
+    assert all(check.status is CheckStatus.FAIL for check in checks_before)
+    baseline_native = next(
+        fact.native for fact in baseline.resource_facts if fact.check_id == checks_before[1].check_id
+    )
+    assert baseline_native is not None
+    before = (project / "warehouse.duckdb").read_bytes()
+
+    event = Event()
+    interrupted = Event()
+    now = 0
+    if phase == "deadline_execute":
+        monkeypatch.setattr(run_module, "monotonic_ns", lambda: now)
+
+    native_driver = _duckdb_module()
+    native_errors: list[str] = []
+    calls: list[str] = []
+    settlements: list[tuple[int, int | None]] = []
+    selected: binding._OwnedDuckDbSession | None = None
+    reader = binding._OwnedDuckDbSession._verified_reader
+    settle = _CheckEvidenceBudget.settle_transport
+
+    def stop_gate() -> bool:
+        nonlocal now
+        calls.append("gate_enter")
+        if phase == "deadline_execute":
+            now = 1_000_000_000
+        else:
+            event.set()
+        if not interrupted.wait(timeout=10):
+            raise AssertionError("Active evidence interrupt did not return.")
+        calls.append("gate_exit")
+        return True
+
+    class FaultConnection:
+        def __init__(self, native: Any, query: str) -> None:
+            self.native = native
+            self.query = query
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def interrupt(self) -> None:
+            self.native.interrupt()
+            calls.append("interrupt_return")
+            interrupted.set()
+
+        def execute(self, statement: str, *args: Any) -> Any:
+            if statement == "ROLLBACK":
+                calls.append("rollback")
+            if statement != self.query:
+                return self.native.execute(statement, *args)
+            calls.append("execute")
+            try:
+                # Inject a test-only predicate at the actual driver call. The
+                # production renderer and all earlier metadata proof are unchanged.
+                if phase in ("cancel_execute", "deadline_execute"):
+                    statement = f"select * from ({statement}) q where recon_test_gate()"
+                elif phase == "driver_error":
+                    statement = (
+                        f"select * from ({statement}) q "
+                        "where cast(error('private-native-canary') as boolean)"
+                    )
+                self.native.execute(statement, *args)
+                return self
+            except native_driver.Error as exc:
+                native_errors.append(type(exc).__name__)
+                raise
+            finally:
+                calls.append("execute_return")
+
+        def fetchmany(self, size: int) -> Any:
+            calls.append("fetch")
+            try:
+                if phase == "cancel_fetch":
+                    # The native API call is held at its fetch entry. This
+                    # proves active-span ownership, not native fetch preemption.
+                    stop_gate()
+                rows = self.native.fetchmany(size)
+                if phase == "malformed_candidate":
+                    assert any(row[0] != 0 for row in rows)
+                    return [(*row[:-1], 99) if row[0] != 0 else row for row in rows]
+                if phase == "malformed_summary":
+                    assert sum(row[0] == 0 for row in rows) == 1
+                    return [row for row in rows if row[0] != 0]
+                if phase == "malformed_metadata":
+                    assert rows
+                    return []
+                return rows
+            finally:
+                calls.append("fetch_return")
+
+        def close(self) -> None:
+            calls.append("close")
+            self.native.close()
+
+    def select_reader(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        nonlocal selected
+        target = (
+            scope.check_id == checks_before[1].check_id
+            and (
+                query.startswith("with evidence_projection")
+                if phase == "malformed_metadata"
+                else query.startswith("with source_aggregate")
+                and "classified as materialized" in query
+                if family == "grouped"
+                else query.startswith("select ") and "as failures(" in query and " as s0" in query
+            )
+        )
+        if selected is None and target:
+            selected = session
+            native = session._connection
+            if phase in ("cancel_execute", "deadline_execute"):
+                native.create_function("recon_test_gate", stop_gate, [], "BOOLEAN", side_effects=True)
+            session._connection = FaultConnection(native, query)
+        return reader(session, lease, scope, query, describe=describe)
+
+    def observe_settlement(
+        budget: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        if selected is not None and "close" not in calls:
+            settlements.append((ticket.maximum, consumed))
+        settle(budget, ticket, consumed)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
+    outcome = service._execute_invocation(
+        evidence_policy=policy,
+        cancel_event=event,
+        timeout_seconds=1 if phase == "deadline_execute" else None,
+    )
+    assert selected is not None
+    assert calls.count("execute") == calls.count("execute_return") == 1
+    assert calls.count("close") == calls.count("rollback") == 1
+    assert settlements and settlements[-1][1] is None
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.scope_facts.complete is True
+    checks = outcome.run_result.contract_results[0].check_results
+    assert checks[0] == checks_before[0]
+    retained = {record.check_ref: record for record in outcome.evidence.records}
+    assert retained[1].detail.units
+    native = next(
+        fact.native for fact in outcome.resource_facts if fact.check_id == checks[1].check_id
+    )
+    assert native is not None
+    assert native.native_calls_returned is True
+    assert native.native_released is True
+    assert native.scratch_release is True
+    if phase.startswith(("cancel", "deadline")):
+        assert interrupted.is_set()
+        assert native.native_interrupt_requested is True
+        assert calls.index("gate_enter") < calls.index("interrupt_return")
+        assert calls.index("interrupt_return") < calls.index("gate_exit") < calls.index("rollback")
+        if phase.endswith("execute"):
+            assert "InterruptException" in native_errors
+            assert calls.count("fetch") == 0
+            assert native.fetch_attempts == baseline_native.fetch_attempts - 1
+        else:
+            assert calls.count("fetch") == calls.count("fetch_return") == 1
+            assert calls.index("fetch_return") < calls.index("rollback")
+            assert native.fetch_attempts == baseline_native.fetch_attempts
+        assert native.execute_attempts == baseline_native.execute_attempts
+        assert outcome.stop_cause is not None
+        assert outcome.stop_cause.value == (
+            "run_deadline_exceeded" if phase.startswith("deadline") else "run_cancelled"
+        )
+        assert checks[1].status is CheckStatus.ERROR
+        assert all(not check.executed for check in checks[2:])
+        assert outcome.execution_facts.attempted_check_count == 2
+        assert tuple(retained) == (1,)
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    elif phase in ("malformed_candidate", "malformed_metadata"):
+        assert outcome.stop_cause is None
+        assert checks == checks_before
+        assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+        assert not retained[2].detail.units and retained[2].encoded_bytes == 0
+        assert retained[2].detail.coverage is _EvidenceCoverage.UNKNOWN
+        assert tuple(retained) == tuple(range(1, 10))
+        if phase == "malformed_candidate":
+            assert native.execute_attempts == baseline_native.execute_attempts
+            assert native.fetch_attempts == baseline_native.fetch_attempts
+    else:
+        assert outcome.stop_cause is None
+        assert checks[1].status is CheckStatus.ERROR and not checks[1].executed
+        assert checks[2:] == checks_before[2:]
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert tuple(retained) == (1, 3, 4, 5, 6, 7, 8, 9)
+        assert native.execute_attempts == baseline_native.execute_attempts
+        if phase == "driver_error":
+            assert native_errors
+            assert native.fetch_attempts == baseline_native.fetch_attempts - 1
+        else:
+            assert native.fetch_attempts == baseline_native.fetch_attempts
+    snapshot = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    assert snapshot["artifact_version"] == 1
+    for token in ("private-native-canary", "private-canary"):
+        assert token not in repr(snapshot) + repr(outcome.service_result)
+    assert (project / "warehouse.duckdb").read_bytes() == before
+    assert not (project / "target" / "evidence").exists()
+    assert not (project / "reports").exists()
