@@ -1589,8 +1589,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     duckdb = _duckdb_module()
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
         conn.execute(
-            "update qa.source_customers set revenue=12345678901234567 "
-            "where customer_id=3"
+            "update qa.source_customers set revenue=12345678901234567 where customer_id=3"
         )
     before = (project / "warehouse.duckdb").read_bytes()
     policy = _parse_evidence_policy({"failure-details": requirement})
@@ -1687,7 +1686,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         assert "RC_ADAPTER_QUERY_FAILED" in cli.output
     else:
         assert checks == original
-        assert cli.exit_code == 2
+        assert cli.exit_code == 1
         assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
         assert bool(records[4].detail.units) is (fault == "none")
         assert (records[4].encoded_bytes == 0) is (fault == "malformed")
