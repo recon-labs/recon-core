@@ -460,9 +460,13 @@ def test_pinned_grouped_evidence_against_independent_truth(
         assert len(detail.units) == min(cap, len(failures))
         assert len({unit.keys[0] for unit in detail.units}) == len(detail.units)
         for unit in detail.units:
-            assert (unit.keys, unit.category, unit.source, unit.target, unit.difference) == failures[
-                unit.keys[0]
-            ]
+            assert (
+                unit.keys,
+                unit.category,
+                unit.source,
+                unit.target,
+                unit.difference,
+            ) == failures[unit.keys[0]]
         if len(failures) <= cap:
             assert detail.total_units == len(failures)
             assert detail.coverage is _EvidenceCoverage.COMPLETE

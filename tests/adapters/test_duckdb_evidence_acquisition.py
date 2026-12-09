@@ -456,9 +456,7 @@ def test_pinned_native_evidence_conformance(
 
     def rows(start: int, divisor: int) -> list[tuple[int, str | None]]:
         return [
-            key(i)
-            for i in range(start, start + size)
-            for _ in range(2 if i % divisor == 0 else 1)
+            key(i) for i in range(start, start + size) for _ in range(2 if i % divisor == 0 else 1)
         ]
 
     source, target = rows(0, 5), rows(size // 2, 11)
