@@ -1,4 +1,4 @@
-name: M9.1 grouped signed partition review proof
+name: M9.1 isolated reduced resource diagnostic
 on:
   push:
     branches: [audit/m9-a12-review-fix-20261209]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        duckdb: ["1.0.0", "1.3.2", "1.4.5", "2.0.1"]
+        duckdb: ["1.0.0"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +27,9 @@ jobs:
           RECON_REQUIRE_DUCKDB_TESTS: "1"
         run: |
           status=0
-          python -m pytest -q tests/adapters/test_duckdb_grouped_evidence.py tests/adapters/test_duckdb_evidence_evaluator.py tests/services/test_evidence_acquisition.py tests/check_engine/test_evidence_semantics.py || status=1
+          for attempt in 1 2 3; do
+            python -m pytest -s -q --tb=short "tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission[reduced]" || status=1
+          done
           if [ "${{ matrix.duckdb }}" = "1.4.5" ]; then
             ruff check . || status=1
             pre-commit run --all-files || status=1

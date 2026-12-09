@@ -126,7 +126,8 @@ def _render_projection(
             f"(select {values} from classified where {predicate}{order} limit {cap + 1})"
         )
     query = (
-        f"{classified}, grouped_summary as (select\n{_grouped_summary_projection()}, {signed_counts}"
+        f"{classified}, grouped_summary as (select\n"
+        f"{_grouped_summary_projection()}, {signed_counts}"
         "\nfrom classified)\n" + "\nunion all\n".join(branches)
     )
     return _GroupedProjection(
@@ -168,7 +169,7 @@ def _decode_projection(
     if len(summaries) != 1:
         raise _invalid()
     row = summaries[0]
-    if any(value is not None for value in row[10:-len(_SIGNED_COUNT_COLUMNS)]):
+    if any(value is not None for value in row[10 : -len(_SIGNED_COUNT_COLUMNS)]):
         raise _invalid()
     kind = projection.numeric_kind
     counts = tuple(_number(value, "BIGINT") for value in row[1:8])
@@ -180,7 +181,7 @@ def _decode_projection(
         (*counts, _number(row[8], kind), _number(row[9], kind)),
     )
     try:
-        signed = tuple(_number(value, "BIGINT") for value in row[-len(_SIGNED_COUNT_COLUMNS):])
+        signed = tuple(_number(value, "BIGINT") for value in row[-len(_SIGNED_COUNT_COLUMNS) :])
         if any(type(value) is not int or value < 0 for value in signed):
             raise _invalid()
         negative, positive = cast(tuple[int, int], signed)
@@ -212,7 +213,7 @@ def _decode_candidates(
         assert type(tag) is int
         if tag == 0:
             continue
-        if any(value is not None for value in (*row[1:10], *row[-len(_SIGNED_COUNT_COLUMNS):])):
+        if any(value is not None for value in (*row[1:10], *row[-len(_SIGNED_COUNT_COLUMNS) :])):
             raise _invalid()
         sp, tp = row[10:12]
         if type(sp) is not bool or type(tp) is not bool:

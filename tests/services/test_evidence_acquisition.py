@@ -1039,6 +1039,43 @@ def test_evidence_native_resource_admission(
         )
 
     monkeypatch.setattr(binding, "_observe_local_resources", observe)
+    original_reader = binding._OwnedDuckDbSession._verified_reader
+
+    class ProbeConnection:
+        def __init__(self, native: Any) -> None:
+            self.native = native
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def execute(self, statement: str, *args: Any) -> Any:
+            try:
+                return self.native.execute(statement, *args)
+            except duckdb.Error as exc:
+                print(
+                    "SYNTHETIC_NATIVE_PROBE",
+                    type(exc).__name__,
+                    "fused" if "classified as materialized" in statement else "other",
+                    "metadata" if statement.startswith("with evidence_projection") else "data",
+                    str(exc),
+                )
+                raise
+
+    def probe_reader(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        if scope.operation == "grouped_aggregate_diff" and not isinstance(
+            session._connection, ProbeConnection
+        ):
+            session._connection = ProbeConnection(session._connection)
+        return original_reader(session, lease, scope, query, describe=describe)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", probe_reader)
     before = database.read_bytes()
     service = RunService(start_path=project)
     disabled = service._execute_invocation()
