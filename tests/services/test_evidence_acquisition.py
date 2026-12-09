@@ -11,16 +11,24 @@ from typing import Any
 
 import pytest
 import yaml
+from click.testing import CliRunner
 
 import recon_core.services._evidence_handoff as handoff_module
 import recon_core.services.run as run_module
+from recon_core.adapters import AdapterRegistry
 from recon_core.adapters._local_resource_observation import _LocalObservation
 from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
+from recon_core.adapters.duckdb import DuckDbAdapter
 from recon_core.adapters.duckdb import _bound_execution as binding
-from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
+from recon_core.artifacts import (
+    CompiledCheckLoader,
+    CompiledContractLoader,
+    LoadedCompiledCheck,
+)
 from recon_core.check_engine import CheckEngine, CheckStatus
 from recon_core.check_engine._evidence import _EvidenceCapture
 from recon_core.check_engine.models import CheckResult, RunResult
+from recon_core.cli.main import main
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic
 from recon_core.evidence._budget import _CheckEvidenceBudget, _TransportReservation
@@ -36,6 +44,7 @@ from recon_core.evidence._models import (
 from recon_core.evidence._retention import _retain_check_detail, _RetentionReason
 from recon_core.services import RunService
 from recon_core.services._evidence_handoff import _EvidenceHandoff
+from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
@@ -1564,3 +1573,209 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
     assert len(records[0].detail.units) == 1
     assert records[1].detail.units == () and records[1].encoded_bytes == 0
     assert outcome.service_result.exit_category == baseline.service_result.exit_category
+
+
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("fault", ("none", "malformed", "native_error"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_private_evidence_actual_cli_and_committed_v1_privacy(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    requirement: str,
+    fault: str,
+) -> None:
+    """Exercise existing CLI and v1 writer with private policy only at the service seam."""
+    caplog.set_level("DEBUG")
+    duckdb = _duckdb_module()
+    with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
+        conn.execute("update qa.source_customers set revenue=12345678901234567 where customer_id=3")
+    before = (project / "warehouse.duckdb").read_bytes()
+    policy = _parse_evidence_policy({"failure-details": requirement})
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    invoke = RunService._execute_invocation
+    reader = binding._OwnedDuckDbSession._verified_reader
+    fetch = binding._ControlledReadCursor.fetchmany
+    selected: binding._OwnedDuckDbSession | None = None
+    active = False
+    driver_errors: list[str] = []
+    invocations: list[_InvocationOutcome] = []
+
+    class FaultNative:
+        def __init__(self, native: Any, query: str) -> None:
+            self.native = native
+            self.query = query
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.native, name)
+
+        def execute(self, query: str, *args: Any) -> Any:
+            if query == self.query and fault == "native_error":
+                try:
+                    return self.native.execute("select error('private-native-error-canary')")
+                except duckdb.Error as exc:
+                    driver_errors.append(str(exc))
+                    raise
+            return self.native.execute(query, *args)
+
+    def select_reader(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        nonlocal selected, active
+        active = (
+            fault != "none"
+            and scope.operation == "duplicate_source_keys"
+            and query.startswith("select ")
+            and "as failures(" in query
+            and " as s0" in query
+        )
+        if active:
+            assert selected is None
+            selected = session
+            session._connection = FaultNative(session._connection, query)
+        return reader(session, lease, scope, query, describe=describe)
+
+    def fetch_fault(cursor: binding._ControlledReadCursor, size: int) -> Any:
+        nonlocal active
+        rows = fetch(cursor, size)
+        if active and fault == "malformed":
+            active = False
+            assert rows
+            return [("private-malformed-canary",)]
+        return rows
+
+    def invoke_private(service: RunService, **kwargs: Any) -> _InvocationOutcome:
+        assert kwargs["publication_required"] is True
+        outcome = invoke(service, **kwargs, evidence_policy=policy)
+        invocations.append(outcome)
+        return outcome
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", fetch_fault)
+    monkeypatch.setattr(RunService, "_execute_invocation", invoke_private)
+    monkeypatch.chdir(project)
+    cli = CliRunner().invoke(main, ["run"])
+    assert len(invocations) == 1, cli.output
+    outcome = invocations[0]
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.evidence.policy == policy
+    assert outcome.scope_facts.complete is True
+    records = {r.check_ref: r for r in outcome.evidence.records}
+    checks = outcome.run_result.contract_results[0].check_results
+    original = baseline.run_result.contract_results[0].check_results
+    assert checks[:3] == original[:3] and checks[4:] == original[4:]
+    assert records[8].detail.units
+    # The sensitive fixtures actually reach the private sealed result.
+    assert any(
+        type(unit) is _KeyUnit and "private-canary" in unit.keys for unit in records[6].detail.units
+    )
+    assert any(
+        type(unit) is _GroupUnit and unit.source == 12345678901234567
+        for unit in records[9].detail.units
+    )
+    if fault == "native_error":
+        assert len(driver_errors) == 1 and "private-native-error-canary" in driver_errors[0]
+        assert checks[3].status is CheckStatus.ERROR and not checks[3].executed
+        assert 4 not in records
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert cli.exit_code == 3
+        diagnostics = [
+            d for d in outcome.service_result.diagnostics if d.code == "RC_ADAPTER_QUERY_FAILED"
+        ]
+        assert diagnostics and all(d.message and d.hint for d in diagnostics)
+        assert "RC_ADAPTER_QUERY_FAILED" in cli.output
+    else:
+        assert checks == original
+        assert cli.exit_code == 1
+        assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+        assert bool(records[4].detail.units) is (fault == "none")
+        assert (records[4].encoded_bytes == 0) is (fault == "malformed")
+        if fault == "malformed":
+            assert records[4].detail.coverage is _EvidenceCoverage.UNKNOWN
+    snapshot_path = project / "target" / "run_results.json"
+    snapshot_text = snapshot_path.read_text(encoding="utf-8")
+    snapshot = json.loads(snapshot_text)
+    assert snapshot == _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+    assert snapshot["artifact_version"] == 1
+    assert "evidence" not in snapshot
+    assert snapshot["publication"]["status"] == "written"
+    assert snapshot["invocation"]["exit_code"] == cli.exit_code
+    surfaces = (
+        cli.output,
+        snapshot_text,
+        json.dumps(outcome.service_result.to_dict()),
+        repr(outcome),
+        repr(outcome.evidence),
+        repr(outcome.evidence.records),
+        caplog.text,
+    )
+    for surface in surfaces:
+        for canary in (
+            "private-canary",
+            "private-native-error-canary",
+            "private-malformed-canary",
+            "12345678901234567",
+            "qa.source_customers",
+            "qa.target_customers",
+            str(project),
+        ):
+            assert canary not in surface
+    assert not (project / "target" / "evidence").exists()
+    assert not (project / "reports").exists()
+    assert (project / "warehouse.duckdb").read_bytes() == before
+
+
+@pytest.mark.parametrize("collaborator", ("engine", "check_loader", "contract_loader", "registry"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_untrusted_collaborator_never_receives_evidence_owner(
+    project: Path, monkeypatch: pytest.MonkeyPatch, collaborator: str
+) -> None:
+    """A delegating custom collaborator cannot gain trusted acquisition authority."""
+    constructed: list[object] = []
+    begin = _EvidenceHandoff.__init__
+
+    def track(owner: _EvidenceHandoff, *args: Any, **kwargs: Any) -> None:
+        constructed.append(owner)
+        begin(owner, *args, **kwargs)
+
+    class DelegatingEngine(CheckEngine):
+        pass
+
+    class DelegatingCheckLoader(CompiledCheckLoader):
+        pass
+
+    class DelegatingContractLoader(CompiledContractLoader):
+        pass
+
+    registry = AdapterRegistry()
+    registry.register("duckdb", DuckDbAdapter)
+    kwargs = {
+        "engine": {"engine": DelegatingEngine()},
+        "check_loader": {"loader": DelegatingCheckLoader()},
+        "contract_loader": {"contract_loader": DelegatingContractLoader()},
+        "registry": {"adapter_registry": registry},
+    }[collaborator]
+    monkeypatch.setattr(_EvidenceHandoff, "__init__", track)
+    service = RunService(start_path=project, **kwargs)
+    baseline = service._execute_invocation()
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy({"failure-details": "required"})
+    )
+    assert not constructed
+    assert outcome.evidence is None and baseline.evidence is None
+    assert outcome.service_result.exit_category == baseline.service_result.exit_category
+    assert outcome.execution_facts == baseline.execution_facts
+    assert outcome.scope_facts == baseline.scope_facts
+    assert outcome.run_result is not None and baseline.run_result is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert "private-canary" not in json.dumps(
+        _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    )
+    assert not (project / "target" / "evidence").exists()
