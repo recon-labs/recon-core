@@ -3,7 +3,7 @@
 import csv
 import io
 import json
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from threading import Event, Thread
 from time import sleep
@@ -18,15 +18,17 @@ from recon_core.adapters._local_resource_observation import _LocalObservation
 from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
-from recon_core.check_engine import CheckStatus
+from recon_core.check_engine import CheckEngine, CheckStatus
 from recon_core.check_engine._evidence import _EvidenceCapture
-from recon_core.check_engine.models import CheckResult
+from recon_core.check_engine.models import CheckResult, RunResult
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic
 from recon_core.evidence._budget import _CheckEvidenceBudget, _TransportReservation
+from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._models import (
     _EvidenceCoverage,
     _FailureDetail,
+    _GroupUnit,
     _InvalidFailureEvidenceError,
     _KeyUnit,
     _SummaryUnit,
@@ -40,6 +42,7 @@ from tests.services._run_service_fixtures import (
     _all_key_safety_checks,
     _compiled_check_payload,
     _duckdb_module,
+    _key_safety_payload_for,
     _write_duckdb_key_safety_tables,
     _write_duckdb_row_count_tables,
     row_count_plan,
@@ -1228,3 +1231,336 @@ def test_evidence_actual_managed_memory_pressure(
     assert not any(scratch.iterdir())
     assert database.read_bytes() == before
     assert not (tmp_path / "target" / "evidence").exists()
+
+
+def _summary_csv_size(run_id: str, ordinal: int) -> int:
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(
+        (
+            "invocation_id",
+            "check_ref",
+            "encoding_version",
+            "check_type",
+            "total_failure_units",
+            "source",
+            "target",
+            "difference",
+        )
+    )
+    writer.writerow(
+        (run_id, str(ordinal), "1", "row_count_diff", "int:1", "int:4", "int:3", "int:1")
+    )
+    return len(stream.getvalue().encode("utf-8"))
+
+
+@pytest.mark.parametrize("shortfall", (0, 1))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_cumulative_encoded_budget_at_actual_invocation_boundary(
+    project: Path, shortfall: int
+) -> None:
+    checks = [
+        _compiled_check_payload(check_id=f"count{i}", name=f"count{i}", operations=row_count_plan())
+        for i in range(1, 5)
+    ]
+    checks.append(_key_safety_payload_for("missing_keys", keys=("customer_id", "month")))
+    write_compiled_checks(project, checks=checks)
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    exact = sum(_summary_csv_size(baseline.run_id, i) for i in (1, 2))
+    cap = exact - shortfall
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "limits": {"bytes-per-run": cap}}
+        )
+    )
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert outcome.scope_facts.complete is True
+    assert outcome.execution_facts.attempted_check_count == 5
+    records = outcome.evidence.records
+    assert tuple(record.check_ref for record in records) == (1, 2, 3, 4, 5)
+    expected = (1,) if shortfall else (1, 2)
+    assert tuple(r.check_ref for r in records if r.detail.units) == expected
+    assert sum(r.encoded_bytes for r in records) == sum(
+        _summary_csv_size(outcome.run_id, i) for i in expected
+    )
+    assert all(r.encoded_bytes == 0 for r in records if not r.detail.units)
+    # A one-byte shortfall leaves some encoded allowance, permitting one
+    # bounded metadata read but not a candidate or retained CSV row.
+    assert outcome.execution_facts == replace(
+        baseline.execution_facts,
+        native_execute_attempts=baseline.execution_facts.native_execute_attempts + shortfall,
+        native_fetch_attempts=baseline.execution_facts.native_fetch_attempts + shortfall,
+    )
+    assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.parametrize("malformed", (False, True))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_cumulative_transport_charges_discarded_candidates(
+    project: Path, monkeypatch: pytest.MonkeyPatch, malformed: bool
+) -> None:
+    # Independently calculate the reservation from the known INTEGER/VARCHAR
+    # fixture, the documented 9-byte row/field framing and 32-byte text cap.
+    metadata = 9 + 2 * (9 + 16)
+    shape = 9 + 4 * (9 + 16)
+    candidate = 9 + 4 * 9 + 40 + 40 + 32 + 40
+    cap = metadata + 2 * shape + 2 * candidate
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    acquire = binding._OwnedDuckDbSession._read_bound_key_evidence
+    fetch = binding._ControlledReadCursor.fetchmany
+    settle = _CheckEvidenceBudget.settle_transport
+    active = False
+    first = True
+    fetches = 0
+    trace: list[tuple[int, int | None]] = []
+
+    def observe_acquisition(session: binding._OwnedDuckDbSession, *args: Any, **kwargs: Any) -> Any:
+        nonlocal active, first
+        if not first:
+            return acquire(session, *args, **kwargs)
+        first = False
+        active = True
+        try:
+            return acquire(session, *args, **kwargs)
+        finally:
+            active = False
+
+    def read(cursor: binding._ControlledReadCursor, size: int) -> Any:
+        nonlocal fetches
+        rows = fetch(cursor, size)
+        if active:
+            fetches += 1
+            if malformed and fetches == 3:
+                assert len(rows) == 1
+                return []
+        return rows
+
+    def record(
+        budget: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        trace.append((ticket.maximum, consumed))
+        settle(budget, ticket, consumed)
+
+    monkeypatch.setattr(
+        binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition
+    )
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", read)
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", record)
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "limits": {"bytes-per-run": cap, "value-bytes": 32}}
+        )
+    )
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert outcome.execution_facts.attempted_check_count == 9
+    assert fetches == 3
+    assert trace[:3] == [
+        (2 * metadata, metadata),
+        (2 * shape, shape),
+        (2 * candidate, None if malformed else candidate),
+    ]
+    charged = 0
+    for maximum, consumed in trace:
+        assert maximum <= cap - charged
+        charged += maximum if consumed is None else consumed
+    assert charged <= cap
+    if malformed:
+        # The uncertain final candidate charges its full reservation. No
+        # later native evidence metadata or candidate fits the remaining 109 B.
+        assert len(trace) == 3
+        assert charged == metadata + shape + 2 * candidate
+        assert not outcome.evidence.records[1].detail.units
+    else:
+        assert len(trace) > 3
+        assert outcome.evidence.records[1].detail.units
+    assert all(not record.detail.units for record in outcome.evidence.records[2:7])
+    assert outcome.evidence.records[7].detail.units
+    assert sum(record.encoded_bytes for record in outcome.evidence.records) <= cap
+    assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+
+
+@pytest.mark.parametrize("authorized", ("keys", "counts", "aggregates", "differences"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_independent_data_class_authorization_in_sealed_evidence(
+    project: Path, authorized: str
+) -> None:
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "data-classes": [authorized]}
+        )
+    )
+    assert outcome.run_result is not None and baseline.run_result is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert outcome.evidence is not None
+    records = outcome.evidence.records
+    assert tuple(record.check_ref for record in records) == tuple(range(1, 10))
+    expected = {
+        "keys": (2, 3, 4, 5, 6, 7, 9),
+        "counts": (1, 4, 5),
+        "aggregates": (8, 9),
+        "differences": (1, 8, 9),
+    }[authorized]
+    assert tuple(r.check_ref for r in records if r.detail.units) == expected
+    for record in records:
+        assert (record.detail.total_units is _OmittedValue.POLICY) is (authorized != "counts")
+        assert (record.encoded_bytes > 0) == bool(record.detail.units)
+        for unit in record.detail.units:
+            if isinstance(unit, (_KeyUnit, _GroupUnit)):
+                assert all((v is _OmittedValue.POLICY) == (authorized != "keys") for v in unit.keys)
+            if isinstance(unit, _KeyUnit) and record.check_type.startswith("duplicate_"):
+                assert (unit.occurrences is _OmittedValue.POLICY) == (authorized != "counts")
+            if isinstance(unit, (_SummaryUnit, _GroupUnit)):
+                operands = "counts" if record.check_type == "row_count_diff" else "aggregates"
+                assert (unit.source is _OmittedValue.POLICY) == (authorized != operands)
+                assert (unit.target is _OmittedValue.POLICY) == (authorized != operands)
+                assert (unit.difference is _OmittedValue.POLICY) == (authorized != "differences")
+    with pytest.raises(FrozenInstanceError):
+        outcome.evidence.records = ()  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        records[0].encoded_bytes = 0  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        records[0].detail.units = ()  # type: ignore[misc]
+    assert "private-canary" not in repr(outcome)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        "foreign_run",
+        "foreign_project",
+        "foreign_check",
+        "foreign_unretained",
+        "reordered",
+        "cloned_result",
+    ),
+)
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_final_scope_or_result_identity_rejects_private_evidence(
+    project: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    if mutation == "foreign_unretained":
+        blocked = _compiled_check_payload(
+            check_id="blocked", name="blocked", operations=row_count_plan()
+        )
+        blocked["prerequisites"] = ["check.ecommerce_recon.customer_revenue.sum_diff"]
+        write_compiled_checks(
+            project,
+            checks=[
+                _compiled_check_payload(operations=row_count_plan()),
+                *_all_key_safety_checks(keys=("customer_id", "month")),
+                _aggregate(grouped=False),
+                _aggregate(grouped=True),
+                blocked,
+            ],
+        )
+    run = CheckEngine.run
+    owners: list[_EvidenceHandoff] = []
+    seal = _EvidenceHandoff.seal
+
+    def observe_seal(owner: _EvidenceHandoff, result: RunResult | None, *, complete: bool) -> Any:
+        owners.append(owner)
+        # The genuine native results were retained before final scope proof.
+        assert len(owner._records) == 9
+        return seal(owner, result, complete=complete)
+
+    def altered(engine: CheckEngine, *args: Any, **kwargs: Any) -> RunResult:
+        result = run(engine, *args, **kwargs)
+        if mutation == "foreign_run":
+            return replace(result, run_id="run-" + "f" * 32)
+        if mutation == "foreign_project":
+            return replace(result, project_name="foreign")
+        contract = result.contract_results[0]
+        checks = contract.check_results
+        if mutation in ("foreign_check", "foreign_unretained"):
+            if mutation == "foreign_unretained":
+                assert checks[-1].status is CheckStatus.BLOCKED
+            checks = (*checks[:-1], replace(checks[-1], check_id="foreign"))
+        elif mutation == "reordered":
+            checks = (checks[1], checks[0], *checks[2:])
+        else:
+            checks = (replace(checks[0]), *checks[1:])
+        return replace(result, contract_results=(replace(contract, check_results=checks),))
+
+    monkeypatch.setattr(CheckEngine, "run", altered)
+    monkeypatch.setattr(_EvidenceHandoff, "seal", observe_seal)
+    outcome = RunService(start_path=project)._execute_invocation(
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+    )
+    assert len(owners) == 1
+    assert outcome.evidence is not None and outcome.evidence.records == ()
+    assert outcome.scope_facts.complete is (mutation == "cloned_result")
+    if mutation != "cloned_result":
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    else:
+        assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+    assert owners[0]._records == {} and owners[0]._checks == {}
+    with pytest.raises(_InvalidFailureEvidenceError):
+        seal(owners[0], outcome.run_result, complete=True)
+    assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_passing_and_blocked_checks_do_not_consume_evidence(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb = _duckdb_module()
+    with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
+        conn.execute("delete from qa.source_customers where customer_id is null")
+    keys = ("customer_id", "month")
+    duplicate = _key_safety_payload_for("duplicate_source_keys", keys=keys)
+    blocked = _compiled_check_payload(
+        check_id="blocked", name="blocked", operations=row_count_plan()
+    )
+    blocked["prerequisites"] = [duplicate["id"]]
+    write_compiled_checks(
+        project,
+        checks=[
+            _compiled_check_payload(operations=row_count_plan()),
+            _key_safety_payload_for("null_source_keys", keys=keys),
+            duplicate,
+            blocked,
+            _key_safety_payload_for("null_target_keys", keys=keys),
+        ],
+    )
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    observed: list[str] = []
+    acquire = binding._OwnedDuckDbSession._read_bound_key_evidence
+
+    def observe(session: binding._OwnedDuckDbSession, *args: Any, **kwargs: Any) -> Any:
+        observed.append(args[1].operation)
+        return acquire(session, *args, **kwargs)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe)
+    outcome = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "limits": {"rows-per-run": 1}}
+        )
+    )
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    checks = outcome.run_result.contract_results[0].check_results
+    assert tuple(check.status for check in checks) == (
+        CheckStatus.PASS,
+        CheckStatus.PASS,
+        CheckStatus.FAIL,
+        CheckStatus.BLOCKED,
+        CheckStatus.FAIL,
+    )
+    assert outcome.scope_facts.complete is True
+    assert outcome.execution_facts.attempted_check_count == 4
+    assert observed == ["duplicate_source_keys"]
+    records = outcome.evidence.records
+    assert tuple(record.check_ref for record in records) == (3, 5)
+    assert len(records[0].detail.units) == 1
+    assert records[1].detail.units == () and records[1].encoded_bytes == 0
+    assert outcome.service_result.exit_category == baseline.service_result.exit_category
