@@ -633,7 +633,7 @@ def test_grouped_description_reservation_preserves_exact_transport_boundary(
         conn.execute("CREATE TABLE t AS SELECT 1::INTEGER AS k, 2::BIGINT AS v")
     # Independent byte oracle for the known one-key, 19-field fused shape.
     initial = 9 + 4 * (9 + 16)
-    description_row = 9 + 6 * 9 + len("valid_numeric_pair_count") + 16 + 3
+    description_row = 9 + 6 * 9 + len("null_mismatch_group_count") + 16 + 3
     candidate_row = 9 + 19 * 9 + 17 * 40 + 2 * 5
     maximum = initial + 20 * description_row + 12 * candidate_row
     policy = _parse_evidence_policy(
