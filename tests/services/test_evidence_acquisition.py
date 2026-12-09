@@ -732,7 +732,9 @@ def test_active_evidence_call_and_grouped_faults(
     assert len(checks_before) == 9
     assert all(check.status is CheckStatus.FAIL for check in checks_before)
     baseline_native = next(
-        fact.native for fact in baseline.resource_facts if fact.check_id == checks_before[1].check_id
+        fact.native
+        for fact in baseline.resource_facts
+        if fact.check_id == checks_before[1].check_id
     )
     assert baseline_native is not None
     before = (project / "warehouse.duckdb").read_bytes()
@@ -762,6 +764,27 @@ def test_active_evidence_call_and_grouped_faults(
             raise AssertionError("Active evidence interrupt did not return.")
         calls.append("gate_exit")
         return True
+
+    # Python UDF registration is a catalog operation, not evidence SQL.
+    # Register on the second private actor before its read-only transaction.
+    connect = native_driver.connect
+    actor_connections: list[Any] = []
+    registration_errors: list[str] = []
+
+    def open_connection(database: str, *args: Any, **kwargs: Any) -> Any:
+        native = connect(database, *args, **kwargs)
+        if database == ":memory:":
+            actor_connections.append(native)
+            if len(actor_connections) == 2 and phase in ("cancel_execute", "deadline_execute"):
+                try:
+                    native.create_function(
+                        "recon_test_gate", stop_gate, [], "BOOLEAN", side_effects=True
+                    )
+                except Exception as exc:
+                    registration_errors.append(str(exc))
+                    native.close()
+                    raise
+        return native
 
     class FaultConnection:
         def __init__(self, native: Any, query: str) -> None:
@@ -849,7 +872,7 @@ def test_active_evidence_call_and_grouped_faults(
             selected = session
             native = session._connection
             if phase in ("cancel_execute", "deadline_execute"):
-                native.create_function("recon_test_gate", stop_gate, [], "BOOLEAN", side_effects=True)
+                assert native is actor_connections[1]
             session._connection = FaultConnection(native, query)
         return reader(session, lease, scope, query, describe=describe)
 
@@ -860,6 +883,7 @@ def test_active_evidence_call_and_grouped_faults(
             settlements.append((ticket.maximum, consumed))
         settle(budget, ticket, consumed)
 
+    monkeypatch.setattr(native_driver, "connect", open_connection)
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
     monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
     outcome = service._execute_invocation(
@@ -867,6 +891,7 @@ def test_active_evidence_call_and_grouped_faults(
         cancel_event=event,
         timeout_seconds=1 if phase == "deadline_execute" else None,
     )
+    assert not registration_errors, registration_errors
     assert selected is not None
     assert calls.count("execute") == calls.count("execute_return") == 1
     assert calls.count("close") == calls.count("rollback") == 1
