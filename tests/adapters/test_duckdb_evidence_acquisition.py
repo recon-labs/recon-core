@@ -11,6 +11,7 @@ import pytest
 
 from recon_core.adapters._project_binding import _BindingLease, _BoundSessionError
 from recon_core.adapters.duckdb import DuckDbSqlRenderer
+from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
 from recon_core.adapters.duckdb._evidence_runtime import _read_key_candidates
 from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
@@ -393,3 +394,46 @@ def test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch(
     finally:
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("binding_lost", (False, True))
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
+def test_evidence_respects_owned_admission_and_controls(
+    database: Path, monkeypatch: pytest.MonkeyPatch, binding_lost: bool
+) -> None:
+    """Refuse an invalidated identity before any new evidence statement."""
+    session, lease = _session(database, "missing_keys")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    before = database.read_bytes()
+    try:
+        total = _count(session, lease)
+        facts = session.resource_facts
+        if binding_lost:
+            # Simulate the filesystem identity observation after replacement;
+            # do not rename an open native file on platforms that prohibit it.
+            monkeypatch.setattr(binding, "_current_file_identity", lambda path: None)
+            with pytest.raises(_BoundSessionError):
+                session._read_bound_key_evidence(
+                    lease,
+                    lease.scope,
+                    _KeyEvidenceRequest("check.fixture", _KEYS, total),
+                    policy,
+                    budget,
+                )
+            assert session.resource_facts == facts
+            assert budget.remaining[1] == policy.limits.bytes_per_check
+        else:
+            result = session._read_bound_key_evidence(
+                lease,
+                lease.scope,
+                _KeyEvidenceRequest("check.fixture", _KEYS, total),
+                policy,
+                budget,
+            )
+            assert result is not None and len(result.candidates) == total
+            assert session.resource_facts.execute_attempts > facts.execute_attempts
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+    assert session.released and database.read_bytes() == before
