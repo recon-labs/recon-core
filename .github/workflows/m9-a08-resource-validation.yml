@@ -1,0 +1,40 @@
+name: M9.1 A08 native resource proof
+on:
+  push:
+    branches: [audit/m9-a08-resource-proof-20261209]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        duckdb: ["1.0.0", "1.3.2", "1.4.5", "2.0.1"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]" "duckdb==${{ matrix.duckdb }}"
+      - name: Scoped proof and repository guards
+        shell: bash
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: |
+          status=0
+          python -m pytest -q tests/services/test_evidence_acquisition.py tests/adapters/test_duckdb_evidence_acquisition.py -k 'evidence_native_resource_admission or evidence_actual_managed_memory_pressure or evidence_respects_owned_admission_and_controls' || status=1
+          if [ "${{ matrix.duckdb }}" = "1.4.5" ]; then
+            ruff check . || status=1
+            ruff format --check . || status=1
+            git diff
+            mypy src || status=1
+            python scripts/check_regression_capture.py || status=1
+            python scripts/check_regression_capture_decisions.py --base-ref origin/main || status=1
+            git diff --exit-code || status=1
+          fi
+          exit "$status"
