@@ -663,7 +663,9 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         assert unrelated.status is CheckStatus.FAIL and unrelated.executed
         assert outcome.execution_facts.attempted_check_count == 3
         assert [session._identity.path for session in opened] == [database, database, independent]
-        failed = next(fact for fact in outcome.resource_facts if fact.check_id == checks[1].check_id)
+        failed = next(
+            fact for fact in outcome.resource_facts if fact.check_id == checks[1].check_id
+        )
         assert failed.native is not None
         assert failed.native.native_calls_returned is True
         assert failed.native.native_released is (failure == "scratch")
