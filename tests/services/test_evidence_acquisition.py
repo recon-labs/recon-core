@@ -1238,11 +1238,19 @@ def _summary_csv_size(run_id: str, ordinal: int) -> int:
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(
         (
-            "invocation_id", "check_ref", "encoding_version", "check_type",
-            "total_failure_units", "source", "target", "difference",
+            "invocation_id",
+            "check_ref",
+            "encoding_version",
+            "check_type",
+            "total_failure_units",
+            "source",
+            "target",
+            "difference",
         )
     )
-    writer.writerow((run_id, str(ordinal), "1", "row_count_diff", "int:1", "int:4", "int:3", "int:1"))
+    writer.writerow(
+        (run_id, str(ordinal), "1", "row_count_diff", "int:1", "int:4", "int:3", "int:1")
+    )
     return len(stream.getvalue().encode("utf-8"))
 
 
@@ -1281,7 +1289,13 @@ def test_cumulative_encoded_budget_at_actual_invocation_boundary(
         _summary_csv_size(outcome.run_id, i) for i in expected
     )
     assert all(r.encoded_bytes == 0 for r in records if not r.detail.units)
-    assert outcome.execution_facts == baseline.execution_facts
+    # A one-byte shortfall leaves some encoded allowance, permitting one
+    # bounded metadata read but not a candidate or retained CSV row.
+    assert outcome.execution_facts == replace(
+        baseline.execution_facts,
+        native_execute_attempts=baseline.execution_facts.native_execute_attempts + shortfall,
+        native_fetch_attempts=baseline.execution_facts.native_fetch_attempts + shortfall,
+    )
     assert not (project / "target" / "evidence").exists()
 
 
@@ -1334,7 +1348,9 @@ def test_cumulative_transport_charges_discarded_candidates(
         trace.append((ticket.maximum, consumed))
         settle(budget, ticket, consumed)
 
-    monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition)
+    monkeypatch.setattr(
+        binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition
+    )
     monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", read)
     monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", record)
     outcome = service._execute_invocation(
@@ -1464,5 +1480,5 @@ def test_final_scope_or_result_identity_rejects_private_evidence(
         assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
     assert owners[0]._records == {} and owners[0]._checks == {}
     with pytest.raises(_InvalidFailureEvidenceError):
-        owners[0].seal(outcome.run_result, complete=True)
+        seal(owners[0], outcome.run_result, complete=True)
     assert not (project / "target" / "evidence").exists()
