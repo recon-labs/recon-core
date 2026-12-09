@@ -994,9 +994,7 @@ def test_evidence_native_resource_admission(
     if mode == "view":
         with duckdb.connect(str(database)) as conn:
             conn.execute("alter table qa.target_customers rename to hidden_target")
-            conn.execute(
-                "create view qa.target_customers as select * from qa.hidden_target"
-            )
+            conn.execute("create view qa.target_customers as select * from qa.hidden_target")
     scratch = project / "scratch"
     scratch.mkdir()
     project_file = project / "recon_project.yml"
@@ -1015,6 +1013,7 @@ def test_evidence_native_resource_admission(
     }
     project_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     capacity = 64 << 20 if mode == "reduced" else 0 if mode == "zero" else None
+
     def observe(path: Path) -> _LocalObservation:
         assert path.is_relative_to(scratch)
         return _LocalObservation(
@@ -1198,15 +1197,22 @@ def test_evidence_actual_managed_memory_pressure(
     assert facts.threads.assignment == 1
     assert facts.native_calls_returned and facts.native_released and facts.scratch_release
     assert not facts.physical_enforcement_proven
-    assert len(fused_queries) == 1
     records = outcome.evidence.records
     if memory_mib == 16:
-        assert errors == fused_queries
+        assert len(errors) == 1, (errors, fused_queries, grouped)
+        assert len(fused_queries) <= 1
+        # A native memory failure may arise in the evidence shape proof or
+        # its final classified query, depending on the native optimizer.
+        if fused_queries:
+            assert errors == fused_queries
+        else:
+            assert errors[0].startswith("with evidence_projection"), errors[0]
         assert grouped.status is CheckStatus.ERROR and not grouped.executed
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
         assert tuple(record.check_ref for record in records) == (1, 3)
         assert "RC_ADAPTER_QUERY_FAILED" in {d.code for d in grouped.diagnostics}
     else:
+        assert len(fused_queries) == 1
         assert errors == []
         assert grouped.status is CheckStatus.FAIL and grouped.executed
         assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
