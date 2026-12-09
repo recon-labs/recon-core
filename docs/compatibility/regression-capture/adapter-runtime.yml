@@ -967,6 +967,7 @@ captures:
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_type_description_is_rejected_before_fetch
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_evidence_respects_owned_admission_and_controls
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_pinned_native_evidence_conformance
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
@@ -977,7 +978,7 @@ captures:
         expected_suite: private_evidence_privacy
         rationale: Preserve pretransport suppression and bounded shape checks through final retained and published evidence.
     requirement_refs:
-      - docs/planning/milestone-9-1-prework.md: A03 and A06-A10
+      - docs/planning/milestone-9-1-prework.md: A03 and A06-A10, A12
     notes: >
       Bind detail to the exact verified original count and its key operation;
       never transport raw withheld or unsupported keys. Reserve metadata and
@@ -995,6 +996,7 @@ captures:
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_native_float_boundary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_evidence_refuses_unproven_or_replayed_execution
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_actual_statement_and_partition_caps
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_pinned_grouped_evidence_against_independent_truth
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_malformed_transport_distinguishes_summary_and_detail
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
@@ -1006,7 +1008,7 @@ captures:
         expected_suite: private_evidence_privacy
         rationale: Preserve pretransport omissions and discard comparison-only operands before authorized retention.
     requirement_refs:
-      - docs/planning/milestone-9-1-prework.md: A05-A10
+      - docs/planning/milestone-9-1-prework.md: A05-A10, A12
     notes: >
       Derive summary and bounded signed/structural partitions from one native
       classification. Do not independently rerun floating aggregation or

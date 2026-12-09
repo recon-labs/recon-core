@@ -20,7 +20,11 @@ from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._budget import _EvidenceBudget
 from recon_core.evidence._encoding import _OmittedValue
-from recon_core.evidence._models import _GroupCategory, _InvalidFailureEvidenceError
+from recon_core.evidence._models import (
+    _EvidenceCoverage,
+    _GroupCategory,
+    _InvalidFailureEvidenceError,
+)
 from recon_core.profiles import ConnectionConfig
 
 
@@ -361,6 +365,110 @@ def test_grouped_actual_statement_and_partition_caps(
         assert final[0].count("limit 3") == 5
         assert final[0].count("sum(") == 2
         assert "union all" in final[0]
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("size,cap", ((16, 100), (2048, 5)))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
+def test_pinned_grouped_evidence_against_independent_truth(
+    tmp_path: Path, duckdb: Any, size: int, cap: int
+) -> None:
+    """Compute expected group failures independently of production SQL and evaluator."""
+    path = tmp_path / "oracle.db"
+    keys = ("category", "d")
+    source: dict[tuple[int, str | None], int | None] = {}
+    target: dict[tuple[int, str | None], int | None] = {}
+    for i in range(size):
+        label = None if i % 7 == 0 else "é" * 32 if i % 3 == 0 else f"k{i}"
+        key = (i, label)
+        category = i % 8
+        if category != 1:
+            source[key] = None if category in (2, 3) else 10
+        if category != 0:
+            target[key] = {3: None, 4: 1, 5: 20, 6: 5}.get(category, 10)
+    with duckdb.connect(str(path)) as conn:
+        for table, values in (("s", source), ("t", target)):
+            conn.execute(f"CREATE TABLE {table} (category INTEGER, d VARCHAR, v BIGINT)")
+            conn.executemany(
+                f"INSERT INTO {table} VALUES (?, ?, ?)",
+                [(i, label, v) for (i, label), v in values.items()],
+            )
+
+    failures = {}
+    source_only = target_only = both_null = mismatch = 0
+    differences = []
+    for key in source.keys() | target.keys():
+        a, b = source.get(key), target.get(key)
+        diff = None
+        if key not in target:
+            category = _GroupCategory.SOURCE_ONLY
+            source_only += 1
+        elif key not in source:
+            category = _GroupCategory.TARGET_ONLY
+            target_only += 1
+        elif a is None and b is None:
+            both_null += 1
+            continue
+        elif a is None or b is None:
+            category = _GroupCategory.NULL_MISMATCH
+            mismatch += 1
+        else:
+            diff = a - b
+            differences.append(diff)
+            if abs(diff) <= 5:
+                continue
+            category = _GroupCategory.OUTSIDE_TOLERANCE
+        i, label = key
+        projected = (
+            _OmittedValue.WIDTH if label is not None and len(label.encode("utf-8")) > 32 else label
+        )
+        failures[i] = ((i, projected), category, a, b, diff)
+
+    session, lease = _session(path)
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"rows-per-check": cap, "value-bytes": 32}}
+    )
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, _operations(keys), policy, budget
+        )
+        assert result.fused and result.domain is _NumericDomain.EXACT_INTEGER
+        assert result.summary.row == (
+            size,
+            source_only,
+            target_only,
+            both_null,
+            mismatch,
+            len(differences),
+            0,
+            min(differences),
+            max(differences),
+        )
+        assert len(result.candidates) <= 5 * (cap + 1)
+        detail = _grouped_failure_detail(
+            result.summary.row,
+            result.domain,
+            Decimal(5),
+            policy,
+            result.candidates,
+            key_count=len(keys),
+            cap=result.cap,
+        )
+        assert len(detail.units) == min(cap, len(failures))
+        assert len({unit.keys[0] for unit in detail.units}) == len(detail.units)
+        for unit in detail.units:
+            assert (unit.keys, unit.category, unit.source, unit.target, unit.difference) == failures[
+                unit.keys[0]
+            ]
+        if len(failures) <= cap:
+            assert detail.total_units == len(failures)
+            assert detail.coverage is _EvidenceCoverage.COMPLETE
+        else:
+            assert detail.total_units is _OmittedValue.UNKNOWN
+            assert detail.coverage is _EvidenceCoverage.TRUNCATED
     finally:
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)

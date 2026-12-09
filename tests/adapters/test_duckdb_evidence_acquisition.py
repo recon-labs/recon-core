@@ -2,6 +2,7 @@
 
 import importlib
 import os
+from collections import Counter
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -437,3 +438,74 @@ def test_evidence_respects_owned_admission_and_controls(
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)
     assert session.released and database.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", tuple(_OPERATIONS))
+@pytest.mark.parametrize("size,cap", ((16, 100), (2048, 5)))
+@pytest.mark.regression_capture("owned-bounded-key-evidence")
+def test_pinned_native_evidence_conformance(
+    tmp_path: Path, duckdb: Any, kind: str, size: int, cap: int
+) -> None:
+    """Independent Python multiset oracle for each real native failure relation."""
+    path = tmp_path / "oracle.db"
+    keys = ("row_count", "key_1")
+
+    def key(i: int) -> tuple[int, str | None]:
+        label = None if i % 7 == 0 else "é" * 32 if i % 3 == 0 else f"k{i}"
+        return i, label
+
+    def rows(start: int, divisor: int) -> list[tuple[int, str | None]]:
+        return [
+            key(i)
+            for i in range(start, start + size)
+            for _ in range(2 if i % divisor == 0 else 1)
+        ]
+
+    source, target = rows(0, 5), rows(size // 2, 11)
+    with duckdb.connect(str(path)) as conn:
+        for table, data in (("s", source), ("t", target)):
+            conn.execute(f'CREATE TABLE {table} ("row_count" BIGINT, "key_1" VARCHAR)')
+            conn.executemany(f"INSERT INTO {table} VALUES (?, ?)", data)
+    side = source if "source" in kind else target
+    if kind.startswith("null"):
+        expected = [(k, None) for k in side if None in k]
+    elif kind.startswith("duplicate"):
+        counts = Counter(k for k in side if None not in k)
+        expected = [(k, n) for k, n in counts.items() if n > 1]
+    else:
+        left, right = (source, target) if kind == "missing_keys" else (target, source)
+        expected = [(k, None) for k in set(left) - set(right) if None not in k]
+
+    def projected(k: tuple[int, str | None]) -> tuple[int, object]:
+        label = k[1]
+        return k[0], (
+            _OmittedValue.WIDTH if label is not None and len(label.encode("utf-8")) > 32 else label
+        )
+
+    truth = Counter((projected(k), n) for k, n in expected)
+    assert truth
+    session, lease = _session(path, kind)
+    policy = _parse_evidence_policy(
+        {"failure-details": "optional", "limits": {"rows-per-check": cap, "value-bytes": 32}}
+    )
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    before = path.read_bytes()
+    try:
+        assert _count(session, lease, keys) == len(expected)
+        batch = session._read_bound_key_evidence(
+            lease,
+            lease.scope,
+            _KeyEvidenceRequest("check.fixture", keys, len(expected)),
+            policy,
+            budget,
+        )
+        assert batch is not None
+        actual = Counter((candidate.keys, candidate.occurrences) for candidate in batch.candidates)
+        assert not actual - truth
+        assert len(batch.candidates) == min(cap, len(expected))
+        if len(expected) <= cap:
+            assert actual == truth
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+    assert session.released and path.read_bytes() == before
