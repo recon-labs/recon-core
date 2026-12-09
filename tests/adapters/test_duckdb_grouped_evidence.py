@@ -562,8 +562,116 @@ def test_projection_metadata_does_not_execute_materialized_data(duckdb: Any) -> 
     columns = ("v", "d")
     sql = f"DESCRIBE {query}"
     with duckdb.connect(":memory:", config={"threads": "1", "memory_limit": "64MiB"}) as conn:
-        assert _read_projection_description(
-            conn, sql, columns, ("BIGINT", "DECIMAL(38,3)")
-        ) == ("BIGINT", "DECIMAL(38,3)")
+        assert _read_projection_description(conn, sql, columns, ("BIGINT", "DECIMAL(38,3)")) == (
+            "BIGINT",
+            "DECIMAL(38,3)",
+        )
         with pytest.raises(duckdb.Error):
             conn.execute(query)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    (
+        "missing",
+        "extra",
+        "reordered",
+        "wrong_type",
+        "oversize_type",
+        "bad_nullability",
+        "unexpected_attribute",
+        "wrong_description",
+    ),
+)
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
+def test_projection_description_rejects_malformed_metadata(fault: str) -> None:
+    class Cursor:
+        description = tuple(
+            (name, "VARCHAR")
+            for name in ("column_name", "column_type", "null", "key", "default", "extra")
+        )
+        fetched = False
+
+        def execute(self, query: str) -> "Cursor":
+            assert query == "DESCRIBE SELECT 1 AS k, 2 AS v"
+            return self
+
+        def fetchmany(self, size: int) -> list[tuple[object, ...]]:
+            assert size == 3
+            self.fetched = True
+            first = ("k", "INTEGER", "YES", None, None, None)
+            second = ("v", "INTEGER", "YES", None, None, None)
+            return {
+                "missing": [first],
+                "extra": [first, second, second],
+                "reordered": [second, first],
+                "wrong_type": [("k", "BIGINT", *first[2:]), second],
+                "oversize_type": [("k", "X" * 17, *first[2:]), second],
+                "bad_nullability": [(*first[:2], "unknown", *first[3:]), second],
+                "unexpected_attribute": [(*first[:4], "unexpected", None), second],
+                "wrong_description": [first, second],
+            }[fault]
+
+    cursor = Cursor()
+    if fault == "wrong_description":
+        cursor.description = (("column_name", "INTEGER"), *cursor.description[1:])
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _read_projection_description(
+            cursor, "DESCRIBE SELECT 1 AS k, 2 AS v", ("k", "v"), ("INTEGER", "INTEGER")
+        )
+    assert cursor.fetched is (fault != "wrong_description")
+
+
+@pytest.mark.parametrize("shortfall", (0, 1))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
+def test_grouped_description_reservation_preserves_exact_transport_boundary(
+    tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch, shortfall: int
+) -> None:
+    path = tmp_path / "metadata-budget.duckdb"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute("CREATE TABLE s AS SELECT 1::INTEGER AS k, 7::BIGINT AS v")
+        conn.execute("CREATE TABLE t AS SELECT 1::INTEGER AS k, 2::BIGINT AS v")
+    # Independent byte oracle for the known one-key, 19-field fused shape.
+    initial = 9 + 4 * (9 + 16)
+    description_row = 9 + 6 * 9 + len("valid_numeric_pair_count") + 16 + 3
+    candidate_row = 9 + 19 * 9 + 17 * 40 + 2 * 5
+    maximum = initial + 20 * description_row + 12 * candidate_row
+    policy = _parse_evidence_policy(
+        {
+            "failure-details": "optional",
+            "limits": {
+                "rows-per-check": 1,
+                "bytes-per-check": maximum - shortfall,
+                "bytes-per-run": maximum - shortfall,
+            },
+        }
+    )
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    reservations: list[tuple[int, int | None]] = []
+    settle = _CheckEvidenceBudget.settle_transport
+
+    def record(
+        allocation: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        reservations.append((ticket.maximum, consumed))
+        settle(allocation, ticket, consumed)
+
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", record)
+    session, lease = _session(path)
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, _operations(("k",)), policy, budget
+        )
+        assert result.summary.row == (1, 0, 0, 0, 0, 1, 0, 5, 5)
+        expected = [(2 * initial, initial)]
+        if shortfall:
+            assert not result.fused and result.candidates == ()
+        else:
+            assert result.fused and result.cap == 1 and len(result.candidates) == 1
+            expected.extend(
+                [(20 * description_row, 19 * description_row), (12 * candidate_row, 2 * candidate_row)]
+            )
+        assert reservations == expected
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)

@@ -348,7 +348,7 @@ def _acquire_grouped(
             budget,
             maximum=metadata_maximum,
             consumed=len(shape.columns) * metadata_width,
-            read=prove_shape
+            read=prove_shape,
         )
         is None
     ):

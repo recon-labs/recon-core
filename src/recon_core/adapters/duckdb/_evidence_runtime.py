@@ -135,23 +135,20 @@ def _read_metadata(connection: Any, query: str, count: int) -> tuple[str | None,
     return tuple(_logical_type(value) for value in rows[0])
 
 
-
 def _read_projection_description(
     connection: Any, query: str, columns: tuple[str, ...], expected: tuple[str, ...]
 ) -> tuple[str | None, ...]:
     """Bind a generated, finite-type projection without executing its data."""
-    cursor = connection.execute(query)
-    metadata_columns = ("column_name", "column_type", "null", "key", "default", "extra")
-    _description_matches(cursor.description, metadata_columns)
-    rows = cursor.fetchmany(len(columns) + 1)
-    if not isinstance(rows, list | tuple) or len(rows) != len(columns):
+    if len(columns) != len(expected):
         raise _invalid()
+    metadata_columns = ("column_name", "column_type", "null", "key", "default", "extra")
+    rows = _read_rows(
+        connection, query, metadata_columns, len(columns), ("VARCHAR",) * len(metadata_columns)
+    )
     resolved = []
     for row, column, kind in zip(rows, columns, expected, strict=True):
         if (
-            not isinstance(row, list | tuple)
-            or len(row) != len(metadata_columns)
-            or type(row[0]) is not str
+            type(row[0]) is not str
             or row[0] != column
             or type(row[2]) is not str
             or row[2] not in ("YES", "NO")
@@ -169,6 +166,7 @@ def _projection_description_width(columns: tuple[str, ...]) -> int:
     # The generated projection has fixed aliases, finite types, and no
     # key/default/extra attributes. Charge an extra malformed-row sentinel.
     return max(_logical_row_bytes((len(name), 16, 3, 0, 0, 0)) for name in columns)
+
 
 def _payload_width(kind: str | None, value_bytes: int) -> int:
     if kind is None:
