@@ -14,6 +14,7 @@ import yaml
 
 import recon_core.services._evidence_handoff as handoff_module
 import recon_core.services.run as run_module
+from recon_core.adapters._local_resource_observation import _LocalObservation
 from recon_core.adapters._resource_scratch import _CheckScratch, _ScratchError
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
@@ -981,3 +982,249 @@ def test_active_evidence_call_and_grouped_faults(
     assert (project / "warehouse.duckdb").read_bytes() == before
     assert not (project / "target" / "evidence").exists()
     assert not (project / "reports").exists()
+
+
+@pytest.mark.parametrize("mode", ("fixed_unknown", "reduced", "unknown_percentage", "zero", "view"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_evidence_native_resource_admission(
+    project: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    database = project / "warehouse.duckdb"
+    duckdb = _duckdb_module()
+    if mode == "view":
+        with duckdb.connect(str(database)) as conn:
+            conn.execute("alter table qa.target_customers rename to hidden_target")
+            conn.execute("create view qa.target_customers as select * from qa.hidden_target")
+    scratch = project / "scratch"
+    scratch.mkdir()
+    project_file = project / "recon_project.yml"
+    config = yaml.safe_load(project_file.read_text(encoding="utf-8"))
+    config["execution"] = {
+        "adapters": {
+            "duckdb": {
+                "managed-memory": (
+                    {"percent": 50} if mode == "unknown_percentage" else {"mib": 128}
+                ),
+                "threads": 1,
+                "spill": {"mib": 16},
+                "scratch-directory": "scratch",
+            }
+        }
+    }
+    project_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    capacity = 64 << 20 if mode == "reduced" else 0 if mode == "zero" else None
+
+    def observe(path: Path) -> _LocalObservation:
+        assert path.is_relative_to(scratch)
+        return _LocalObservation(
+            host_available_bytes=capacity,
+            platform_cpu_count=None,
+            affinity_count=None,
+            linux_constraints=None,
+            scratch_free_bytes=None,
+            scratch_memory_backed=None,
+            platform="synthetic",
+        )
+
+    monkeypatch.setattr(binding, "_observe_local_resources", observe)
+    before = database.read_bytes()
+    service = RunService(start_path=project)
+    disabled = service._execute_invocation()
+    enabled = service._execute_invocation(
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+    )
+    assert enabled.run_result is not None and disabled.run_result is not None
+    assert enabled.evidence is not None and disabled.evidence is None
+    assert enabled.scope_facts.complete is True
+    checks = enabled.run_result.contract_results[0].check_results
+    assert checks == disabled.run_result.contract_results[0].check_results
+    assert len(checks) == 9
+    assert enabled.service_result.exit_category == disabled.service_result.exit_category
+    actual = [fact.native for fact in enabled.resource_facts if fact.native is not None]
+    baseline = [fact.native for fact in disabled.resource_facts if fact.native is not None]
+    assert actual and len(actual) == len(baseline)
+    if mode in ("unknown_percentage", "zero", "view"):
+        assert enabled.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert enabled.evidence.records == ()
+        assert all(not check.executed for check in checks)
+        assert actual == baseline
+        assert all(fact.execute_attempts == fact.fetch_attempts == 0 for fact in actual)
+        codes = {d.code for d in enabled.service_result.diagnostics}
+        assert (
+            "RC_RUNTIME_BOUNDED_LOCAL_SCAN_REQUIRED"
+            if mode == "view"
+            else "RC_RUNTIME_RESOURCE_CONTROL_UNAVAILABLE"
+        ) in codes
+    else:
+        assert enabled.service_result.exit_category is ExitCategory.CHECK_FAILURE
+        assert all(check.status is CheckStatus.FAIL and check.executed for check in checks)
+        assert len(enabled.evidence.records) == 9
+        assert all(record.detail.units for record in enabled.evidence.records)
+        assert any(
+            a.execute_attempts > b.execute_attempts for a, b in zip(actual, baseline, strict=True)
+        )
+    for fact in actual:
+        assert fact.memory_capacity_known is (capacity is not None)
+        assert fact.cpu_capacity_known is False
+        assert fact.spill_capacity_known is False
+        assert fact.native_released is True and fact.scratch_release is True
+        assert fact.physical_enforcement_proven is False
+        if mode not in ("unknown_percentage", "zero"):
+            expected = capacity if capacity is not None else 128 << 20
+            assert fact.readback_verified
+            assert fact.memory.requested == 128 << 20
+            assert fact.memory.adjusted == fact.memory.assignment == expected
+            assert fact.memory.reported_lower <= expected <= fact.memory.reported_upper
+            assert fact.threads.assignment == fact.threads.reported_lower == 1
+            assert fact.spill.assignment == 16 << 20
+            assert fact.spill.reported_lower <= 16 << 20 <= fact.spill.reported_upper
+        else:
+            assert not fact.readback_verified
+            assert fact.memory.assignment is None
+    assert not any(scratch.iterdir())
+    assert database.read_bytes() == before
+    assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.parametrize("memory_mib", (16, 256))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_evidence_actual_managed_memory_pressure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory_mib: int
+) -> None:
+    """Real wide/high-cardinality grouped input, not an injected exception."""
+    database = tmp_path / "warehouse.duckdb"
+    duckdb = _duckdb_module()
+    cardinality = 100000
+    wide = "||".join(f"md5((i+{j * cardinality})::varchar)" for j in range(6))
+    with duckdb.connect(str(database), config={"threads": "1", "memory_limit": "256MiB"}) as conn:
+        conn.execute("create schema qa")
+        conn.execute(
+            f"create table qa.source_customers as select i::integer customer_id, "
+            f"{wide} as month, 7::bigint revenue from range({cardinality}) t(i)"
+        )
+        conn.execute(
+            "create table qa.target_customers as select customer_id, month, "
+            "2::bigint revenue from qa.source_customers where customer_id % 2 = 0"
+        )
+    write_duckdb_key_safety_run_inputs(
+        tmp_path,
+        database,
+        checks=[
+            _compiled_check_payload(operations=row_count_plan()),
+            _aggregate(grouped=True),
+            _aggregate(grouped=False),
+        ],
+    )
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    project_file = tmp_path / "recon_project.yml"
+    config = yaml.safe_load(project_file.read_text(encoding="utf-8"))
+    config["execution"] = {
+        "adapters": {
+            "duckdb": {
+                "managed-memory": {"mib": memory_mib},
+                "threads": 1,
+                "spill": {"mib": 1},
+                "scratch-directory": "scratch",
+                "warn-estimated-input-rows": 1,
+            }
+        }
+    }
+    project_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+    def observe(path: Path) -> _LocalObservation:
+        assert path.is_relative_to(scratch)
+        return _LocalObservation(
+            host_available_bytes=None,
+            platform_cpu_count=None,
+            affinity_count=None,
+            linux_constraints=None,
+            scratch_free_bytes=None,
+            scratch_memory_backed=None,
+            platform="synthetic",
+        )
+
+    monkeypatch.setattr(binding, "_observe_local_resources", observe)
+    errors: list[str] = []
+    fused_queries: list[str] = []
+    reader = binding._OwnedDuckDbSession._verified_reader
+
+    class TraceNative:
+        def __init__(self, connection: Any) -> None:
+            self.connection = connection
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.connection, name)
+
+        def execute(self, query: str, *args: Any) -> Any:
+            if query.startswith("with source_aggregate") and "classified as materialized" in query:
+                fused_queries.append(query)
+            try:
+                return self.connection.execute(query, *args)
+            except duckdb.OutOfMemoryException:
+                errors.append(query)
+                raise
+
+    def trace(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        if scope.operation == "grouped_aggregate_diff" and not isinstance(
+            session._connection, TraceNative
+        ):
+            session._connection = TraceNative(session._connection)
+        return reader(session, lease, scope, query, describe=describe)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", trace)
+    before = database.read_bytes()
+    outcome = RunService(start_path=tmp_path)._execute_invocation(
+        evidence_policy=_parse_evidence_policy(
+            {"failure-details": "optional", "limits": {"rows-per-check": 3}}
+        )
+    )
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.scope_facts.complete is True
+    first, grouped, last = outcome.run_result.contract_results[0].check_results
+    assert first.status is last.status is CheckStatus.FAIL
+    assert first.executed and last.executed
+    facts = next(f.native for f in outcome.resource_facts if f.check_id == grouped.check_id)
+    assert facts is not None and facts.readback_verified
+    assert facts.memory.assignment == memory_mib << 20
+    assert facts.memory.reported_lower <= memory_mib << 20 <= facts.memory.reported_upper
+    assert facts.spill.assignment == 1 << 20
+    assert facts.threads.assignment == 1
+    assert facts.native_calls_returned and facts.native_released and facts.scratch_release
+    assert not facts.physical_enforcement_proven
+    records = outcome.evidence.records
+    if memory_mib == 16:
+        assert len(errors) == 1, (errors, fused_queries, grouped)
+        assert len(fused_queries) <= 1
+        # A native memory failure may arise in the evidence shape proof or
+        # its final classified query, depending on the native optimizer.
+        if fused_queries:
+            assert errors == fused_queries
+        else:
+            assert errors[0].startswith("with evidence_projection"), errors[0]
+        assert grouped.status is CheckStatus.ERROR and not grouped.executed
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert tuple(record.check_ref for record in records) == (1, 3)
+        assert "RC_ADAPTER_QUERY_FAILED" in {d.code for d in grouped.diagnostics}
+    else:
+        assert len(fused_queries) == 1
+        assert errors == []
+        assert grouped.status is CheckStatus.FAIL and grouped.executed
+        assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+        assert tuple(record.check_ref for record in records) == (1, 2, 3)
+        detail = records[1].detail
+        assert len(detail.units) == 3
+        assert detail.coverage is _EvidenceCoverage.TRUNCATED
+        # The fixture has N/2 source-only keys and N/2 differing matched groups.
+        # Truncated examples must not alter primary coverage or total truth.
+        assert all(0 <= unit.keys[0] < cardinality for unit in detail.units)
+    assert not any(scratch.iterdir())
+    assert database.read_bytes() == before
+    assert not (tmp_path / "target" / "evidence").exists()

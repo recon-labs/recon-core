@@ -966,6 +966,7 @@ captures:
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_candidate_rows_and_width_are_bounded
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_type_description_is_rejected_before_fetch
+      - tests/adapters/test_duckdb_evidence_acquisition.py::test_evidence_respects_owned_admission_and_controls
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
