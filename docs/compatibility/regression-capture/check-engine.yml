@@ -658,6 +658,7 @@ captures:
       - tests/services/test_evidence_acquisition.py::test_handoff_rejects_foreign_duplicate_and_unconfirmed_capture
       - tests/services/test_evidence_acquisition.py::test_cancel_before_retention_commit
       - tests/services/test_evidence_acquisition.py::test_pending_capture_cannot_outlive_handoff
+      - tests/services/test_evidence_acquisition.py::test_key_evidence_native_return_faults
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred

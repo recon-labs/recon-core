@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 import recon_core.services._evidence_handoff as handoff_module
+import recon_core.services.run as run_module
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.artifacts import CompiledCheckLoader, LoadedCompiledCheck
 from recon_core.check_engine import CheckStatus
@@ -18,6 +19,7 @@ from recon_core.check_engine._evidence import _EvidenceCapture
 from recon_core.check_engine.models import CheckResult
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic
+from recon_core.evidence._budget import _CheckEvidenceBudget, _TransportReservation
 from recon_core.evidence._models import (
     _EvidenceCoverage,
     _FailureDetail,
@@ -410,3 +412,144 @@ def test_retention_exact_escaped_byte_boundary() -> None:
     assert smaller.detail.units == ()
     assert smaller.encoded_bytes == 0
     assert smaller.detail.coverage is _EvidenceCoverage.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "phase,return_at,expected_executes,expected_fetches",
+    (
+        ("cancel_metadata_execute", 1, 2, 1),
+        ("cancel_metadata_fetch", 2, 2, 2),
+        ("cancel_candidate_execute", 5, 4, 3),
+        ("cancel_candidate_fetch", 6, 4, 4),
+        ("deadline_candidate_fetch", 6, 4, 4),
+        ("native_fetch_error", 6, 4, 4),
+        ("malformed_candidate", 6, 4, 4),
+    ),
+)
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_key_evidence_native_return_faults(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    return_at: int,
+    expected_executes: int,
+    expected_fetches: int,
+) -> None:
+    """Fault the first key-evidence read, after real native calls and before retention."""
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    baseline_checks = baseline.run_result.contract_results[0].check_results
+    assert len(baseline_checks) == 9
+    assert all(check.status is CheckStatus.FAIL for check in baseline_checks)
+
+    event = Event()
+    now = 0
+    if phase.startswith("deadline"):
+        monkeypatch.setattr(run_module, "monotonic_ns", lambda: now)
+
+    acquire = binding._OwnedDuckDbSession._read_bound_key_evidence
+    record_return = binding._OwnedDuckDbSession._record_comparison_return
+    fetch = binding._ControlledReadCursor.fetchmany
+    settle = _CheckEvidenceBudget.settle_transport
+    active: binding._OwnedDuckDbSession | None = None
+    started = False
+    returns = 0
+    settlements: list[tuple[int, int | None]] = []
+
+    def observe_acquisition(session: binding._OwnedDuckDbSession, *args: Any, **kwargs: Any) -> Any:
+        nonlocal active, started
+        if started:
+            return acquire(session, *args, **kwargs)
+        started = True
+        active = session
+        try:
+            return acquire(session, *args, **kwargs)
+        finally:
+            active = None
+
+    def observe_return(session: binding._OwnedDuckDbSession) -> None:
+        nonlocal returns, now
+        record_return(session)
+        if session is active:
+            returns += 1
+            if returns == return_at:
+                if phase.startswith("cancel"):
+                    event.set()
+                elif phase.startswith("deadline"):
+                    now = 1_000_000_000
+
+    def fault_fetch(cursor: binding._ControlledReadCursor, size: int) -> Any:
+        rows = fetch(cursor, size)
+        if active is not None and returns == return_at:
+            if phase == "native_fetch_error":
+                # Inject the native error class; this is not a physical OOM experiment.
+                raise _duckdb_module().OutOfMemoryException("private-native-canary")
+            if phase == "malformed_candidate":
+                assert rows
+                return []
+        return rows
+
+    def observe_settlement(
+        budget: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        if active is not None:
+            settlements.append((ticket.maximum, consumed))
+        settle(budget, ticket, consumed)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe_acquisition)
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_record_comparison_return", observe_return)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", fault_fetch)
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
+    outcome = service._execute_invocation(
+        cancel_event=event,
+        timeout_seconds=1 if phase.startswith("deadline") else None,
+        evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
+    )
+    assert started and returns == return_at
+    assert settlements and settlements[-1][1] is None
+    assert all(0 <= consumed <= maximum for maximum, consumed in settlements[:-1] if consumed is not None)
+    assert outcome.run_result is not None
+    assert outcome.scope_facts.complete is True
+    assert outcome.evidence is not None
+    checks = outcome.run_result.contract_results[0].check_results
+    assert checks[0] == baseline_checks[0]
+    records = {record.check_ref: record for record in outcome.evidence.records}
+    assert records[1].detail.units
+    native = next(fact.native for fact in outcome.resource_facts if fact.check_id == checks[1].check_id)
+    assert native is not None
+    assert native.execute_attempts == expected_executes
+    assert native.fetch_attempts == expected_fetches
+    assert native.native_calls_returned is True
+    assert native.native_released is True
+    assert native.scratch_release is True
+    if phase == "malformed_candidate":
+        assert outcome.stop_cause is None
+        assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+        assert checks == baseline_checks
+        assert not records[2].detail.units
+        assert records[2].detail.coverage is _EvidenceCoverage.UNKNOWN
+        assert records[2].encoded_bytes == 0
+        assert tuple(records) == tuple(range(1, 10))
+    else:
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert checks[1].status is CheckStatus.ERROR
+        assert 2 not in records
+        if phase == "native_fetch_error":
+            assert outcome.stop_cause is None
+            assert checks[2:] == baseline_checks[2:]
+            assert tuple(records) == (1, 3, 4, 5, 6, 7, 8, 9)
+        else:
+            assert outcome.stop_cause is not None
+            assert outcome.stop_cause.value == (
+                "run_deadline_exceeded" if phase.startswith("deadline") else "run_cancelled"
+            )
+            assert tuple(records) == (1,)
+            assert all(not check.executed for check in checks[2:])
+            assert outcome.execution_facts.attempted_check_count == 2
+    snapshot = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    assert snapshot["artifact_version"] == 1
+    assert "private-native-canary" not in repr(snapshot)
+    assert "private-canary" not in repr(snapshot)
+    assert not (project / "target" / "evidence").exists()
+    assert not (project / "reports").exists()
