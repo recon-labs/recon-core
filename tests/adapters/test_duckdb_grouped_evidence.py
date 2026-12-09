@@ -11,14 +11,18 @@ import pytest
 from recon_core.adapters._aggregate_runtime import _NumericDomain
 from recon_core.adapters._project_binding import _BindingLease, _BindingScope, _BoundSessionError
 from recon_core.adapters.duckdb._aggregate_runtime import _DuckDbAggregateRuntimeRenderer
-from recon_core.adapters.duckdb._bound_execution import _OwnedDuckDbSession
+from recon_core.adapters.duckdb._bound_execution import _ControlledReadCursor, _OwnedDuckDbSession
 from recon_core.adapters.duckdb._grouped_evidence import _decode_projection, _render_projection
 from recon_core.adapters.duckdb.runtime_scan_guard import _local_file_identity
 from recon_core.adapters.models import Relation
 from recon_core.check_engine.aggregate import _grouped_comparison, _grouped_failure_detail
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
-from recon_core.evidence._budget import _EvidenceBudget
+from recon_core.evidence._budget import (
+    _CheckEvidenceBudget,
+    _EvidenceBudget,
+    _TransportReservation,
+)
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._models import (
     _EvidenceCoverage,
@@ -473,6 +477,72 @@ def test_pinned_grouped_evidence_against_independent_truth(
         else:
             assert detail.total_units is _OmittedValue.UNKNOWN
             assert detail.coverage is _EvidenceCoverage.TRUNCATED
+    finally:
+        assert session.close() == ()
+        budget.finish(rows=0, encoded_bytes=0)
+
+
+@pytest.mark.parametrize("removed_difference", (-8, 8))
+@pytest.mark.regression_capture("owned-grouped-evidence-single-evaluation")
+def test_grouped_transport_rejects_missing_signed_candidate(
+    tmp_path: Path, duckdb: Any, monkeypatch: pytest.MonkeyPatch, removed_difference: int
+) -> None:
+    """Dropping a non-extreme real signed candidate must not imply complete coverage."""
+    path = tmp_path / "signed.db"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute(
+            "CREATE TABLE s AS SELECT k, v FROM (VALUES (1,-10),(2,-8),(3,-2),"
+            "(4,0),(5,8),(6,10)) r(k,v)"
+        )
+        conn.execute("CREATE TABLE t AS SELECT k, 0::INTEGER AS v FROM s")
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    budget = _EvidenceBudget(policy.limits).begin_check()
+    session, lease = _session(path)
+    reader = session._verified_reader
+    fetch = _ControlledReadCursor.fetchmany
+    settle = _CheckEvidenceBudget.settle_transport
+    active = False
+    removed = 0
+    reservations: list[tuple[int, int | None]] = []
+
+    def trace(*args: Any, **kwargs: Any) -> Any:
+        nonlocal active
+        query = args[2]
+        active = query.startswith("with source_aggregate") and "classified as materialized" in query
+        return reader(*args, **kwargs)
+
+    def read(cursor: _ControlledReadCursor, size: int) -> Any:
+        nonlocal removed
+        rows = fetch(cursor, size)
+        if active:
+            assert len(rows) == 6
+            filtered = [
+                row for row in rows if row[0] not in (4, 5) or row[14] != removed_difference
+            ]
+            removed += len(rows) - len(filtered)
+            return filtered
+        return rows
+
+    def record(
+        allocation: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        reservations.append((ticket.maximum, consumed))
+        settle(allocation, ticket, consumed)
+
+    monkeypatch.setattr(session, "_verified_reader", trace)
+    monkeypatch.setattr(_ControlledReadCursor, "fetchmany", read)
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", record)
+    try:
+        result = session._read_bound_grouped_evidence(
+            lease, lease.scope, _operations(("k",)), policy, budget
+        )
+        assert removed == 1
+        assert result.fused and result.summary.row == (6, 0, 0, 0, 0, 6, 0, -10, 10)
+        assert (
+            _grouped_comparison(result.summary.row, result.domain, Decimal(0)) is CheckStatus.FAIL
+        )
+        assert result.cap == 0 and result.candidates == ()
+        assert reservations[-1][1] is None
     finally:
         assert session.close() == ()
         budget.finish(rows=0, encoded_bytes=0)
