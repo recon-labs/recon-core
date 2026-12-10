@@ -1,7 +1,7 @@
 # Milestone 9.2 - Public evidence and publication prework
 
 Status: preflight, adaptive external research and detailed design review
-complete; awaiting explicit implementation approval. Final cumulative
+complete; implementation approved, B1 entry. Final cumulative
 checkpoint, 2026-12-10. Baseline `6f3276ed2d66d079eb4e31f12975d53961e5e0f6`
 contains accepted M9.1 private acquisition and the updated milestone process.
 The tested M9.1 runtime is `ac50dae37e6cc1c2fcbecccd13d62fb2b20e3b62`
@@ -100,7 +100,7 @@ advancing. Planned tests are targets, not executed proof.
 | P2 (representative feasibility complete, revised policy validated in P3) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
 | P3 (detailed candidate complete) | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 (detailed planning complete) | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
-| P5 (complete; implementation approval pending) | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
+| P5 (complete; implementation approved) | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
 ## Initial acceptance and resource routing
 
@@ -2128,3 +2128,43 @@ explicit approval of this exact scope and revision; no implementation,
 implementation tests, product PR, merge or release authorized by
 prework completion. Record maintainer approval in existing prework
 and private companion before starting test-first B1.
+
+
+## M9.2 implementation authorization and visual review checkpoint - 2026-12-10
+
+The maintainer approved proceeding after the final readiness report and
+the explanation of the approved report design, with an additional
+explicit requirement to show temporary screenshots of the actual
+implemented HTML report for confirmation during implementation.
+Approved design revision: Core 52fd02a75f0408290415f1d9bfffe7c03f7ccef5;
+companion closure 208c8226f78f4862cfddc89de3bb170e4caa0a26.
+The preceding readiness report is historical evidence of the approval
+boundary; this entry records the subsequent authorization.
+Scope B1-B4, Q1-Q11 as amended, H1-H12 and RH01-RH11, B01-B22,
+existing captures/gates, permission-agnostic output and protected
+internal scratch unchanged. Preflight/research/design complete.
+No open material security/permission-management decision.
+
+New owner-required B2 visual checkpoint: once an actual renderer
+produces a representative synthetic report, render that output in a
+real browser and present temporary screenshots of desktop (1280 CSS px)
+and narrow (390 CSS px) layouts, including overview, attention, check
+details and evidence navigation. Include expanded details and
+representative failure/blocked states. Identify the exact renderer
+revision, fixture and browser/viewport; distinguish rendered product
+output from the existing static reference. No generated mockup is
+substitute evidence. Use synthetic data only, keep temporary screenshot
+files outside tracked product paths. Stop for maintainer confirmation
+of visual quality before locking B2 visual design or advancing dependent
+report integration. Any revisions to the approved design follow existing
+scope/approval and review-fix rules. Repeat visual proof after integration
+as required by RH07/RH08; interim approval does not waive actual
+conformance or final review. If screenshot capability unavailable,
+report blocker, not fabricated preview. No new runtime dependency.
+
+B1 can start independently with observed RED test-first validation,
+strict public config integration and sealed invocation policy.
+No public partial-feature release, product PR, main merge, tag or
+release authorized. Split Decision: Follow Existing Split.
+Anti-pattern check: no scope or permission policy expansion.
+Review-fix: implementation entry; B1 RED/GREEN and review pending.
