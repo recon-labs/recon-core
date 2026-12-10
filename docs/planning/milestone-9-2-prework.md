@@ -2168,3 +2168,91 @@ No public partial-feature release, product PR, main merge, tag or
 release authorized. Split Decision: Follow Existing Split.
 Anti-pattern check: no scope or permission policy expansion.
 Review-fix: implementation entry; B1 RED/GREEN and review pending.
+
+
+## B1 configuration boundary B01 - tested checkpoint - 2026-12-10
+
+Implementation authorization and required B2 maintainer screenshot
+checkpoint recorded above. B01 configuration loader integration
+completed; B02 service, policy sealing and publication-lifecycle
+integration remain open. Do not expose this partial feature as a
+completed public capability. Approved scope and permissions unchanged.
+
+TDD: test/capture-only Core commit 07548c048c018d6c97a48dd8b5b2e6f1e400ca46,
+tree b53c54189e0e2b90efca0ff3b431199c4d2f3598. Added seven concrete
+marked test anchors to the existing config test module: absent/empty/
+explicit defaults; nine report/detail combinations; 16 class subsets
+and canonical order; terminal-only and min/max limits; invalid
+mappings; invalid limits in all five fields; duplicate top/nested/
+limit/merged YAML. Preserved the existing node
+test_public_configuration_remains_closed and its capture ID, updating
+the intentional versioned behavior assertion: documented optional
+detail config now succeeds, undocumented permissions remains rejected.
+Existing private parser tests and other baseline assertions unchanged.
+Observed RED at audit-only commit 4893341283567e03dde9ba838c2812d47f735e57,
+run 48545256172, job 149147577812: 86 failed (missing policy field or
+public loader rejecting evidence with generic unknown-field diagnostic),
+4 duplicate-YAML checks passed, 319 deselected. Installation and test
+collection succeeded; failure was the expected behavior, not setup.
+
+Minimal implementation afc26f6224cba36121c56ac7a38a7ec921a3def1:
+allow only documented evidence key in project config version 1,
+store existing immutable private _EvidencePolicy as keyword-only
+defaulted field, use _parse_evidence_policy once at the config boundary
+with explicit absent vs null handling, convert safe parser errors
+through existing owner-authored project diagnostic. No duplicate
+parser, permission option, new dependency or other product owner
+change. Existing ProjectConfig constructor/default equality preserved.
+
+First GREEN run 48545588542, job 149148737618, audit commit
+dc7f45637a1e3fbf99c4f08a9612ae2d17d2b953: 424 config/project tests
+passed, mypy 128 files clean, 73 capture-related tests passed,
+metadata validator and targeted advisory clean. Ruff found one
+file requiring formatting and four E501 findings in new test
+source. No runtime/test-oracle failure. Corrected formatting only
+at 991845b8aec6ccea63b0f74ea4c6513d19ff0fb7, tree
+5b9daf90d2222b50fdd33c7d95865ace4424736d.
+Fresh validation audit commit a75793e9a87cf33b39616e30bdede389ee667961,
+[run 48545839692](https://github.com/recon-labs/recon-core/actions/runs/48545839692),
+job 149149637990, success. Actual logs: 424 config/project tests
+passed; all three changed Python files formatted/lint clean; mypy
+128 source files clean; regression capture validation passed;
+73 tests/scripts regression capture cases passed; targeted advisory
+no missing decisions. Linux Ubuntu22.04/Python3.11 lane, not full
+19-job milestone matrix.
+
+Fresh source/metadata review: untruncated recursive tree comparison
+against approved entry shows exactly five changed paths: existing
+project_config.py, two existing config test modules, diagnostics-
+privacy.yml and capture index.yml. Actual six capture ledgers
+compared: 79 records, 506 original refs retained, seven additional
+refs (513 total), all gate assignments/rationales unchanged.
+Existing private-evidence-policy-and-encoding row extended,
+narrow evidence/privacy routes added to project config and test.
+regression_capture_decision: row-added (existing row extended).
+Current public configuration parser carryover proof is partial;
+deferred gate status retained until full M9.2 applicable evidence.
+One correction/revalidation cycle for style, no remaining actionable
+finding in reviewed B01 boundary. Full branch-wide conformance/
+advisory and cumulative implementation review remain required.
+
+Local checkout unavailable: direct git ls-remote failed DNS resolution;
+standing connector/CI validation fallback used. Audit branch
+audit/m9-2-b1-config-red-20261210 cleaned by commit
+fae927ea77c11b7aebf334a1f56dfd9211bdde0a, exact tested Core tree
+5b9daf90d2222b50fdd33c7d95865ace4424736d restored. Verified only
+temporary workflow delta; no permanent CI infrastructure added.
+
+Split Decision: Follow Existing Split.
+Anti-pattern check: clear within B01 reviewed boundary; one parser,
+no new security policy/permission setting, no scope reduction.
+Review-fix: B01 scoped review and revalidation clean; B1 overall
+in progress. No new material security-management decision.
+Research remains completed for approved preflight; no new research
+needed for this bounded integration. B02 next: test public service
+policy resolution and sealing before native work and reserved target
+invalidation, terminal-only, disabled roots and old artifact
+preservation, then smallest passing integration. Report screenshots
+remain mandatory at B2 once actual renderer exists, before locking
+its visual design. No screenshots of nonexistent runtime output,
+no product PR/main merge/release.
