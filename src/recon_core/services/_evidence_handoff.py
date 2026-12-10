@@ -151,6 +151,7 @@ class _EvidenceHandoff:
                     _unavailable_detail(self._policy),
                     0,
                     _RetentionReason.INVALID_DETAIL,
+                    invocation_id=self._invocation_id,
                 )
             self._records[active.ordinal] = (result, record)
         finally:
