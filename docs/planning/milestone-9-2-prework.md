@@ -96,7 +96,7 @@ advancing. Planned tests are targets, not executed proof.
 | Step | Objective / expected evidence | Stop condition |
 | --- | --- | --- |
 | P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
-| P2 (earlier private-output feasibility complete; revised permission proof pending) | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
+| P2 (earlier private-output feasibility complete; revised permission proof pending) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
 | P3 | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
@@ -125,7 +125,7 @@ Gate 1 versioned output, 3F2/6 privacy and diagnostic conformance,
 selector readiness and existing carryover remain mandatory. This is
 initial routing, not a completed row-by-row orphan or capture audit.
 
-## Readiness checkpoint
+## Initial P1 readiness checkpoint (historical)
 
 Prior representative filesystem/encoding feasibility
 [46863503350](https://github.com/recon-labs/recon-core/actions/runs/46863503350)
