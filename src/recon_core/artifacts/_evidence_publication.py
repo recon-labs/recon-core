@@ -108,7 +108,6 @@ class _CsvReceipt:
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
 
 
-
 def _verify_receipt_file(path: Path, identity: _Identity, encoded_bytes: int) -> None:
     info = path.lstat()
     if _regular_artifact_identity(info) != identity or info.st_size != encoded_bytes:
@@ -140,9 +139,7 @@ class _ReportReceipt:
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
 
 
-def _validate_csv_receipt_order(
-    receipts: tuple[_CsvReceipt, ...], written: dict[int, int]
-) -> None:
+def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
     if (
         type(receipts) is not tuple
         or any(type(receipt) is not _CsvReceipt for receipt in receipts)
