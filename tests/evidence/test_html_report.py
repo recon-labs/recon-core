@@ -138,3 +138,46 @@ def test_report_does_not_leak_private_values() -> None:
     assert "987654321" not in html
     assert "first" in html
     assert "Comparison facts not confirmed" in html
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.parametrize("known", (True, False))
+def test_report_distinguishes_total_knowledge_and_field_omissions(known: bool) -> None:
+    check = _planned("first")
+    outcome = _outcome(_plan(check), _result(replace(_passed(check), status=CheckStatus.FAIL)))
+    outcome = replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(
+            {"report": "required", "failure-details": "required"}
+        ),
+    )
+    html, _ = _render(
+        outcome,
+        {1: _ReportDetail("written", "complete", 1, omissions=("policy",), total_known=known)},
+    )
+    assert "Detail coverage: Complete" in html
+    assert "Field omissions: policy" in html
+    expected = "Total failing units: Known" if known else "Total failing units: Unknown or omitted"
+    assert expected in html
+    assert "report Required" in html
+    assert "failure details Required" in html
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("list", "bool_key", "foreign", "extra", "malformed"))
+def test_report_rejects_invalid_detail_mapping_without_echoing_values(variant: str) -> None:
+    check = _planned("first")
+    outcome = _outcome(_plan(check), _result(_passed(check)))
+    outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))
+    scope = projection._prepare_structural_scope(outcome)
+    detail = _ReportDetail("disabled", "not_applicable", 0)
+    candidates = {
+        "list": [detail, detail],
+        "bool_key": {True: detail},
+        "foreign": {2: detail},
+        "extra": {1: detail, 2: detail},
+        "malformed": {1: replace(detail, status="private-malformed-canary")},
+    }
+    with pytest.raises(ValueError) as exc:
+        projection._prepare_report_view(outcome, scope, candidates[variant])
+    assert "private-malformed-canary" not in str(exc.value)

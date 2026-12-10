@@ -109,6 +109,8 @@ captures:
     current_tests:
       - tests/evidence/test_html_report.py::test_report_preserves_trusted_scope_and_outcomes
       - tests/evidence/test_html_report.py::test_report_distinguishes_evidence_and_comparison_outcomes
+      - tests/evidence/test_html_report.py::test_report_distinguishes_total_knowledge_and_field_omissions
+      - tests/services/test_evidence_acquisition.py::test_attention_and_check_details_share_owner_facts
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
