@@ -80,6 +80,9 @@ captures:
       - tests/config/test_evidence_policy.py::test_exhausted_retention_prevents_new_transport_reservations
       - tests/config/test_evidence_policy.py::test_discard_and_uncertain_consumption_do_not_refund_transport
       - tests/evidence/test_evidence_encoding.py::test_header_and_escaped_row_bytes_are_charged_once
+      - tests/evidence/test_failure_csv.py::test_failure_detail_encoding_and_policy
+      - tests/evidence/test_failure_csv.py::test_csv_retention_agreement_and_limits
+      - tests/evidence/test_failure_csv.py::test_csv_cumulative_budget_and_omission_policy
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred

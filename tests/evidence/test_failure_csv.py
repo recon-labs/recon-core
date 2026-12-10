@@ -21,7 +21,8 @@ from recon_core.evidence._models import (
     _KeyUnit,
     _SummaryUnit,
 )
-from recon_core.evidence._retention import _retain_check_detail, _SealedEvidence
+from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
+from recon_core.evidence._retention import _retain_check_detail, _RetainedCheckEvidence, _SealedEvidence
 
 _RUN = "run-" + "a" * 32
 _OTHER = "run-" + "b" * 32
@@ -41,7 +42,7 @@ def _retain(
     coverage: _EvidenceCoverage = _EvidenceCoverage.COMPLETE,
     byte_limit: int | None = None,
     row_limit: int | None = None,
-):
+) -> _RetainedCheckEvidence:
     return _retain_check_detail(
         invocation_id=invocation_id,
         check_ref=ordinal,
@@ -94,8 +95,6 @@ def test_failure_detail_encoding_and_policy(
     record = _retain(kind, arity, (unit,))
     assert record.key_count == arity
     assert record.invocation_id == _RUN
-    from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
-
     sealed = _SealedEvidence(_RUN, _POLICY, (record,))
     assert _prepare_failure_csv_batch(sealed) == (record,)
     expected = [_HEADER + columns, [_RUN, "1", "1", kind, "int:1"] + fields]
@@ -119,8 +118,6 @@ def test_failure_detail_encoding_and_policy(
 
 @pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_csv_retention_agreement_and_limits() -> None:
-    from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
-
     unit = _KeyUnit(('=é,"\n', _OmittedValue.UNKNOWN))
     kind = "missing_keys"
     full = _retain(kind, 2, (unit,))
@@ -163,8 +160,6 @@ def test_csv_retention_agreement_and_limits() -> None:
 
 @pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_csv_cumulative_budget_and_omission_policy() -> None:
-    from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
-
     policy = _parse_evidence_policy(
         {"failure-details": "required", "data-classes": ["keys"],
          "limits": {"rows-per-check": 1, "rows-per-run": 2, "value-bytes": 8}}

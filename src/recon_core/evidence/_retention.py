@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import StrEnum
 
-from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
+from recon_core.config._evidence_policy import _MAX_INTEGER, _EvidenceClass, _EvidencePolicy
 from recon_core.evidence._encoding import _encode_csv_row, _encode_field, _OmittedValue
 from recon_core.evidence._models import (
     _EvidenceCoverage,
@@ -48,6 +48,8 @@ class _RetainedCheckEvidence:
     detail: _FailureDetail = field(repr=False)
     encoded_bytes: int
     reason: _RetentionReason | None = None
+    key_count: int | None = None
+    invocation_id: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,24 +167,23 @@ def _unavailable_detail(policy: _EvidencePolicy) -> _FailureDetail:
     return _FailureDetail(total, (), _EvidenceCoverage.UNKNOWN)
 
 
-def _retain_check_detail(
+def _validate_detail(
     *,
     invocation_id: str,
     check_ref: int,
     check_type: str,
-    key_count: int,
     detail: _FailureDetail,
     policy: _EvidencePolicy,
     rows: int,
     available_bytes: int,
-) -> _RetainedCheckEvidence:
-    """Retain complete authorized units only; charge a header once if nonempty."""
+) -> None:
     if (
         type(invocation_id) is not str
         or re.fullmatch(r"run-[0-9a-f]{32}", invocation_id) is None
         or type(check_ref) is not int
-        or check_ref < 1
+        or not 1 <= check_ref <= _MAX_INTEGER
         or type(check_type) is not str
+        or check_type not in _KEY_TYPES | _SUMMARY_TYPES | {"grouped_aggregate_diff"}
         or type(policy) is not _EvidencePolicy
         or type(rows) is not int
         or not 0 <= rows <= min(policy.limits.rows_per_check, policy.limits.rows_per_run)
@@ -207,9 +208,58 @@ def _retain_check_detail(
         )
     ):
         raise _invalid()
+
+
+def _csv_layout(
+    invocation_id: str,
+    check_ref: int,
+    check_type: str,
+    key_count: int,
+    detail: _FailureDetail,
+    policy: _EvidencePolicy,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     columns = _header(check_type, key_count)
     total = _field(detail.total_units, policy, _EvidenceClass.COUNTS)
-    prefix = (invocation_id, str(check_ref), "1", check_type, total)
+    return columns, (invocation_id, str(check_ref), "1", check_type, total)
+
+
+def _encode_unit_row(
+    columns: tuple[str, ...],
+    prefix: tuple[str, ...],
+    unit: _SummaryUnit | _KeyUnit | _GroupUnit,
+    key_count: int,
+    policy: _EvidencePolicy,
+    *,
+    available_bytes: int,
+) -> bytes | None:
+    fields = prefix + _unit_fields(prefix[3], unit, key_count, policy)
+    if len(fields) != len(columns):
+        raise _invalid()
+    return _encode_csv_row(fields, available_bytes=available_bytes)
+
+
+def _retain_check_detail(
+    *,
+    invocation_id: str,
+    check_ref: int,
+    check_type: str,
+    key_count: int,
+    detail: _FailureDetail,
+    policy: _EvidencePolicy,
+    rows: int,
+    available_bytes: int,
+) -> _RetainedCheckEvidence:
+    """Retain complete authorized units only; charge a header once if nonempty."""
+    _validate_detail(
+        invocation_id=invocation_id,
+        check_ref=check_ref,
+        check_type=check_type,
+        detail=detail,
+        policy=policy,
+        rows=rows,
+        available_bytes=available_bytes,
+    )
+    columns, prefix = _csv_layout(invocation_id, check_ref, check_type, key_count, detail, policy)
     header = _encode_csv_row(columns, available_bytes=available_bytes)
     used = 0 if header is None else len(header)
     kept = []
@@ -218,10 +268,9 @@ def _retain_check_detail(
     # duplicates of the already bounded typed values.
     if header is not None:
         for unit in detail.units[:rows]:
-            fields = prefix + _unit_fields(check_type, unit, key_count, policy)
-            if len(fields) != len(columns):
-                raise _invalid()
-            encoded = _encode_csv_row(fields, available_bytes=available_bytes - used)
+            encoded = _encode_unit_row(
+                columns, prefix, unit, key_count, policy, available_bytes=available_bytes - used
+            )
             if encoded is None:
                 break
             kept.append(unit)
@@ -241,5 +290,11 @@ def _retain_check_detail(
         else None
     )
     return _RetainedCheckEvidence(
-        check_ref, check_type, replace(detail, units=tuple(kept), coverage=coverage), used, reason
+        check_ref,
+        check_type,
+        replace(detail, units=tuple(kept), coverage=coverage),
+        used,
+        reason,
+        key_count=key_count if kept else None,
+        invocation_id=invocation_id,
     )
