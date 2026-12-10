@@ -95,7 +95,7 @@ advancing. Planned tests are targets, not executed proof.
 | --- | --- | --- |
 | P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
 | P2 (representative feasibility complete) | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
-| P3 | Lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
+| P3 | Resolve the targeted deployment/permission qualification reopening below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
@@ -339,3 +339,132 @@ candidate lifecycle preserves one outcome and one commit authority,
 explicit ownership and no recursive cleanup or hidden permission
 fallback. Review-fix: one feasibility correction/expansion, final
 six selected lanes green; cumulative design review remains P5.
+
+
+## P2 targeted reopening: deployment portability and evidence access
+
+2026-12-10. Maintainer requested investigation of legitimate production
+orchestration, container, shared-volume and cloud-storage workflows and
+whether the proposed private filesystem policy introduces needless
+restrictions. This reopens the specific permission qualification design,
+not M9.1 comparison, the accepted data-class policy, report design or
+general publication integrity. No revised material policy or runtime
+implementation is approved by the request to investigate. P2 representative
+primitive proof remains valid for its tested scope. P3 must explicitly
+close the reopened qualification and deployment boundary before approval.
+
+### Recommended simple boundary (candidate for final preflight approval)
+
+Distinguish private creation from authorized distribution. The local writer
+must protect newly created sensitive evidence at creation/publication,
+verify path and owned entry identity, preserve prior output and commit
+the authoritative result last. The approved contract does not require
+Recon to permanently prohibit the owner or an authorized deployment
+operator from sharing completed artifacts. Access after external transfer
+is controlled by the receiving system, not the original file mode.
+No universal confidentiality or ownership claim across users, hosts,
+containers, administrators, mounts or remote systems.
+
+Keep one local publication contract for M9.2. Do not implement a separate
+permission subsystem for each deployment, automatic sharing, cloud SDK,
+identity mapping, platform detector, public chmod/ACL/umask override,
+or an unrestricted security-bypass mode. The existing private-directory
+and file protection is the safe default; operators may deliberately copy
+or transfer committed, authorized artifacts to a destination with their
+own access controls. Do not change existing shared/root ACLs, recursively
+alter permissions, or redirect output to a different root.
+
+| Workflow | Candidate supported boundary / limitation |
+| --- | --- |
+| Local CLI or scheduled single-identity task | Same effective filesystem identity can read generated evidence; no separate Recon credentials. |
+| Distributed task runner, ephemeral worker, container | Generate and export in the task that owns the local output, before its workspace disappears. A separate worker or UID is not guaranteed direct access. Transfer only selected verified current invocation references, even on a comparison failure; do not assume a nonzero exit means no snapshot or upload a stale prior invocation. |
+| Intentionally shared volume with a common effective identity, or read-only group access on parent | Do not refuse merely because a directory is shared or a path is mounted. Require the actual private-child protection and safe namespace/identity guarantees. A shared effective UID is one trust identity, not tenant isolation. Read-only/traversal grants on ancestors need not be owner-only. Actual mounted filesystems need independently verified capabilities; this is not a support certification. |
+| Different identities need shared output | Explicit operator-controlled handoff/copy to an appropriately restricted destination after publication, not a weakened writer. No built-in direct multi-identity shared-write mode at M9.2. Do not claim private source permissions travel with the copy. |
+| Remote object storage, artifact services, database sinks | Separate destination security, identity, transport, reference and commit semantics; no local path assumption, direct URI support, automatic upload or compatibility claim. A mounted object store that cannot provide required local operations is not made supported by a permission flag. |
+
+A separate deployment-managed/group-readable writer mode is a possible
+future capability, not a requirement established for this release. It
+would require a defined authorized readership, actual access proof,
+diagnostic and schema policy, and negative mutation/redirect tests on
+supported backends. An unrestricted inherited-permissions/umask-only
+mode is rejected: it cannot prove sensitive-output protection and does
+not solve path replacement. Do not add a global skip-security option or
+treat all group/shared access as malicious. This recommendation retains
+accepted Q1-Q11 and the private output requirement, without making it a
+permanent cross-system permission policy.
+
+### Concrete findings and design implications
+
+A new isolated Linux feasibility experiment (kernel 6.18.64, Python
+3.13.5, temporary directories, two distinct unprivileged numeric UIDs
+and a common group, no system account changes) passed 13 assertions:
+a group-readable setgid parent produced a new directory with mode 02700
+when 0700 was requested; normalizing only the new empty owned directory
+to 0700 worked. A 0600 file was readable to its creator and inaccessible
+to the other UID. An explicitly authorized group-readable copy was
+readable to the second UID without changing the original. A non-sticky
+group-writable parent allowed the other UID to rename a private child;
+a sticky parent under the trusted owner in this fixture refused the
+rename. This is representative Linux evidence, not proof of ACL,
+remote filesystem, container, orchestrator or cloud service conformance.
+
+The existing exact private scratch mode check would reject the inherited
+setgid bit before normalization. For persistent evidence, investigate
+normalizing only newly created empty owned directories and verifying
+actual mode/identity/ACL before any sensitive content. Do not change
+existing scratch behavior or qualification without separate evidence
+and regression review. On Windows, the previous synthetic workspace
+refusal included broad file-creation rights: distinguish safe
+creation/list/traversal from delete/rename/security and reparse-control
+rights; do not broaden the allowlist without actual proof. Retain
+P2 refusal for unverified cases and provide safe recovery advice.
+Qualification must not impose unsupported restrictions merely from
+OS labels, path spelling, mount type, or the existence of read grants;
+but do not infer safe namespace control from an owner-only child.
+Actual root/evidence-parent and full ancestor replacement assumptions
+must be specified in P3 and exercised in B3. No permission change to a
+pre-existing directory, no process-global umask change, no per-row
+permission checks or additional database work.
+
+External distribution is outside Recon's local commit authority.
+Consumers must match the invocation and referenced committed files,
+preserve the relative layout or resolve root-relative locators explicitly,
+and establish their own authorized destination access/retention. Do not
+represent a local JSON receipt as proof that a remote upload succeeded.
+Document this distinction and safe handoff, including unsuccessful
+comparison outcomes, at M9.2 implementation exit. Keep direct external
+sinks/remote receipt, credentials, destination access, idempotency,
+partial transfer and retention design under existing M25.5 (result
+tables), M31 (advanced evidence and external stores), and M32 (external
+integrations) owners as applicable; no new milestone, promised service
+support or scope expansion.
+
+### Research and remaining proof
+
+Adaptive research is in progress. Investigated deployment execution
+identity and task handoff, container volume permissions, remote object
+authorization and filesystem semantics, artifact transfer, explicit
+file modes, and sensitive-artifact practices. Source-specific facts,
+judgments and alternatives are in the private companion record. These
+findings support a single capability-based local writer and an explicit
+distribution boundary, rather than a universal permission manager.
+
+P3 must settle exact parent/ancestor/owned-entry qualification and safe
+permission normalization, diagnostic/optional-required behavior, root
+conflicts, final receipts and user-facing handoff guidance. P4 must
+map actual read-only shared parent/setgid, different-identity access,
+permission/identity loss, dangerous mutation grants, unavailable
+metadata/ACL/native operation, abrupt/concurrent failure and unchanged
+disabled/terminal-only cases into the existing B3/RH05/RH09, Gate 5E/6,
+R6/R8 and P1-P6 proof. Actual cross-platform positive and negative
+qualification proof is required; no live orchestration or cloud
+deployment was executed in this preflight experiment. If direct shared
+publication becomes necessary, report its options and implications
+to the maintainer before approval instead of silently implementing it.
+
+Split Decision: Follow Existing Split. Anti-pattern check: clear within
+candidate separation of local creation and distribution; no new
+dependency or permission manager. Review-fix: targeted design
+reassessment and synthetic Linux test complete; exact qualification
+and cumulative design review remain pending. No implementation code,
+tests, ADR or public feature changes in this checkpoint.
