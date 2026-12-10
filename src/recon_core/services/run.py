@@ -194,7 +194,7 @@ class RunService:
             run_id=f"run-{uuid4().hex}",
             started_at=_utc_timestamp(),
             publication_required=publication_required,
-            evidence_policy=evidence_policy,
+            evidence_policy=None if publication_required else evidence_policy,
         )
         run_result: RunResult | None = None
         try:
@@ -254,8 +254,10 @@ class RunService:
         assert context_result.context is not None
         context = context_result.context
         invocation.project_name = context.config.name
-        if invocation.publication_required and invocation.evidence_policy is None:
+        if invocation.publication_required:
             invocation.evidence_policy = context.config._evidence_policy
+            if invocation.evidence_policy.report is not _EvidenceRequirement.DISABLED:
+                invocation.configured_report_root = context.paths.report_path
         if (
             invocation.publication_required
             and invocation.evidence_policy is not None

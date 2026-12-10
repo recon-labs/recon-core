@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from pathlib import Path
 
 from recon_core._run_control import _RunControl, _StopCause
 from recon_core.adapters._project_binding import _NativeResourceFacts
@@ -294,6 +295,7 @@ class _InvocationOutcome:
     result_destination: _ResultDestination | None = field(default=None, repr=False)
     evidence: _SealedEvidence | None = field(default=None, repr=False)
     evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
+    configured_report_root: Path | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -313,6 +315,7 @@ class _RunInvocation:
     publication_required: bool = False
     result_destination: _ResultDestination | None = field(default=None, repr=False)
     evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
+    configured_report_root: Path | None = field(default=None, repr=False)
     evidence_owner: _EvidenceHandoff | None = field(default=None, repr=False)
 
     def observe_stop(self) -> _StopCause | None:
@@ -391,6 +394,7 @@ class _RunInvocation:
             result_destination=self.result_destination,
             evidence=evidence,
             evidence_policy=self.evidence_policy,
+            configured_report_root=self.configured_report_root,
         )
 
 

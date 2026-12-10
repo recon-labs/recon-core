@@ -87,7 +87,7 @@ def test_public_evidence_policy_and_preflight(
     policy = outcome.evidence_policy
     assert policy is not None
     with pytest.raises(FrozenInstanceError):
-        setattr(policy, "mode", "invalid")
+        policy.mode = "invalid"
     assert (policy.mode.value, policy.report.value, policy.failure_details.value) == (
         mode,
         report,
