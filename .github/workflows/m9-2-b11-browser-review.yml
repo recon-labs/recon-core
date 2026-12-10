@@ -31,8 +31,8 @@ jobs:
       - name: Static and regression capture checks
         if: always()
         run: |
-          ruff format --check tests/evidence/test_html_report.py
-          ruff check tests/evidence/test_html_report.py
+          ruff format --diff src/recon_core/evidence/_html_report.py tests/evidence/test_html_report.py
+          ruff check src/recon_core/evidence/_html_report.py tests/evidence/test_html_report.py
           mypy src
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture

@@ -118,12 +118,20 @@ with sync_playwright() as p:
         page.on("request", lambda request: remote.append(request.url) if request.url.startswith(("http:", "https:")) else None)
         page.goto(report.as_uri())
         page.screenshot(path=output / f"{label}-overview.png")
-        page.locator("#attention").scroll_into_view_if_needed()
-        page.screenshot(path=output / f"{label}-attention.png")
-        page.locator("#check-4").scroll_into_view_if_needed()
-        page.screenshot(path=output / f"{label}-details.png")
-        page.locator("#evidence").scroll_into_view_if_needed()
-        page.screenshot(path=output / f"{label}-evidence.png")
+        for anchor, name in (("#attention", "attention"), ("#check-4", "details"),
+                             ("#evidence", "evidence")):
+            page.locator(anchor).evaluate("(el) => el.scrollIntoView({block:'start'})")
+            page.screenshot(path=output / f"{label}-{name}.png")
+        page.locator("#checks").evaluate("(el) => el.scrollIntoView({block:'start'})")
+        page.screenshot(path=output / f"{label}-all-checks.png")
+        if label == "mobile":
+            page.locator("#attention").evaluate("(el) => el.scrollIntoView({block:'start'})")
+            table = page.locator("#attention .tablewrap")
+            table.focus()
+            assert table.evaluate("(el) => getComputedStyle(el).outlineStyle") == "solid"
+            table.evaluate("(el) => el.scrollLeft = el.scrollWidth")
+            page.screenshot(path=output / "mobile-attention-evidence-columns.png")
+            table.evaluate("(el) => el.scrollLeft = 0")
         page.locator("#check-4 summary").focus()
         page.keyboard.press("Enter")
         assert not page.locator("#check-4").evaluate("(el) => el.open")
@@ -136,7 +144,29 @@ with sync_playwright() as p:
         for href in set(h for h in hrefs if not h.startswith("#")):
             assert (report.parent / href).resolve().is_file()
         overflow = page.evaluate("document.documentElement.scrollWidth > innerWidth")
+        contrast = page.evaluate("""() => {
+            const luminance = color => {
+                const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(x => {
+                    const v = x / 255;
+                    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+                });
+                return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+            };
+            const selectors = ['#overview .status', '#attention a', '#attention th',
+                               '#attention .status', '#overview .notice', '#overview dd'];
+            return Object.fromEntries(selectors.map(selector => {
+                const el = document.querySelector(selector);
+                const fg = luminance(getComputedStyle(el).color);
+                let parent = el;
+                while (parent && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)')
+                    parent = parent.parentElement;
+                const bg = luminance(getComputedStyle(parent).backgroundColor);
+                return [selector, (Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05)];
+            }));
+        }""")
+        assert min(contrast.values()) >= 4.5
         manifest["checks"][label] = {"viewport": [width, height], "focus": focus,
+            "contrast": contrast,
             "page_overflow": overflow, "external_requests": remote, "native_details": True,
             "csv_links": sorted(set(h for h in hrefs if not h.startswith("#")))}
         if overflow or remote or focus == "none":

@@ -628,11 +628,8 @@ def test_report_has_accessible_semantic_structure() -> None:
     assert parser.tags.count("h1") == 1
     assert parser.tags.count("h2") == 5
     assert parser.tags.count("summary") == parser.tags.count("details") == 3
-    assert all(
-        key != "aria-labelledby" or value in parser.ids
-        for key, value in parser.attributes
-    )
+    assert all(key != "aria-labelledby" or value in parser.ids for key, value in parser.attributes)
     assert sum(pair == ("scope", "col") for pair in parser.attributes) == parser.tags.count("th")
-    assert ('aria-label', 'Report sections') in parser.attributes
+    assert ("aria-label", "Report sections") in parser.attributes
     assert 'href="#overview"' in html
     assert "FAIL" in html

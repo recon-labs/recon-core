@@ -93,6 +93,7 @@ body{
 margin:0;
 background:var(--bg);
 color:var(--ink);
+overflow-wrap:anywhere;
 font:15px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{
 max-width:1080px;
@@ -127,7 +128,7 @@ margin:7px 0 12px}
 a{
 color:var(--link);
 text-underline-offset:3px}
-a:focus-visible,summary:focus-visible{
+a:focus-visible,summary:focus-visible,.tablewrap:focus-visible{
 outline:2px solid var(--link);
 outline-offset:3px}
 .panel{
