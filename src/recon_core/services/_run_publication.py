@@ -106,12 +106,11 @@ def _resolve_evidence_command(
     for ref, status in detail_statuses:
         failure("failure_details", f"check-{ref}", status, policy.failure_details)
     failure("html_report", None, report_status, policy.report)
-    return _EvidenceCommandFacts(
-        outcome,
-        detail_statuses,
-        report_status,
-        ServiceResult(category, diagnostics=tuple(diagnostics)),
-    )
+    result = ServiceResult(category, diagnostics=tuple(diagnostics))
+    facts = _EvidenceCommandFacts(outcome, detail_statuses, report_status, result)
+    # As with run diagnostic provenance, dataclasses.replace drops owner proof.
+    object.__setattr__(facts, "_owner_result", result)
+    return facts
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:
