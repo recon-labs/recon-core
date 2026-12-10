@@ -2325,3 +2325,66 @@ and v2 publication; B4 owns truthful terminal counts and final public
 behavior. Full cumulative milestone conformance/review and remaining gates
 are pending. No public partial-feature claim, product PR, main merge, tag
 or release.
+
+
+## B2 B03/B04 canonical failure CSV - validated checkpoint - 2026-12-10
+
+The pure CSV formatter and retention agreement are implemented within the
+approved B2 scope. Retention carries the verified plan key arity for each
+nonempty record and invocation identity; empty records carry no arity.
+Existing retention and formatter share the canonical layout and row encoding.
+The formatter preflights the entire sealed batch, checks strict ordinal and
+invocation ownership, complete row shape, policy, per-check/run row and byte
+limits and exact ledger agreement, then streams complete rows without a
+second cached encoded payload. Empty records produce no stream. No additional
+native query, filesystem access, runtime dependency or permission management.
+The service/writer must still validate trusted outcome identity, classify
+unavailable detail, exhaust streams, check actual writes, and enforce
+full eligible-batch/receipt lifecycle at B3/B4. No durable CSV publication
+or user-facing partial feature is claimed.
+
+Observed RED/GREEN and review-fix:
+- 6e4d5c96f79b17e1951507635df0c87a7f470bc6, run 48565875427:
+  11 expected failures, missing retained arity and formatter.
+- 4c4ef718a6f035ad29a46a9d72d7d9da45ba1050, run 48566256837:
+  349 tests passed; formatting, three lint findings and one mypy finding.
+  Regression capture validation and 73 script tests passed.
+- 479ad66ec2e9d695f56d6f7d7f325243902992a1, run 48566814510:
+  review RED, one expected AttributeError on malformed detail, 11 deselected.
+- e782ed29d9c14d6bbfa0fc09ff913f99b21210be, run
+  [48567051068](https://github.com/recon-labs/recon-core/actions/runs/48567051068),
+  job 149224597596: 350 tests passed, four Python files formatted and lint
+  clean, mypy 129 source files clean, capture validation passed, 73 capture
+  script tests passed, advisory no missing decisions. Correction validates
+  detail type before field access and rejects malformed arity before column
+  allocation. Independent CSV parser/byte oracle and actual test file lengths
+  cover all nine families, tagged fields, escaped text, limits, omissions,
+  identity, order and malformed records.
+
+Regression capture decision: extend existing private-evidence-retention-
+exhaustion row rather than duplicate its invariant. All six ledgers compared
+with B1: all 79 records, 134 gate assignments and 517 prior references
+preserved; four additional references (521 total), no gate changes.
+regression_capture_decision: row-added (existing row extended).
+Actual publication carryover remains deferred through B3/B4.
+Exact six tested non-workflow blobs verified by content and SHA in core
+feature commit cfbff6b26ef0a3169c1b8012affb701eddbf7d20, tree 6b60ab0f41032c2de93468e749790c49fc50384d.
+Audit cleanup 4853f27094e09eda7895dba5706130fbd6bb15a4 removes only the
+temporary validation workflow and restores the same tree.
+
+Split Decision: Follow Existing Split.
+Anti-pattern check: one canonical encoding, existing retention/handoff
+authority, pure bounded formatter, no permission/security scope expansion.
+Review-fix: initial GREEN behavior with style/type failures, review RED,
+corrected final GREEN; final cumulative scoped review found no outstanding
+actionable B03/B04 issue. Remote CI fallback used; full milestone matrix
+and actual publication remain pending.
+
+Next B05/B06: owner-attested categorical comparison facts; then B07-B11
+shared structural view and actual offline HTML rendering. Maintainer
+reaffirmed mandatory visual approval: stop and present actual browser
+screenshots at 1280 and 390 CSS px, including overview, attention, expanded
+details, evidence navigation and failure/blocked states. Do not lock HTML
+design or advance dependent integration until explicitly approved.
+No HTML screenshot or design approval has occurred. No main merge, PR,
+tag or release.
