@@ -98,7 +98,7 @@ advancing. Planned tests are targets, not executed proof.
 | P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
 | P2 (representative feasibility complete, revised policy validated in P3) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
 | P3 (detailed candidate complete) | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
-| P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
+| P4 (detailed planning complete) | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
 ## Initial acceptance and resource routing
@@ -1671,3 +1671,230 @@ Anti-pattern check: existing fixtures, owner seams, capture and CI
 reused; native selection gap identified and assigned to B22.
 Review-fix: P4 inventory and candidate matrix checkpoint; P4
 review and P5 final research/design approval remain pending.
+
+
+## P4 final responsibility, compatibility and carryover review
+
+2026-12-10. Reviewed the P4 acceptance candidate against actual source,
+path-surface routing, diagnostic and lifecycle gates, and public
+compatibility inventory. This is a pre-implementation design and
+acceptance checkpoint only. P5 cumulative research/design review and
+explicit implementation authorization remain mandatory.
+
+### Corrections and scope
+
+The earlier inventory requirement to retain statuses is a baseline
+preservation requirement, not an instruction to perpetually defer
+obligations delivered by this milestone. Preserve all 79 capture IDs,
+506 existing test references and their existing assertions and all 134
+gate assignments. At implementation exit, re-evaluate the precise
+deferred reason against actual proof. Existing covered cases must
+remain covered; no removal or weakening of baseline behavior. A
+future obligation stays deferred with its remaining scope and owner.
+Where an existing test asserts the old public version/shape, update
+only the deliberately versioned assertion and add the corresponding
+v2 assertion; preserve the v1 meaning and independent old-format
+compatibility fixture. Do not require the v2 producer to emit v1
+or delete an old test solely because its version assertion fails.
+
+B13's early-report case means a resolved valid project configuration
+and established required local publication lifecycle, followed by a
+configuration-category failure in later setup or another early
+invocation failure. Invalid project configuration or pre-context stop
+does not establish a policy/destination; no durable writer or invented
+disabled policy. B01/B02/B20 must distinguish these cases. B05/B06
+also test no categorical policy fact from untrusted result labels,
+unapplied declared config or unknown scope. B03/B04/B12/B13 preserve
+the actual existing canonical field and class spelling, strict types,
+coverage and omission provenance; never derive a public failure total
+from unknown. B17/B18 do not promise universally atomic multi-file
+transactions, durability after power loss, or hostile filesystem
+isolation. B18 actual successful replacement event remains the
+authority even if a later invocation replaces the pointer.
+
+### Exact source and import responsibility
+
+Reuse the existing project context and ProjectPaths (already resolves
+configured target/report roots and does not need a new path parser).
+They are read/verification dependencies, not planned new owners.
+Existing services/results.py exit_code_for and existing CLI rendering
+are likewise reuse dependencies; change only if the accepted public
+contract cannot be fulfilled by the existing finalizer and test
+seams. No new public module exports or API classes.
+
+| Slice / actual relative source path under src/recon_core | Responsibility and allowed direction |
+| --- | --- |
+| B1 config/project_config.py, config/_evidence_policy.py | Existing strict YAML loader and immutable evidence policy; integrate once; no filesystem writer, execution or environment policy. |
+| B1/B4 services/run.py, services/_run_lifecycle.py, services/_evidence_handoff.py | Resolve policy and local publication lifecycle from trusted context; seal policy, actual outcome, validated arity and private handoff. Existing execution and stop authority. No rendering, post-seal native work or second invocation owner. |
+| B2 check_engine/result_metadata.py, check_engine/models.py, check_engine/execution.py, check_engine/key_safety.py, check_engine/aggregate.py; services/_bound_runner.py | Small categorical metadata at actual validated comparison; confirm final result identity, binding and release. Reuse existing metadata helper and owner discipline. No raw data/policy, new comparison or public result constructor argument. |
+| B2 evidence/_retention.py, evidence/_encoding.py; proposed evidence/_failure_csv.py | One canonical pure encoder/row-shape seam shared by retention and CSV streaming; renderer consumes retained validated facts and checks exact budget agreement. No filesystem opening or adapter access; no second encoder. |
+| B2/B3 services/_run_result_projection.py; proposed evidence/_html_report.py | Projection owns shared structural view, schema and provenance; report module owns only minimal immutable renderer input types and deterministic fragment rendering of those facts. Services constructs the input. Renderer imports neither services, adapter/database, check execution nor filesystem publication owners. No extra report-view module unless actual design review proves necessary. |
+| B3 artifacts/_paths.py, artifacts/run_result_writer.py; proposed artifacts/_evidence_publication.py | Existing path/identity guards, required snapshot owner, one invocation-owned evidence batch and receipts. Share narrow same-directory staging primitive where necessary, retaining v1 test seams without two live public publication paths. The artifact owner receives validated path/stream facts, not a run engine, native connection or report-policy parser. |
+| B4 services/_run_publication.py | Sole finalization order, receipt verification, public outcome and command diagnostics; invokes pure renderer and artifact owners. No duplicated structural aggregation, permission manager, adapter dependency or separate CLI command path. |
+
+The three proposed new private modules are scoped to these owners.
+If actual implementation finds a simpler existing seam, record the
+equivalent responsibility and updated path/test mapping before
+continuing; no additional abstraction by default. Source owners
+may depend on lower-level neutral types/helpers, not import the
+higher-level service finalizer. No need to create a separate
+permission helper, generic filesystem abstraction, schema engine,
+browser dependency, adapter bridge, or runtime dependency.
+P5 must re-review this map and approved exact design before code.
+
+### Changed-path regression routing
+
+Actual index.yml contains 123 exact path routes and 11 prefix routes.
+The actual advisory combines exact and every matching prefix surface.
+The following routes need augmentation when the corresponding files
+change or are created; use narrow exact entries, union with existing
+routes, do not replace unrelated surfaces or broaden the global
+prefixes. Names below refer to the existing trigger vocabulary.
+
+| Path(s) | Required additional surfaces beyond current route where missing |
+| --- | --- |
+| config/project_config.py and tests/config/test_project_config.py | evidence, source_target_privacy |
+| config/_evidence_policy.py, evidence/_retention.py, evidence/_encoding.py, services/_evidence_handoff.py | retain existing exact routes; add only actual newly affected surfaces (validated arity/CSV publication remains evidence) |
+| services/run.py, services/_run_lifecycle.py | evidence, source_target_privacy, diagnostics, artifact_lifecycle |
+| check_engine/result_metadata.py, models.py, execution.py, key_safety.py, aggregate.py; services/_bound_runner.py | source_target_privacy, evidence, diagnostics and execution_result where absent; retain existing typed-plan, runtime and scan routes |
+| evidence/_failure_csv.py, evidence/_html_report.py; tests/evidence/test_failure_csv.py, tests/evidence/test_html_report.py | evidence, source_target_privacy, diagnostics; execution_result for report projection tests and formatter |
+| services/_run_result_projection.py | evidence, diagnostics, artifact_lifecycle |
+| artifacts/_paths.py, artifacts/run_result_writer.py, artifacts/_evidence_publication.py; tests/artifacts/test_evidence_publication.py | evidence, source_target_privacy, diagnostics, run_results |
+| services/_run_publication.py | evidence, diagnostics, cli, terminal_output |
+| tests/services/test_evidence_policy_integration.py | validation_defaults, diagnostics, source_target_privacy, evidence, run_results, execution_result, artifact_lifecycle |
+| tests/services/test_evidence_projection.py | execution_result, run_results, evidence, source_target_privacy, diagnostics, artifact_lifecycle |
+| tests/services/test_run_evidence.py | adapter_runtime, scan_safety, execution_result, check_engine, evidence, artifact_lifecycle, source_target_privacy, diagnostics, run_results, exit_codes |
+| tests/cli/test_main.py | evidence, source_target_privacy, diagnostics, run_results |
+
+All paths in the table except the proposed new modules/test anchors
+exist in the current tree (paths relative to src/recon_core where
+appropriate). Existing path resolution, exit-code map and CLI module
+are read dependencies; if implementation actually needs to change
+project/context.py, project/paths.py, services/results.py or
+cli/main.py, explicitly route the corresponding validation,
+artifact, diagnostic, evidence and/or exit surfaces before exit.
+Existing CI workflows have no current route; their test-selection
+change is an explicit B22 validation-only coverage obligation, not
+a new runtime contract. If advisory does not identify an actual
+changed path, still review its surface independently. Run the
+actual metadata validator and branch-wide decision advisory on
+the implemented branch. Do not confuse the present manual routing
+audit with execution of either script.
+
+### Specific deferred assignments due for M9.2 proof
+
+Existing deferred assignments are not uniformly future milestones.
+The following exact current gate/row combinations require current
+evidence delivery review. Extend the current row with concrete
+marked tests, preserve all old refs and future-owner rationales,
+and mark covered only if its entire applicable requirement is
+proven. If a broader future part remains, retain deferred with
+explicit residual owner, scope and actual local evidence, rather
+than mark it falsely closed. Do not alter statuses during prework.
+
+| Gate / exact existing capture IDs | Required M9.2 proof |
+| --- | --- |
+| diagnostics_privacy_carryover: key-safety-duckdb-metadata-open-failure-adapter-diagnostic; duckdb-private-bounded-aggregate-transport; duckdb-private-typed-numeric-transport; aggregate-native-service-lifecycle | B08/B19/B20: native metadata and transport error/value canaries in all new public surfaces; safe owner diagnostic, comparison and command outcome; permitted CSV only. |
+| diagnostics_privacy_carryover: owned-bounded-key-evidence; owned-grouped-evidence-single-evaluation; owned-evidence-evaluator-integration | B03/B04/B08/B19/B21: pretransport suppression, exact bounded same-evaluation facts, no forbidden classes or new queries and actual publication proof. |
+| diagnostics_privacy_carryover: aggregate-core-result-privacy; aggregate-native-service-group-presence; project-binding-check-local-cleanup | B05/B08/B19/B21: raw operands, identifiers, cleanup and provenance canaries; actual owner facts and no foreign receipts. |
+| check_engine_semantics_carryover: private-failure-unit-semantics | B03/B04/B19/B21 and A03-A12 baseline: existing same-lease failure units and original primary truth, no widened comparison. |
+| diagnostics_privacy_carryover: private-failure-unit-semantics; invocation-owned-evidence-handoff | B03-B05/B08/B17/B19/B21: bounded authorized output, verified release and sealed handoff, no raw structural result. |
+| diagnostics_privacy_carryover: yaml-diagnostic-redaction; yaml-profile-and-source-privacy; local-resource-config-strict-validation | B01/B02/B08/B20/B21: actual strict config and later setup diagnostics, existing secret/source/profile and resource canaries; no raw exception or authored invalid values. |
+| diagnostics_privacy_carryover and parser_compiler_contract_carryover: private-evidence-policy-and-encoding | B01-B04/B08/B19/B20: delivered project policy and public typed encoder/privacy, preserving private tests. |
+| artifact_publication_carryover: compiled-artifact-yaml-loader-diagnostics; private-evidence-retention-exhaustion | B02/B04/B12-B18/B20/B21: compiled inputs unchanged, exact retained limits and actual durable publication; later state/sink writer requirement remains future where applicable. |
+
+These are 20 gate assignments across 18 existing records:
+16 diagnostics-privacy, one check-engine, one parser/compiler,
+two artifact-publication. In addition, preserve the remaining
+deferred adapter-testkit and expanded parser/compiler/freshness
+responsibilities with their exact future owners. No migration or
+closure of M29, M9.5 or future execution scopes in M9.2. Re-run
+every applicable covered baseline test; local evidence changes
+may add new current_tests but must not erase any old node.
+
+### Proposed new reusable capture memory at implementation exit
+
+Candidate IDs below are planned, not current capture rows. Check
+actual existing row ownership/duplicates before adding; extend
+an existing record when it already owns the same invariant.
+Create only from implemented regression-marked tests and actual
+review-found reusable bug classes or high-risk contract gaps.
+
+| Candidate record / ledger | Existing gate(s) / planned acceptance |
+| --- | --- |
+| public-evidence-config-boundary / diagnostics-privacy | parser_compiler_contract_carryover, diagnostics_privacy_carryover; B01/B02/B20 |
+| bounded-failure-csv-publication / artifacts | artifact_publication_carryover, diagnostics_privacy_carryover; B03/B04/B08/B16 |
+| report-owner-facts-and-privacy / diagnostics-privacy | diagnostics_privacy_carryover, artifact_publication_carryover, check_engine_semantics_carryover; B05-B10/B19 |
+| local-evidence-receipt-and-namespace-lifecycle / artifacts | artifact_publication_carryover; B09/B12/B14/B16-B18 |
+| evidence-destination-permission-agnostic / artifacts | artifact_publication_carryover; B15 plus existing scratch guards |
+| run-evidence-command-outcome / cli | cli_behavior_carryover, artifact_publication_carryover, diagnostics_privacy_carryover; B07/B13/B17/B19-B21 |
+
+Use actual concrete node IDs and matching marker IDs at exit,
+not speculative current_tests, and preserve all existing gates.
+Additional reusable regressions found by RED/review-fix must be
+captured with exact evidence. Pure prose/plan edits do not create
+a new behavior regression; no capture changes in this checkpoint.
+
+### Public compatibility and documentation delivery map
+
+Current public docs truthfully describe implemented v1 and planned
+evidence; update actual capability claims only after corresponding
+implementation evidence. No advance marketing or release claim.
+Keep historical ADR0028/v1 normative history, ADR0029 accepted
+amendment and report design. Reuse existing documents, no new
+compatibility policy or unnecessary documentation tree.
+
+| Owner / docs (relative paths) | Required delivered change |
+| --- | --- |
+| B1 docs/implementation/config-models.md; docs/architecture/project-loading-and-config.md; docs/user-guide/project-structure.md; docs/framework/project-structure.md | Exact project version-1 evidence mapping, spelling/defaults/limits, terminal-only compatibility, configured root semantics and safe invalid config; no new permission setting. |
+| B2 docs/framework/evidence.md; docs/user-guide/evidence.md; docs/implementation/evidence-writers.md; docs/planning/milestone-9-report-design.md | Actual supported typed CSV fields/classes/tags and bounded coverage, offline report structure, explicit opt-in and destination responsibility including staging/residue, verified local references and manual sharing/retention. Preserve approved fixture design; any material H change requires approval. |
+| B3 docs/implementation/result-model.md; docs/architecture/artifact-model.md; docs/compatibility/artifact-versions.md | Exact v2 schema delta, all required fields/status/null/code/ref semantics, safe paths, commit order, reader dispatch and unsupported-version refusal; v1 history, no dual output, config/compiled/adapter versions unchanged. Distinguish local artifact success from external transfer. |
+| B4 docs/implementation/errors-and-diagnostics.md; docs/architecture/diagnostics-and-errors.md; docs/implementation/cli-services.md; docs/user-guide/cli.md | Safe fixed writer diagnostics and command precedence; actual terminal output, terminal-only, required vs optional, invalid config vs later setup failure, no comparison outcome change. |
+| B4 docs/compatibility/public-contract-inventory.md; docs/compatibility/compatibility-matrix.md; docs/compatibility/change-checklist.md; docs/implementation/testing-plan.md; docs/implementation/mvp-build-order.md | Actual supported output claims and limits, remove stale statements only within delivered scope; preserve existing platform/type/execution/future gates and release readiness. Record B01-B22 and RH actual proof, capture dispositions, exact tested revision. |
+| B4 README.md and CHANGELOG.md Unreleased | Concise accurate user-facing capability, example config/workflow and v1-to-v2 consumer migration. Separate evidence reports from still-future history/external sinks. Consolidate existing Unreleased entries per existing rules; no version bump/release or future scope claim. |
+
+Also review adjacent documentation links and the approved synthetic
+example files for consistency; preserve reference fixture and do not
+freeze incidental whitespace or update golden snapshots to hide
+semantic drift. Do not introduce hard milestone labels in durable
+user/compatibility/architecture docs. No direct S3/warehouse/other
+external sink, additional reader service, new adapter or new
+permission control. M25.5 result tables, M31 advanced evidence and
+M32 integrations remain future; M10.8/M13.5 connector and placement
+evaluation retained, M9.5 mandatory type retrofit remains before M10.
+
+### P4 final review and handoff
+
+Corrected Gate 1 routing: compiled artifact schema/versioning is
+preserved, not reopened or incremented. ADR0028/0029 and Gate 5
+carryover govern the v2 run snapshot and lifecycle/exit semantics
+(B02/B12/B13/B17-B22). Gate 3F2 diagnostics, Gate 5E generated
+lifecycle, Gate 6 privacy, Gate 4L R1-R10 and platform P1-P6,
+Gate 4P T1-T10, Gate 4Q S1-S8 remain the relevant proof/carryover
+authorities. Existing Gate 6A/6B/6C/6D/6E/6F and other future
+security/integration policies are not delivered by local evidence
+or this preflight. B22 includes actual required test selection in
+existing 19 jobs, exact marker/capture/advisory and compatibility
+checks, bounded synthetic scale and actual browser review.
+P4 review corrected the earlier unqualified deferred-status
+preservation language, early configuration failure wording, source
+ownership and path routing gaps, missing Gate 5 carryover and
+public compatibility delivery mapping. No scope expansion.
+
+Research remains in progress: revalidated existing test variant
+collection, closed schema and fault-testing practices; matrix
+job status alone is not proof of selected tests. Reuse explicit
+case IDs and inspect actual selected results on exact source
+revision, retain prior semantics and independent consumer schema
+oracle; no new dependency or CI platform. Actual source-specific
+record in private companion. No outstanding security/permission-
+management decision. Split Decision: Follow Existing Split.
+Anti-pattern check: clear within reviewed design (no new owner
+outside accepted seams, redundant serializer/query or permission
+management). Review-fix: P4 detailed acceptance, regression,
+responsibility and compatibility planning reviewed; P5 cumulative
+review and research completion are still open. P4 planning complete;
+no implementation code/tests/CI/ledger status edits. No test pass
+claimed for planned cases. Proceed to P5 final preflight review
+only; do not start test-first implementation without separate
+explicit approval.
