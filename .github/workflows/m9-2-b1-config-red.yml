@@ -1,0 +1,23 @@
+name: M9.2 B1 configuration RED
+on:
+  push:
+    branches: [audit/m9-2-b1-config-red-20261210]
+permissions:
+  contents: read
+jobs:
+  config-red:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install exact baseline and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Observe configuration regression failures
+        run: |
+          python --version
+          pytest -q tests/config/test_project_config.py tests/config/test_evidence_policy.py -k 'project_evidence or public_configuration_remains_closed' --tb=short
