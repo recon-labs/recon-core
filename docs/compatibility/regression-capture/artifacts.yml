@@ -99,3 +99,26 @@ captures:
       allowances must remain enforced. Charge uncertain transport fully and
       exact complete CSV records including their header once. Preserve the
       comparison path even when evidence cannot be retained.
+
+  - id: local-evidence-report-structure
+    title: Generated HTML preserves the shared structural and evidence outcomes
+    area: artifacts
+    bug_class: evidence
+    owner_surface: evidence
+    severity: P2
+    current_tests:
+      - tests/evidence/test_html_report.py::test_report_preserves_trusted_scope_and_outcomes
+      - tests/evidence/test_html_report.py::test_report_distinguishes_evidence_and_comparison_outcomes
+    carryover_gates:
+      - gate: artifact_publication_carryover
+        status: deferred
+        expected_suite: local_evidence_report
+        rationale: Actual renderer, verified receipt integration and browser approval remain required through B2-B4.
+    requirement_refs:
+      - docs/planning/milestone-9-report-design.md: H2-H8 and RH01-RH04
+      - docs/planning/milestone-9-2-prework.md: B06-B11
+    notes: >
+      The report uses the shared structural projection and distinct evidence
+      facts; unknown scope is never a pass or a fabricated empty result.
+      No future JSON or final command claim. Actual verified receipt and
+      rendered browser conformance remain mandatory.

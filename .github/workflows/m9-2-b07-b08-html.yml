@@ -1,0 +1,19 @@
+name: M9.2 B07 B08 HTML RED
+on:
+  push:
+    branches: [audit/m9-2-b07-b08-html-20261210]
+permissions:
+  contents: read
+jobs:
+  html-red:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - run: pytest -q tests/evidence/test_html_report.py
