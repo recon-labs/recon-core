@@ -2106,8 +2106,9 @@ def test_attention_and_check_details_share_owner_facts(project: Path) -> None:
     outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
     scope = _prepare_structural_scope(outcome)
     view = _prepare_report_view(
-        outcome, scope, {ref: _ReportDetail("disabled", "not_applicable", 0)
-                         for ref in range(1, 10)}
+        outcome,
+        scope,
+        {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in range(1, 10)},
     )
     assert view.attention_refs == tuple(range(1, 10))
     expected = {

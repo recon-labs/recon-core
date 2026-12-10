@@ -455,7 +455,8 @@ def _report_detail_shape(detail: _ReportDetail) -> None:
         and (detail.total_known is None or type(detail.total_known) is bool)
         and type(detail.omissions) is tuple
         and all(type(item) is str for item in detail.omissions)
-        and detail.omissions == tuple(item for item in _REPORT_OMISSIONS if item in detail.omissions)
+        and detail.omissions
+        == tuple(item for item in _REPORT_OMISSIONS if item in detail.omissions)
     )
     if detail.status in ("disabled", "skipped"):
         _require_snapshot(
@@ -465,7 +466,8 @@ def _report_detail_shape(detail: _ReportDetail) -> None:
             and not detail.omissions
             and detail.total_known is None
             and (
-                detail.reason is None if detail.status == "disabled"
+                detail.reason is None
+                if detail.status == "disabled"
                 else detail.reason in ("not_executed", "not_failed")
             )
         )
@@ -483,30 +485,31 @@ def _report_detail_shape(detail: _ReportDetail) -> None:
             and detail.exported_records is None
             and detail.total_known is None
             and (
-                detail.reason == "publication_failed" if detail.status == "failed"
-                else detail.reason in ("acquisition_unavailable", "budget_limited", "invalid_detail")
+                detail.reason == "publication_failed"
+                if detail.status == "failed"
+                else detail.reason
+                in ("acquisition_unavailable", "budget_limited", "invalid_detail")
             )
         )
 
 
 def _report_diagnostic_text(records: list[DiagnosticDict]) -> tuple[str, ...]:
     return tuple(
-        f'{record["severity"].capitalize()} · {record["code"]}: {record["message"]}'
-        + (f' {record["hint"]}' if record["hint"] is not None else "")
+        f"{record['severity'].capitalize()} · {record['code']}: {record['message']}"
+        + (f" {record['hint']}" if record["hint"] is not None else "")
         for record in records
     )
 
 
-def _report_comparison(
-    check: _ProjectedCheck, facts: _ComparisonFacts | None
-) -> tuple[str, ...]:
+def _report_comparison(check: _ProjectedCheck, facts: _ComparisonFacts | None) -> tuple[str, ...]:
     if not check["executed"]:
         return ("Comparison not executed; effective policy not applied.",)
     if facts is None:
         return ("Comparison facts not confirmed; effective policy unknown.",)
     return (
         "Identity: verified grain; CDC not applied."
-        if facts.identity_kind == "grain" else "Identity: no row identity; CDC not applied.",
+        if facts.identity_kind == "grain"
+        else "Identity: no row identity; CDC not applied.",
         _REPORT_NULL_RULES.get(facts.null_rule, "NULL rule unknown."),
         _REPORT_TOLERANCE.get(facts.tolerance_mode or "", "Tolerance not applicable."),
         *(
@@ -522,9 +525,50 @@ def _report_comparison(
     )
 
 
-def _report_explanation(check: _ProjectedCheck) -> str:
+_REPORT_FAMILY_OUTCOMES = {
+    "row_count_diff": ("Row counts agree.", "Row counts differ."),
+    "null_source_keys": (
+        "No null source grain identity components found.",
+        "Source contains null grain identity components.",
+    ),
+    "null_target_keys": (
+        "No null target grain identity components found.",
+        "Target contains null grain identity components.",
+    ),
+    "duplicate_source_keys": (
+        "No duplicate non-null source grain identities found.",
+        "Source contains duplicate non-null grain identities.",
+    ),
+    "duplicate_target_keys": (
+        "No duplicate non-null target grain identities found.",
+        "Target contains duplicate non-null grain identities.",
+    ),
+    "missing_keys": (
+        "All admitted non-null source identities exist in the target.",
+        "Non-null source identities are missing from the target.",
+    ),
+    "extra_keys": (
+        "All admitted non-null target identities exist in the source.",
+        "Non-null target identities are missing from the source.",
+    ),
+    "sum_diff": (
+        "Scalar SUM comparison passed.",
+        "Scalar SUM comparison found a mismatch.",
+    ),
+    "grouped_aggregate_diff": (
+        "Grouped SUM comparison passed.",
+        "Grouped SUM comparison found a mismatch.",
+    ),
+}
+
+
+def _report_explanation(check: _ProjectedCheck, facts: _ComparisonFacts | None) -> str:
     if check["reason_code"] is not None:
         return check["reason_code"].replace("_", " ").capitalize() + "."
+    if facts is not None and check["status"] in ("pass", "fail"):
+        outcomes = _REPORT_FAMILY_OUTCOMES.get(facts.family)
+        if outcomes is not None:
+            return outcomes[0 if check["status"] == "pass" else 1]
     return {
         "pass": "Check passed.",
         "fail": "Check reported a reconciliation mismatch.",
@@ -553,6 +597,7 @@ def _prepare_report_view(
     policy = outcome.evidence_policy
     if type(policy) is not _EvidencePolicy or policy.report is _EvidenceRequirement.DISABLED:
         raise ValueError("Report policy unavailable or disabled.")
+    _require_snapshot(type(details) is dict and all(type(ref) is int for ref in details))
     facts = _project_comparison_facts(outcome)
     contracts: list[_ReportContract] = []
     expected_refs: set[int] = set()
@@ -585,7 +630,7 @@ def _prepare_report_view(
                     family=check["check_type"],
                     status=check["status"],
                     executed=check["executed"],
-                    explanation=_report_explanation(check),
+                    explanation=_report_explanation(check, facts.get(ref)),
                     comparison=_report_comparison(check, facts.get(ref)),
                     prerequisites=tuple(check["prerequisite_refs"]),
                     blockers=tuple(check["blocked_by_refs"]),
@@ -603,11 +648,7 @@ def _prepare_report_view(
                 diagnostics=_report_diagnostic_text(contract["diagnostics"]),
             )
         )
-    _require_snapshot(
-        type(details) is dict
-        and all(type(ref) is int for ref in details)
-        and set(details) == expected_refs
-    )
+    _require_snapshot(set(details) == expected_refs)
     counts = scope["summary"]
     return _ReportView(
         invocation_id=outcome.run_id,

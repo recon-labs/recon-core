@@ -5,11 +5,6 @@ from html.parser import HTMLParser
 
 import pytest
 
-from recon_core.check_engine.models import CheckStatus
-from recon_core.config._evidence_policy import _parse_evidence_policy
-from recon_core.evidence._html_report import _ReportDetail, _report_fragments
-from recon_core.services._run_lifecycle import _InvocationOutcome
-from recon_core.services import _run_result_projection as projection
 from tests.services.test_run_result_projection import (
     _outcome,
     _passed,
@@ -17,6 +12,12 @@ from tests.services.test_run_result_projection import (
     _planned,
     _result,
 )
+
+from recon_core.check_engine.models import CheckStatus
+from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.evidence._html_report import _report_fragments, _ReportDetail
+from recon_core.services import _run_result_projection as projection
+from recon_core.services._run_lifecycle import _InvocationOutcome
 
 
 class _ReportParser(HTMLParser):
@@ -62,7 +63,9 @@ def test_report_preserves_trusted_scope_and_outcomes(scope_kind: str) -> None:
     else:
         outcome = _outcome(_plan(check), _result(_passed(check)))
     outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))
-    details = {1: _ReportDetail("disabled", "not_applicable", 0)} if scope_kind == "complete" else {}
+    details = (
+        {1: _ReportDetail("disabled", "not_applicable", 0)} if scope_kind == "complete" else {}
+    )
     html, parser = _render(outcome, details)
     assert parser.sections == ["overview", "attention", "checks", "evidence", "scope"]
     assert len(parser.ids) == len(set(parser.ids))
@@ -125,7 +128,7 @@ def test_report_distinguishes_evidence_and_comparison_outcomes(
     assert "Comparison coverage" in html
     assert "run_results.json" not in html
     assert "script" not in parser.tags
-    assert "href=\"check-1.csv\"" not in html
+    assert 'href="check-1.csv"' not in html
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
