@@ -54,6 +54,7 @@ from recon_core.config._local_resource_policy import (
     _SettingScope,
 )
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict, DiagnosticSeverity
+from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
 from recon_core.evidence._html_report import (
     _ReportCheck,
@@ -61,7 +62,8 @@ from recon_core.evidence._html_report import (
     _ReportDetail,
     _ReportView,
 )
-from recon_core.evidence._retention import _SealedEvidence
+from recon_core.evidence._models import _GroupUnit, _KeyUnit, _SummaryUnit
+from recon_core.evidence._retention import _RetainedCheckEvidence, _RetentionReason, _SealedEvidence
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _CleanupStatus,
@@ -384,6 +386,30 @@ def _prepare_run_envelope(
     return candidate
 
 
+def _written_omissions(record: _RetainedCheckEvidence) -> tuple[str, ...]:
+    """Collect only typed omissions from the already validated retained record."""
+    omissions: set[str] = set()
+
+    def observe(value: object) -> None:
+        if type(value) is _OmittedValue:
+            omissions.add(value.value)
+
+    observe(record.detail.total_units)
+    for unit in record.detail.units:
+        if isinstance(unit, (_KeyUnit, _GroupUnit)):
+            for value in unit.keys:
+                observe(value)
+        if isinstance(unit, _KeyUnit):
+            observe(unit.occurrences)
+        elif isinstance(unit, (_SummaryUnit, _GroupUnit)):
+            observe(unit.source)
+            observe(unit.target)
+            observe(unit.difference)
+    if record.reason is _RetentionReason.BUDGET_LIMITED:
+        omissions.add("budget")
+    return tuple(item for item in _REPORT_OMISSIONS if item in omissions)
+
+
 def _prepare_v2_run_envelope(
     outcome: _InvocationOutcome,
     *,
@@ -403,9 +429,8 @@ def _prepare_v2_run_envelope(
         type(policy) is _EvidencePolicy
         and policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
         and type(report_status) is str
-        and report_status == (
-            "disabled" if policy.report is _EvidenceRequirement.DISABLED else "written"
-        )
+        and report_status
+        == ("disabled" if policy.report is _EvidenceRequirement.DISABLED else "written")
         and (report_receipt is not None) == (report_status == "written")
         and type(details) is dict
         and all(type(ref) is int for ref in details)
@@ -421,7 +446,10 @@ def _prepare_v2_run_envelope(
             and sealed.policy == policy
         )
         assert sealed is not None
-        records = {record.check_ref: record for record in _prepare_failure_csv_batch(sealed)}
+        try:
+            records = {record.check_ref: record for record in _prepare_failure_csv_batch(sealed)}
+        except ValueError:
+            raise ValueError("Invalid run result snapshot.") from None
     contracts: list[dict[str, object]] | None = None
     expected_refs: set[int] = set()
     written: dict[int, int] = {}
@@ -455,6 +483,12 @@ def _prepare_v2_run_envelope(
                         and record.check_type == check["check_type"]
                         and detail.exported_records == len(record.detail.units)
                         and detail.coverage == record.detail.coverage.value
+                        and detail.reason == (
+                            "budget_limited"
+                            if record.reason is _RetentionReason.BUDGET_LIMITED
+                            else None
+                        )
+                        and detail.omissions == _written_omissions(record)
                     )
                     assert record is not None and detail.exported_records is not None
                     written[ref] = detail.exported_records
@@ -470,9 +504,7 @@ def _prepare_v2_run_envelope(
                     csv_refs.append(csv_ref)
                 elif detail.status == "skipped":
                     _require_snapshot(
-                        detail.reason == (
-                            "not_failed" if check["executed"] else "not_executed"
-                        )
+                        detail.reason == ("not_failed" if check["executed"] else "not_executed")
                     )
                 status_counts[detail.status] += 1
                 checks.append(
