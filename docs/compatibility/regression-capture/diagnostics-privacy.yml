@@ -139,6 +139,8 @@ captures:
       - tests/services/test_evidence_projection.py::test_v2_closed_schema_and_owner_truth
       - tests/services/test_evidence_projection.py::test_v2_rejects_mutated_candidate
       - tests/services/test_evidence_projection.py::test_v2_rejects_unowned_or_invalid_disabled_facts
+      - tests/services/test_evidence_projection.py::test_v2_written_references_and_enabled_policy
+      - tests/services/test_evidence_projection.py::test_v2_written_omissions_match_typed_retained_values
       - tests/services/test_run_result_projection.py::test_snapshot_validation_rejects_known_diagnostic_in_wrong_check
       - tests/services/test_run_result_projection.py::test_snapshot_validation_rejects_fabricated_owner_facts
       - tests/services/test_run_result_projection.py::test_shared_scope_rejects_invalid_supplied_candidate
