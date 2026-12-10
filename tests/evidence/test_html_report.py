@@ -1,5 +1,6 @@
 """Generated local report semantics; fixtures are synthetic, not publication receipts."""
 
+from collections.abc import Iterator
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
@@ -58,9 +59,7 @@ def _render(
     receipt_context: _ReportReceiptContext | None = None,
 ) -> tuple[str, _ReportParser]:
     scope = projection._prepare_structural_scope(outcome)
-    view = projection._prepare_report_view(
-        outcome, scope, details, receipt_context=receipt_context
-    )
+    view = projection._prepare_report_view(outcome, scope, details, receipt_context=receipt_context)
     html = b"".join(_report_fragments(view)).decode("utf-8")
     parser = _ReportParser()
     parser.feed(html)
@@ -136,9 +135,7 @@ def test_report_distinguishes_evidence_and_comparison_outcomes(
     )
     # Actual filesystem fixture identities, not a production writer commit.
     context = (
-        _receipt_fixture(tmp_path, outcome.run_id, "default")[0]
-        if status == "written"
-        else None
+        _receipt_fixture(tmp_path, outcome.run_id, "default")[0] if status == "written" else None
     )
     details = {1: _ReportDetail(status, coverage, exported, reason)}
     html, parser = _render(outcome, details, context)
@@ -301,9 +298,19 @@ def test_report_renders_only_safe_verified_links(tmp_path: Path, layout: str) ->
 @pytest.mark.parametrize(
     "fault",
     (
-        "missing_receipt", "duplicate_receipt", "foreign", "bad_ordinal", "bad_version",
-        "bad_count", "missing_file", "replaced_file", "changed_size", "redirect",
-        "hardlink", "case_collision", "report_replaced",
+        "missing_receipt",
+        "duplicate_receipt",
+        "foreign",
+        "bad_ordinal",
+        "bad_version",
+        "bad_count",
+        "missing_file",
+        "replaced_file",
+        "changed_size",
+        "redirect",
+        "hardlink",
+        "case_collision",
+        "report_replaced",
     ),
 )
 def test_report_rejects_unverified_receipts(tmp_path: Path, fault: str) -> None:
@@ -317,9 +324,9 @@ def test_report_rejects_unverified_receipts(tmp_path: Path, fault: str) -> None:
     elif fault == "foreign":
         context = replace(
             context,
-            csv_receipts=(replace(receipt, bundle=replace(
-                receipt.bundle, invocation_id="run-" + "f" * 32
-            )),),
+            csv_receipts=(
+                replace(receipt, bundle=replace(receipt.bundle, invocation_id="run-" + "f" * 32)),
+            ),
         )
     elif fault == "bad_ordinal":
         context = replace(context, csv_receipts=(replace(receipt, check_ref=True),))
@@ -403,9 +410,9 @@ def test_report_receipt_verification_scans_bundle_in_batches(
         receipts.append(replace(first, check_ref=ref, identity=identity))
     context = replace(context, csv_receipts=tuple(receipts))
     original = Path.iterdir
-    scans = []
+    scans: list[Path] = []
 
-    def observe(path: Path):
+    def observe(path: Path) -> Iterator[Path]:
         if path == csv.parent:
             scans.append(path)
         return original(path)

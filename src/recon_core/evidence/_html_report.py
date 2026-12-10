@@ -70,7 +70,9 @@ class _ReportView:
     contracts: tuple[_ReportContract, ...]
     attention_refs: tuple[int, ...]
     diagnostics: tuple[str, ...]
-    references: tuple[tuple[int, Literal["same_bundle", "default_siblings", "root_relative"]], ...] = ()
+    references: tuple[
+        tuple[int, Literal["same_bundle", "default_siblings", "root_relative"]], ...
+    ] = ()
 
 
 _STYLE = """
@@ -364,9 +366,7 @@ def _detail_label(detail: _ReportDetail) -> str:
     return status
 
 
-def _detail_navigation(
-    invocation_id: str, check: _ReportCheck, reference: str | None
-) -> str:
+def _detail_navigation(invocation_id: str, check: _ReportCheck, reference: str | None) -> str:
     label = _detail_label(check.detail)
     if check.detail.status != "written":
         if reference is not None:
@@ -382,10 +382,7 @@ def _detail_navigation(
     leaf = f"check-{check.ref}.csv"
     relative = f"evidence/{invocation_id}/{leaf}"
     if reference == "root_relative":
-        return (
-            f"{label} · <code>target: {relative}</code> "
-            "(use the configured target root)"
-        )
+        return f"{label} · <code>target: {relative}</code> (use the configured target root)"
     if reference == "same_bundle":
         href = leaf
     elif reference == "default_siblings":
@@ -411,9 +408,7 @@ def _diagnostics(records: tuple[str, ...]) -> Iterator[str]:
         yield "</ul>"
 
 
-def _check_details(
-    check: _ReportCheck, attention: bool, navigation: str
-) -> Iterator[str]:
+def _check_details(check: _ReportCheck, attention: bool, navigation: str) -> Iterator[str]:
     opened = " open" if attention else ""
     yield (
         f'<details class="details" id="check-{check.ref}"{opened}>'
@@ -462,13 +457,20 @@ def _check_details(
 def _html_fragments(view: _ReportView) -> Iterator[str]:
     by_ref = {check.ref: check for contract in view.contracts for check in contract.checks}
     attention = frozenset(view.attention_refs)
-    references = dict(view.references)
-    if (
-        len(references) != len(view.references)
-        or set(references) != {
-            ref for ref, check in by_ref.items() if check.detail.status == "written"
-        }
+    if type(view.references) is not tuple or any(
+        type(pair) is not tuple
+        or len(pair) != 2
+        or type(pair[0]) is not int
+        or pair[0] <= 0
+        or type(pair[1]) is not str
+        or pair[1] not in ("same_bundle", "default_siblings", "root_relative")
+        for pair in view.references
     ):
+        raise ValueError("Invalid report evidence references.")
+    references = dict(view.references)
+    if len(references) != len(view.references) or set(references) != {
+        ref for ref, check in by_ref.items() if check.detail.status == "written"
+    }:
         raise ValueError("Invalid report evidence references.")
     counts = dict(view.summary or ())
     yield _HEAD

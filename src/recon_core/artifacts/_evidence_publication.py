@@ -12,8 +12,8 @@ from typing import Literal
 
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
-    _inspect_regular_artifact,
     _matching_artifact_entries,
+    _matching_artifact_entries_batch,
     _regular_artifact_identity,
 )
 
@@ -88,7 +88,8 @@ class _CsvReceipt:
     def path(self) -> Path:
         return self.bundle.directory / f"check-{self.check_ref}.csv"
 
-    def verify(self, invocation_id: str) -> None:
+    def _verify_file(self) -> None:
+        """Verify the leaf inside a bundle checked by the batch owner."""
         if (
             type(self) is not _CsvReceipt
             or type(self.bundle) is not _EvidenceBundle
@@ -103,19 +104,9 @@ class _CsvReceipt:
             or not _valid_identity(self.identity)
         ):
             raise _invalid_receipt()
-        self.bundle.verify(invocation_id)
-        path = self.path
-        if _inspect_regular_artifact(path) != self.identity:
+        info = self.path.lstat()
+        if _regular_artifact_identity(info) != self.identity or info.st_size != self.encoded_bytes:
             raise _invalid_receipt()
-        info = path.lstat()
-        if (
-            _regular_artifact_identity(info) != self.identity
-            or info.st_size != self.encoded_bytes
-        ):
-            raise _invalid_receipt()
-        self.bundle.verify(invocation_id)
-
-
 @dataclass(frozen=True, slots=True)
 class _ReportReceiptContext:
     report: _EvidenceBundle = field(repr=False)
@@ -177,14 +168,13 @@ def _verify_references(
         report.root == context.project_directory / "reports"
         and target.root == context.project_directory / "target"
     )
+    names = tuple(f"check-{ref}.csv" for ref in written)
+    _matching_artifact_entries_batch(target.directory, names)
     references: dict[int, _ReportReference] = {}
     for receipt in context.csv_receipts:
-        if (
-            receipt.bundle is not target
-            or receipt.exported_records != written[receipt.check_ref]
-        ):
+        if receipt.bundle is not target or receipt.exported_records != written[receipt.check_ref]:
             raise _invalid_receipt()
-        receipt.verify(invocation_id)
+        receipt._verify_file()
         if same:
             destination = report.directory / receipt.path.name
             reference: _ReportReference = "same_bundle"
@@ -202,10 +192,11 @@ def _verify_references(
             continue
         if (
             _inspect_artifact_directory(destination.parent) != target.directory_identity
-            or _inspect_regular_artifact(destination) != receipt.identity
+            or _regular_artifact_identity(destination.lstat()) != receipt.identity
         ):
             raise _invalid_receipt()
         references[receipt.check_ref] = reference
+    _matching_artifact_entries_batch(target.directory, names)
     report.verify(invocation_id)
     target.verify(invocation_id)
     if _inspect_artifact_directory(context.project_directory) != context.project_identity:

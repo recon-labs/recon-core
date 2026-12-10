@@ -24,8 +24,8 @@ from recon_core.adapters._project_binding import (
     _NativeControlFact,
 )
 from recon_core.artifacts._evidence_publication import (
-    _verified_report_references,
     _ReportReceiptContext,
+    _verified_report_references,
 )
 from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME
 from recon_core.check_engine.models import (
