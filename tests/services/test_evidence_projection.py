@@ -16,7 +16,7 @@ from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._failure_csv import _failure_csv_chunks
 from recon_core.evidence._html_report import _ReportDetail
-from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _SummaryUnit
+from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _KeyUnit, _SummaryUnit
 from recon_core.evidence._retention import (
     _retain_check_detail,
     _RetainedCheckEvidence,
@@ -965,18 +965,19 @@ def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_p
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("variant", ("budget", "unknown_total"))
 def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, variant):
-    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
-    policy = outcome.evidence_policy
-    original = outcome.evidence.records[0]
-    total = 2 if variant == "budget" else _OmittedValue.UNKNOWN
-    units = (_SummaryUnit(8, 7, 1), _SummaryUnit(9, 8, 1)) if variant == "budget" else (
-        _SummaryUnit(8, 7, 1),
+    check = replace(_planned("first"), check_type="missing_keys")
+    actual = replace(_passed(check), status=CheckStatus.FAIL)
+    outcome = _outcome(_plan(check), _result(actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy(
+        {"failure-details": "required", "data-classes": ["keys", "counts"]}
     )
+    total = 2 if variant == "budget" else _OmittedValue.UNKNOWN
+    units = (_KeyUnit((8,)), _KeyUnit((9,))) if variant == "budget" else (_KeyUnit((8,)),)
     record = _retain_check_detail(
         invocation_id=outcome.run_id,
         check_ref=1,
-        check_type="row_count_diff",
-        key_count=0,
+        check_type="missing_keys",
+        key_count=1,
         detail=_FailureDetail(
             total,
             units,
@@ -987,26 +988,29 @@ def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, varia
         available_bytes=policy.limits.bytes_per_check,
     )
     assert record.reason is (_RetentionReason.BUDGET_LIMITED if variant == "budget" else None)
-    assert record.check_ref == original.check_ref
-    sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
-    outcome = replace(outcome, evidence=sealed)
-    receipts[0].path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
-    updated = replace(
-        receipts[0],
-        identity=_inspect_regular_artifact(receipts[0].path),
-        encoded_bytes=record.encoded_bytes,
+    sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    path = target.directory / "check-1.csv"
+    path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
+    identity = _inspect_regular_artifact(path)
+    assert identity is not None
+    receipts = (_CsvReceipt(target, 1, identity, record.encoded_bytes, 1),)
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=sealed,
+        result_destination=_ResultDestination(target.root, target.root_identity),
     )
-    receipts = (updated, receipts[1])
     details = projection._prepare_evidence_details(
         outcome, projection._prepare_structural_scope(outcome), csv_receipts=receipts
     )
     candidate = _written_candidate(outcome, details, receipts, None)
-    check = candidate["contract_results"][0]["check_results"][0]["evidence"]
-    assert check["status"] == "written"
-    assert check["coverage"] == ("truncated" if variant == "budget" else "unknown")
-    assert check["exported_records"] == 1
-    assert check["reason_code"] == ("budget_limited" if variant == "budget" else None)
-    assert check["omissions"] == (["budget"] if variant == "budget" else ["unknown"])
+    evidence = candidate["contract_results"][0]["check_results"][0]["evidence"]
+    assert evidence["status"] == "written"
+    assert evidence["coverage"] == ("truncated" if variant == "budget" else "unknown")
+    assert evidence["exported_records"] == 1
+    assert evidence["reason_code"] == ("budget_limited" if variant == "budget" else None)
+    assert evidence["omissions"] == (["budget"] if variant == "budget" else ["unknown"])
     assert details[1].total_known is (variant == "budget")
     assert candidate["command"]["diagnostics"] == []
     assert candidate["command"]["exit_code"] == candidate["invocation"]["exit_code"] == 1
