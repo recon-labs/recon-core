@@ -419,9 +419,7 @@ class _EvidenceCommandFacts:
     detail_statuses: tuple[tuple[int, str], ...]
     report_status: str
     result: ServiceResult
-    _owner_result: ServiceResult | None = field(
-        default=None, init=False, repr=False, compare=False
-    )
+    _owner_result: ServiceResult | None = field(default=None, init=False, repr=False, compare=False)
 
 
 def _project_evidence_command(
