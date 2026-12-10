@@ -1,6 +1,7 @@
 # Milestone 9.2 - Public evidence and publication prework
 
-Status: in progress; implementation not approved. Scope and owner audit
+Status: preflight, adaptive external research and detailed design review
+complete; awaiting explicit implementation approval. Final cumulative
 checkpoint, 2026-12-10. Baseline `6f3276ed2d66d079eb4e31f12975d53961e5e0f6`
 contains accepted M9.1 private acquisition and the updated milestone process.
 The tested M9.1 runtime is `ac50dae37e6cc1c2fcbecccd13d62fb2b20e3b62`
@@ -99,7 +100,7 @@ advancing. Planned tests are targets, not executed proof.
 | P2 (representative feasibility complete, revised policy validated in P3) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
 | P3 (detailed candidate complete) | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 (detailed planning complete) | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
-| P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
+| P5 (complete; implementation approval pending) | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
 ## Initial acceptance and resource routing
 
@@ -1991,3 +1992,139 @@ alignment gaps; corrected within existing owners. Review-fix:
 first review and corrections complete; fresh post-correction cumulative
 readback and final readiness report remain required. Implementation
 and implementation tests are not approved or started.
+
+
+## Final preflight readiness report - 2026-12-10
+
+### Objective and decisions
+
+Deliver useful local evidence and clear command outcomes for the existing
+nine reconciliation check families, without changing comparison truth or
+creating a separate data acquisition, security or publication framework.
+The accepted Q1-Q11, H1-H12/RH01-RH11, M9.1 implementation and approved
+persistent-output permission amendment are authoritative, with the exact
+P3/P4 refinements and P5 corrections above.
+
+- Default: required local version-2 run-results JSON only. Explicit
+  project-level version-1 evidence mapping enables optional/required
+  HTML and/or bounded typed CSV; terminal_only writes no durable output
+  and leaves prior output unchanged. Strict existing parser, no new
+  per-contract/CLI/environment settings or schema version.
+- CSV encoding 1 reuses existing bounded failure-unit acquisition,
+  typed classes, exact row/byte/value ledgers and canonical encoding.
+  Defaults 100 rows/check, 1000/run, 1 MiB/check, 8 MiB/run and 4096
+  raw value bytes. No writer-side query, re-aggregation, new comparison
+  limit or unapproved full-row export. Unknown/omitted is not zero.
+- HTML report format 1 remains the approved self-contained offline
+  hierarchy and structural facts. One trusted validated structural
+  view, categorical actually applied policy metadata, safe diagnostics
+  and verified reference links or root-relative locators. No data
+  values in HTML/JSON/terminal/logs, external assets, script, dashboard
+  framework or false future JSON/command success. Bounded fragment
+  rendering, actual accessibility and browser validation mandatory.
+- Local exclusive owned namespaces, configured roots, actual identity
+  and complete eligible-batch preflight, same-directory stages and
+  verified receipt revalidation. Ordinary deployment permissions for
+  output and its stages, protected internal scratch unchanged; no
+  permission mode, ACL/identity management or environment detector.
+  Operator protects output and transfer destinations. JSON commits last,
+  earlier bundles preserved, cleanup only proven owned entries.
+  No universal mount support, hostile-race guarantee, multi-file
+  transaction or power-loss durability claim.
+- JSON v2 closed schema preserves v1 primary semantics and adds typed
+  references, writer statuses/coverage and separate final command
+  diagnostics/exit. Optional applicable failure warns; required
+  applicable failure or required JSON failure yields runtime error
+  except existing validation/configuration precedence. Disabled,
+  skipped and valid limited evidence are not failures. No authoritative
+  current receipt if required snapshot does not commit.
+- Existing M9.1 comparison and native admission/stop/release, type
+  domains, private scratch, budgets and all baseline tests remain.
+  No new check, selector, sampling, type widening, external sink,
+  state/history/retention service, result table, connector, adapter
+  API or dependency. M9.5, M10, M10.8/M13.5, M25.5, M29, M31/M32
+  retain existing scope and gates.
+
+### Implementation and exit
+
+B1 strict config and invocation policy/lifecycle wiring; B2 canonical
+CSV, owner-attested categorical facts and pure static report; B3 exact
+v2 projection, verified local batch and receipt owner; B4 sole
+finalizer/service/CLI integration, tests and delivery docs. Follow the
+P4 final responsibility map and B01-B22/RH01-RH11, with the P5 negative
+case refinements. Test-first RED evidence per authorized slice before
+implementation, GREEN, cumulative review-fix-revalidate and private
+companion sync. Do not expose incomplete public config as a finished
+feature or integrate a partial public capability.
+
+Preserve the 79 existing capture records, 506 references, 134 gate
+assignments and exact baseline assertions; review the 20 current
+deferred assignments across 18 records with actual tests before any
+status change. Add concrete marked capture nodes for implemented
+reusable regressions, narrow actual changed-path routing and verify
+branch-wide advisory. Gate 3F2/5/5E/6/4L/4P/4Q, R1-R10, T1-T10,
+P1-P6, S1-S8 and existing future gate dispositions remain applicable.
+Run the existing 10 standard and nine native platform/pin jobs with
+actual required new evidence tests selected, preserve existing
+exclusions only, verify exact actual tested revision, native outcomes
+and no unjustified skips. Actual generated report browser review,
+bounded scale/fault/overlap cases, docs/README/Unreleased and v1-to-v2
+consumer migration required. No implementation acceptance before
+these pass and the cumulative implementation review is clean.
+
+### Evidence and final review status
+
+Representative revised ordinary-creation feasibility: six selected
+Linux/macOS/Windows platform lanes, 976 overlapping assertions, actual
+logs inspected again in P5. Earlier 19/19 M9.1 jobs are baseline
+evidence only. Exact recursive tree comparison establishes unchanged
+production source, tests, capture metadata and CI relative to that
+tested baseline. P5 first cumulative review identified the synthetic
+group category discrepancy, warning/status ambiguity, stale test
+anchors, structural/batch preflight and final-commit truth gaps.
+Corrections applied at `14a735200017348f88c6edf6db4b623d58793a89`.
+Fresh post-correction review verified exactly five expected changed
+paths (four Markdown files and the synthetic check-9.csv, only two
+fixed category cells), no change to HTML fixture, all 22 acceptance
+rows and 79 capture rows retained, corrected active test anchors and
+explicit preflight/terminal failure rules. No remaining actionable
+design inconsistency identified in this reviewed scope. This is
+one cumulative correction cycle and fresh design recheck, not proof
+of absent future implementation defects.
+
+Adaptive external research: completed for this approved scope.
+Material source findings independently revalidated during P5 and
+recorded in the private companion: versioned output and applied
+scope; bounded detail and single evaluation; tagged CSV and safe
+HTML; accessible static report; ordinary filesystem identity and
+permission inheritance; external handoff and mount limits; contextual
+diagnostics; explicit test selection and compound publication faults.
+All material findings have adoption/avoidance/deferral rationale,
+concrete existing test/contract impacts and future ownership.
+No additional runtime or test dependency justified. No remaining
+required research for this local design; future capability research
+and actual implementation proof remain distinct. Historical source
+records and superseded permission experiments are not current
+acceptance claims.
+
+Security/permission-management boundary: checked; the specific
+persistent-output amendment is already explicitly approved, no new
+decision outstanding. No expansion into access management.
+Split Decision: Already Split / Follow Existing Split.
+Anti-pattern check: clear within reviewed design, no additional
+execution path, serializer, policy engine, global lock, renderer-side
+native access or redundant testing platform. Review-fix: complete
+for preflight after one correction cycle and fresh recheck.
+Open material maintainer decisions: 0. Preflight blockers: 0.
+Limitations: validation is representative and synthetic, not actual
+M9.2 implementation, browser or live cloud/orchestration conformance.
+Local authenticated checkout unavailable, remote repository access
+and recorded CI used. All production acceptance tests remain to
+implement/run following explicit approval.
+
+Preflight, adaptive external research and design review are complete.
+All material design decisions resolved. Implementation awaiting
+explicit approval of this exact scope and revision; no implementation,
+implementation tests, product PR, merge or release authorized by
+prework completion. Record maintainer approval in existing prework
+and private companion before starting test-first B1.
