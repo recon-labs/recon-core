@@ -58,7 +58,7 @@ _TOP_KEYS = {
 _COUNTS = {"disabled": 0, "skipped": 0, "unavailable": 0, "written": 0, "failed": 0}
 
 
-def _fixture(scope_kind):
+def _fixture(scope_kind, tmp_path):
     check = _planned("first")
     if scope_kind == "complete":
         outcome = _outcome(_plan(check), _result(_passed(check)), category=ExitCategory.SUCCESS)
@@ -66,7 +66,15 @@ def _fixture(scope_kind):
     else:
         outcome = _outcome(None, None, known_empty=scope_kind == "empty")
         details = {}
-    return replace(outcome, evidence_policy=_parse_evidence_policy()), details
+    target = tmp_path / "target"
+    target.mkdir()
+    identity = _inspect_artifact_directory(target)
+    assert identity is not None
+    return replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(),
+        result_destination=_ResultDestination(target, identity),
+    ), details
 
 
 def _candidate(outcome, details):
@@ -79,8 +87,8 @@ def _candidate(outcome, details):
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("scope_kind", ("complete", "empty", "unknown"))
-def test_v2_closed_schema_and_owner_truth(scope_kind):
-    outcome, details = _fixture(scope_kind)
+def test_v2_closed_schema_and_owner_truth(scope_kind, tmp_path):
+    outcome, details = _fixture(scope_kind, tmp_path)
     v1 = projection._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
     candidate = _candidate(outcome, details)
     assert set(candidate) == _TOP_KEYS
@@ -157,8 +165,8 @@ def test_v2_closed_schema_and_owner_truth(scope_kind):
         "missing_ref",
     ),
 )
-def test_v2_rejects_mutated_candidate(variant):
-    outcome, details = _fixture("unknown" if variant == "unknown_count" else "complete")
+def test_v2_rejects_mutated_candidate(variant, tmp_path):
+    outcome, details = _fixture("unknown" if variant == "unknown_count" else "complete", tmp_path)
     candidate = _candidate(outcome, details)
     if variant == "version_bool":
         candidate["artifact_version"] = True
@@ -214,8 +222,8 @@ def test_v2_rejects_mutated_candidate(variant):
         "report_written",
     ),
 )
-def test_v2_rejects_unowned_or_invalid_disabled_facts(variant):
-    outcome, details = _fixture("complete")
+def test_v2_rejects_unowned_or_invalid_disabled_facts(variant, tmp_path):
+    outcome, details = _fixture("complete", tmp_path)
     report_status = "disabled"
     if variant == "terminal_only":
         outcome = replace(
@@ -804,3 +812,129 @@ def test_v2_rejects_unattested_or_stale_command_owner_facts(tmp_path, variant):
             csv_receipts=receipts[:1],
             command=owner,
         )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("missing", "removed", "wrong_identity", "missing_report_root"))
+def test_v2_requires_verified_publication_lifecycle(tmp_path, variant):
+    outcome, details = _fixture("unknown", tmp_path)
+    report_status = "disabled"
+    if variant == "missing":
+        outcome = replace(outcome, result_destination=None)
+    elif variant == "removed":
+        outcome.result_destination.directory.rmdir()
+    elif variant == "wrong_identity":
+        destination = outcome.result_destination
+        outcome = replace(
+            outcome,
+            result_destination=replace(destination, identity=(0, 1)),
+        )
+    else:
+        outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))
+        report_status = "unavailable"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(outcome, details, report_status)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("scope_kind", ("empty", "unknown"))
+def test_v2_early_report_with_no_detail_records(tmp_path, scope_kind):
+    outcome = _outcome(None, None, known_empty=scope_kind == "empty")
+    target = tmp_path / "target"
+    target.mkdir()
+    identity = _inspect_artifact_directory(target)
+    assert identity is not None
+    report = _bundle(tmp_path / "reports", outcome.run_id)
+    payload = b"<!doctype html><title>Early outcome</title>"
+    path = report.directory / "report.html"
+    path.write_bytes(payload)
+    receipt = _ReportReceipt(report, _inspect_regular_artifact(path), len(payload))
+    outcome = replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy({"report": "required", "failure-details": "required"}),
+        configured_report_root=report.root,
+        result_destination=_ResultDestination(target, identity),
+    )
+    candidate = _written_candidate(outcome, {}, (), receipt)
+    assert candidate["evidence"]["report_status"] == "written"
+    assert candidate["evidence"]["detail_status_counts"] == (
+        _COUNTS if scope_kind == "empty" else None
+    )
+    assert candidate["command"]["diagnostics"] == []
+    assert candidate["command"]["exit_code"] == 3
+    assert not (target / "evidence").exists()
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("detail_requirement", ("optional", "required"))
+@pytest.mark.parametrize("report_requirement", ("optional", "required"))
+def test_v2_combined_failure_order_and_shared_detail_facts(
+    tmp_path, detail_requirement, report_requirement
+):
+    outcome, _, receipts, report_receipt = _written_fixture(tmp_path)
+    policy = replace(
+        outcome.evidence_policy,
+        failure_details=type(outcome.evidence_policy.failure_details)(detail_requirement),
+        report=type(outcome.evidence_policy.report)(report_requirement),
+    )
+    # First check has no retained record, second had a writer fault.
+    sealed = replace(outcome.evidence, policy=policy, records=outcome.evidence.records[1:])
+    outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
+    for receipt in receipts:
+        receipt.path.unlink()
+    report_receipt.path.unlink()
+    derive = getattr(projection, "_prepare_evidence_details", None)
+    assert callable(derive), "Shared evidence detail owner mapping is not implemented."
+    details = derive(outcome, projection._prepare_structural_scope(outcome), failed_csv_refs=(2,))
+    assert details == {
+        1: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable", ("unknown",)),
+        2: _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",)),
+    }
+    # Reverse the input order; the finalizer must still emit plan order.
+    candidate = _failure_candidate(
+        outcome, dict(reversed(tuple(details.items()))), "failed", failed_csv_refs=(2,)
+    )
+    diagnostics = candidate["command"]["diagnostics"]
+    assert [(d["code"], d["resource_name"]) for d in diagnostics] == [
+        ("RC_EVIDENCE_DETAIL_UNAVAILABLE", "check-1"),
+        ("RC_EVIDENCE_DETAIL_PUBLICATION_FAILED", "check-2"),
+        ("RC_EVIDENCE_REPORT_PUBLICATION_FAILED", None),
+    ]
+    assert [d["severity"] for d in diagnostics] == [
+        "error" if detail_requirement == "required" else "warning",
+        "error" if detail_requirement == "required" else "warning",
+        "error" if report_requirement == "required" else "warning",
+    ]
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["command"]["exit_code"] == (
+        3 if "required" in (detail_requirement, report_requirement) else 1
+    )
+    assert candidate["diagnostics"] == []
+    assert candidate["evidence"]["detail_status_counts"] == {
+        **_COUNTS, "unavailable": 1, "failed": 1
+    }
+    assert len(candidate["artifact_refs"]) == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("coverage", ("complete", "truncated", "unknown"))
+def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_path, coverage):
+    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
+    record = outcome.evidence.records[0]
+    record = replace(
+        record,
+        detail=replace(record.detail, coverage=_EvidenceCoverage(coverage)),
+    )
+    # Coverage changes no bytes in the CSV; the typed owner alone establishes it.
+    sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
+    outcome = replace(outcome, evidence=sealed)
+    derive = getattr(projection, "_prepare_evidence_details", None)
+    assert callable(derive), "Shared evidence detail owner mapping is not implemented."
+    details = derive(outcome, projection._prepare_structural_scope(outcome))
+    assert details[1] == _ReportDetail("written", coverage, 1, total_known=True)
+    candidate = _written_candidate(outcome, details, receipts, None)
+    detail = candidate["contract_results"][0]["check_results"][0]["evidence"]
+    assert detail["coverage"] == coverage
+    assert detail["reason_code"] is None
+    assert detail["omissions"] == []
+    assert candidate["command"]["exit_code"] == 1
