@@ -108,7 +108,29 @@ jobs:
                   raise OSError("identity lost")
               path.unlink()
               check(not path.exists())
-          with tempfile.TemporaryDirectory(dir=Path.cwd().resolve()) as td:
+          if os.name == "nt":
+              # Preserve the original workspace-root case as its own observation.
+              with tempfile.TemporaryDirectory(dir=Path.cwd().resolve()) as raw:
+                  workspace_parent = Path(raw).resolve() / "acl-parent"
+                  workspace_parent.mkdir()
+                  subprocess.run(["icacls",str(workspace_parent),"/grant","*S-1-1-0:(OI)(CI)RX"],check=True,capture_output=True,timeout=15)
+                  candidate=workspace_parent/("run-"+"9"*32)
+                  try:
+                      _check_scratch_base(workspace_parent)
+                  except RuntimeError:
+                      refused(lambda: new_private(candidate))
+                      check(not candidate.exists())
+                      print("WORKSPACE_PARENT_REFUSED_BEFORE_CREATION")
+                      # Synthetic runner directory only; inspect inherited grants for cause.
+                      print(subprocess.run(["icacls",str(workspace_parent)],check=True,capture_output=True,text=True,timeout=15).stdout)
+                  else:
+                      wi=new_private(candidate)
+                      publish(candidate,wi,"check-1.csv",b"int:1\n")
+                      print("WORKSPACE_PARENT_VERIFIED")
+          # Controlled positive fixture follows existing scratch test's system-temp location.
+          # The workspace result above is not erased or treated as a positive proof.
+          probe_root=Path(tempfile.gettempdir()).resolve() if os.name=="nt" else Path.cwd().resolve()
+          with tempfile.TemporaryDirectory(dir=probe_root) as td:
               base = Path(td).resolve()
               # Actual inherited ACL controls, empty directory hardened before content.
               parent = base / "acl-parent"
@@ -132,6 +154,14 @@ jobs:
               publish(protected,pid,"check-1.csv",b"int:12\n")
               refused(lambda: new_private(protected))
               print("PASS inherited ACL, exclusive directory, pre/post write privacy")
+              if os.name=="nt":
+                  # Actual broad DELETE_CHILD grant, not a mocked denial.
+                  subprocess.run(["icacls",str(parent),"/grant","*S-1-1-0:(DC)"],check=True,capture_output=True,timeout=15)
+                  denied=parent/("run-"+"b"*32)
+                  refused(lambda: new_private(denied))
+                  check(not denied.exists())
+                  check((protected/"check-1.csv").read_bytes()==b"int:12\n")
+                  print("PASS broad parent mutation grant refused")
               # Same root, distinct root, nested root; each invocation owns only its bundle.
               for i, mode in enumerate(("same","distinct","nested")):
                   home=base/mode
@@ -202,6 +232,52 @@ jobs:
                   check(nextdest.final_path.read_bytes()==before and (crash/".stage").exists())
                   check(_check_private_scratch(crash)==crashid)
                   print("PASS abrupt exit leaves only unreferenced residue")
+              # Concurrent independent bundles, ordered pointer replacement.
+              from concurrent.futures import ThreadPoolExecutor
+              from threading import Barrier
+              from recon_core.artifacts.run_result_writer import _ResultPublicationError
+              concurrent=base/"concurrent"
+              concurrent.mkdir()
+              namespace=concurrent/"evidence"
+              namespace.mkdir()
+              gate=Barrier(2)
+              def worker(n):
+                  bid_path=namespace/("run-"+str(n)*32)
+                  bid=new_private(bid_path)
+                  destination=_prepare_result_destination(concurrent)
+                  fid=publish(bid_path,bid,"check-1.csv",b"int:9\n")
+                  gate.wait(timeout=20)
+                  try:
+                      _publish_result(destination,{"invocation_id":bid_path.name,"ref":bid_path.name+"/check-1.csv"})
+                  except _ResultPublicationError:
+                      return bid_path, fid, False
+                  return bid_path, fid, True
+              with ThreadPoolExecutor(max_workers=2) as pool:
+                  outcomes=list(pool.map(worker,(1,2)))
+              import json
+              snapshot=json.loads((concurrent/"run_results.json").read_text())
+              successes={p.name for p,_,ok in outcomes if ok}
+              check(snapshot["invocation_id"] in successes)
+              check(snapshot["ref"]==snapshot["invocation_id"]+"/check-1.csv")
+              for p, fid, _ in outcomes:
+                  check(file_id(p/"check-1.csv")==fid)
+              print("PASS concurrent invocations and single matching JSON pointer")
+              # Inject JSON serialization fault after committed CSV; no new JSON ref.
+              failed=base/"failed-json"
+              failed.mkdir()
+              fe=failed/"evidence"
+              fe.mkdir()
+              fb=fe/("run-"+"f"*32)
+              fbid=new_private(fb)
+              ff=fb/"check-1.csv"
+              ffile=publish(fb,fbid,ff.name,b"int:1\n")
+              d=_prepare_result_destination(failed)
+              refused(lambda: _publish_result(d,{"invalid":object()}))
+              check(not d.final_path.exists())
+              check(not tuple(failed.glob(".run_results.*.tmp")))
+              remove_known(fb,fbid,ff,ffile)
+              fb.rmdir()
+              print("PASS actual JSON serialization failure and owned cleanup")
               # Existing symlink or junction detection covered by maintained M8.3 suite.
           print("PROBE_ASSERTIONS", count)
           PY
