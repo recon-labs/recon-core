@@ -48,19 +48,33 @@ def ensure_safe_artifact_write(output_path: Path, *, overwrite: bool) -> None:
 
 def _matching_artifact_entries(output_path: Path) -> tuple[Path, ...]:
     """Find the reserved name and reject alternate case spellings."""
-    matching_paths = tuple(
-        entry
-        for entry in output_path.parent.iterdir()
-        if entry.name.casefold() == output_path.name.casefold()
-    )
-    case_collisions = tuple(entry for entry in matching_paths if entry.name != output_path.name)
-    if case_collisions:
-        colliding_names = ", ".join(path.name for path in case_collisions)
-        raise FileExistsError(
-            f"Artifact filename {output_path.name} has a case-insensitive collision "
-            f"with existing artifact {colliding_names} under {output_path.parent}."
-        )
-    return matching_paths
+    return _matching_artifact_entries_batch(output_path.parent, (output_path.name,))[
+        output_path.name
+    ]
+
+
+def _matching_artifact_entries_batch(
+    directory: Path, names: tuple[str, ...]
+) -> dict[str, tuple[Path, ...]]:
+    """Apply the existing case-collision guard with one directory enumeration."""
+    folded = {name.casefold(): name for name in names}
+    if len(folded) != len(names):
+        raise ValueError("Duplicate reserved artifact names.")
+    matches: dict[str, list[Path]] = {name: [] for name in names}
+    for entry in directory.iterdir():
+        reserved = folded.get(entry.name.casefold())
+        if reserved is not None:
+            matches[reserved].append(entry)
+
+    for name, entries in matches.items():
+        case_collisions = tuple(entry for entry in entries if entry.name != name)
+        if case_collisions:
+            colliding_names = ", ".join(path.name for path in case_collisions)
+            raise FileExistsError(
+                f"Artifact filename {name} has a case-insensitive collision "
+                f"with existing artifact {colliding_names} under {directory}."
+            )
+    return {name: tuple(entries) for name, entries in matches.items()}
 
 
 def _is_redirect(info: stat_result) -> bool:

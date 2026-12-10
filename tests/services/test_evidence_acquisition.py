@@ -33,6 +33,7 @@ from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic
 from recon_core.evidence._budget import _CheckEvidenceBudget, _TransportReservation
 from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._html_report import _report_fragments, _ReportDetail
 from recon_core.evidence._models import (
     _EvidenceCoverage,
     _FailureDetail,
@@ -46,7 +47,9 @@ from recon_core.services import RunService
 from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services._run_result_projection import (
+    _prepare_report_view,
     _prepare_run_envelope,
+    _prepare_structural_scope,
     _project_comparison_facts,
 )
 from recon_core.services.results import ExitCategory
@@ -669,6 +672,24 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         assert outcome.evidence is not None
         assert tuple(record.check_ref for record in outcome.evidence.records) == (1, 11)
         assert tuple(_project_comparison_facts(outcome)) == (1, 11)
+        scope = _prepare_structural_scope(outcome)
+        view = _prepare_report_view(
+            outcome,
+            scope,
+            {
+                ref: (
+                    _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                    if ref in (1, 11)
+                    else _ReportDetail("skipped", "not_applicable", 0, "not_executed")
+                )
+                for ref in range(1, 12)
+            },
+        )
+        html = b"".join(_report_fragments(view)).decode("utf-8")
+        assert html.count("Full admitted scope compared.") == 2
+        assert html.count("Comparison not executed; effective policy not applied.") == 9
+        assert "private-close-canary" not in html
+        assert "RC_ADAPTER_CLOSE_FAILED" in html
         assert all(record.detail.units for record in outcome.evidence.records)
         contracts = {
             contract.contract_name: contract for contract in outcome.run_result.contract_results
@@ -1403,17 +1424,29 @@ def test_cumulative_transport_charges_discarded_candidates(
 
 
 @pytest.mark.parametrize("authorized", ("keys", "counts", "aggregates", "differences"))
+@pytest.mark.parametrize("report_enabled", (False, True))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.regression_capture("run-result-projection-privacy")
 def test_independent_data_class_authorization_in_sealed_evidence(
-    project: Path, authorized: str
+    project: Path, authorized: str, report_enabled: bool
 ) -> None:
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
-    outcome = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "data-classes": [authorized]}
+    if report_enabled:
+        config = project / "recon_project.yml"
+        config.write_text(
+            config.read_text(encoding="utf-8")
+            + f"evidence: {{report: optional, failure-details: optional, "
+            f"data-classes: [{authorized}]}}\n",
+            encoding="utf-8",
         )
-    )
+        outcome = service._execute_invocation(publication_required=True)
+    else:
+        outcome = service._execute_invocation(
+            evidence_policy=_parse_evidence_policy(
+                {"failure-details": "optional", "data-classes": [authorized]}
+            )
+        )
     assert outcome.run_result is not None and baseline.run_result is not None
     assert outcome.run_result.contract_results == baseline.run_result.contract_results
     assert outcome.evidence is not None
@@ -1446,6 +1479,25 @@ def test_independent_data_class_authorization_in_sealed_evidence(
     with pytest.raises(FrozenInstanceError):
         records[0].detail.units = ()  # type: ignore[misc]
     assert "private-canary" not in repr(outcome)
+    if report_enabled:
+        # Retained values are not committed receipts. Exercise the structural report
+        # without pretending that any CSV has been published.
+        view = _prepare_report_view(
+            outcome,
+            _prepare_structural_scope(outcome),
+            {
+                ref: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                for ref in range(1, 10)
+            },
+        )
+        html = b"".join(_report_fragments(view)).decode("utf-8")
+        assert html.count("Full admitted scope compared.") == 9
+        assert "private-canary" not in html
+        assert "customer_id" not in html
+        assert "qa.source_customers" not in html
+        assert "qa.target_customers" not in html
+        assert str(project) not in html
+        assert ".csv" not in html
 
 
 @pytest.mark.parametrize(
@@ -1578,6 +1630,28 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
     assert outcome.scope_facts.complete is True
     assert tuple(_project_comparison_facts(outcome)) == (1, 2, 3, 5)
     assert checks[3]._comparison_facts is None
+    scope = _prepare_structural_scope(outcome)
+    view = _prepare_report_view(
+        outcome,
+        scope,
+        {
+            1: _ReportDetail("skipped", "not_applicable", 0, "not_failed"),
+            2: _ReportDetail("skipped", "not_applicable", 0, "not_failed"),
+            3: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable"),
+            4: _ReportDetail("skipped", "not_applicable", 0, "not_executed"),
+            5: _ReportDetail("unavailable", "unknown", None, "budget_limited"),
+        },
+    )
+    assert view.attention_refs == (3, 4, 5)
+    assert view.contracts[0].checks[3].blockers == (3,)
+    assert view.contracts[0].checks[3].comparison == (
+        "Comparison not executed; effective policy not applied.",
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert "BLOCKED" in html
+    assert 'href="#check-3">Check 3</a>' in html
+    assert "Comparison not executed; effective policy not applied." in html
+    assert "private-canary" not in html
     assert outcome.execution_facts.attempted_check_count == 4
     assert observed == ["duplicate_source_keys"]
     records = outcome.evidence.records
@@ -1589,13 +1663,16 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
 
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 @pytest.mark.parametrize("fault", ("none", "malformed", "native_error"))
+@pytest.mark.parametrize("report_enabled", (False, True))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.regression_capture("run-result-projection-privacy")
 def test_private_evidence_actual_cli_and_committed_v1_privacy(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     requirement: str,
     fault: str,
+    report_enabled: bool,
 ) -> None:
     """Exercise actual configured acquisition through the CLI and existing v1 writer."""
     caplog.set_level("DEBUG")
@@ -1603,13 +1680,15 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
         conn.execute("update qa.source_customers set revenue=12345678901234567 where customer_id=3")
     before = (project / "warehouse.duckdb").read_bytes()
-    policy = _parse_evidence_policy({"failure-details": requirement})
+    report_policy = requirement if report_enabled else "disabled"
+    policy = _parse_evidence_policy({"failure-details": requirement, "report": report_policy})
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
     assert baseline.run_result is not None
     config = project / "recon_project.yml"
     config.write_text(
-        config.read_text(encoding="utf-8") + f"evidence: {{failure-details: {requirement}}}\n",
+        config.read_text(encoding="utf-8")
+        + f"evidence: {{failure-details: {requirement}, report: {report_policy}}}\n",
         encoding="utf-8",
     )
     invoke = RunService._execute_invocation
@@ -1734,6 +1813,29 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         repr(outcome.evidence.records),
         caplog.text,
     )
+    if report_enabled:
+        scope = _prepare_structural_scope(outcome)
+        details = {
+            ref: (
+                _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                if check.executed and check.status is CheckStatus.FAIL
+                else _ReportDetail(
+                    "skipped",
+                    "not_applicable",
+                    0,
+                    "not_failed" if check.executed else "not_executed",
+                )
+            )
+            for ref, check in enumerate(checks, 1)
+        }
+        html = b"".join(_report_fragments(_prepare_report_view(outcome, scope, details))).decode(
+            "utf-8"
+        )
+        assert "Full admitted scope compared." in html
+        assert ".csv" not in html
+        if fault == "native_error":
+            assert "RC_ADAPTER_QUERY_FAILED" in html
+        surfaces += (html,)
     for surface in surfaces:
         for canary in (
             "private-canary",
@@ -2035,6 +2137,19 @@ def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
     for fact in facts.values():
         assert fact.tolerance_mode == "absolute_explicit"
         assert fact.numeric_tolerance_evaluated is (not null_only)
+    view = _prepare_report_view(
+        outcome,
+        _prepare_structural_scope(outcome),
+        {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in (1, 2)},
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert html.count("Resolved explicit absolute tolerance.") == 2
+    expected = (
+        "Numeric tolerance not evaluated on this branch."
+        if null_only
+        else "Numeric tolerance evaluated."
+    )
+    assert html.count(expected) == 2
 
 
 @pytest.mark.parametrize(
@@ -2089,3 +2204,70 @@ def test_report_rejects_unconfirmed_comparison_facts(
         assert tuple(facts) == tuple(range(2, 10))
     else:
         assert facts == {}
+    scope = _prepare_structural_scope(outcome)
+    details = {
+        record["check_ref"]: _ReportDetail("disabled", "not_applicable", 0)
+        for contract in scope["contract_results"] or ()
+        for record in contract["check_results"]
+    }
+    view = _prepare_report_view(outcome, scope, details)
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert "private-canary" not in html
+    assert html.count("Full admitted scope compared.") == len(facts)
+    if view.contracts:
+        assert "Comparison facts not confirmed; effective policy unknown." in html
+    else:
+        assert "Check records unavailable." in html
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_attention_and_check_details_share_owner_facts(project: Path) -> None:
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {report: optional}\n",
+        encoding="utf-8",
+    )
+    before = (project / "warehouse.duckdb").read_bytes()
+    outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
+    scope = _prepare_structural_scope(outcome)
+    view = _prepare_report_view(
+        outcome,
+        scope,
+        {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in range(1, 10)},
+    )
+    assert view.attention_refs == tuple(range(1, 10))
+    expected = {
+        "row_count_diff": "Row counts differ.",
+        "null_source_keys": "Source contains null grain identity components.",
+        "null_target_keys": "Target contains null grain identity components.",
+        "duplicate_source_keys": "Source contains duplicate non-null grain identities.",
+        "duplicate_target_keys": "Target contains duplicate non-null grain identities.",
+        "missing_keys": "Non-null source identities are missing from the target.",
+        "extra_keys": "Non-null target identities are missing from the source.",
+        "sum_diff": "Scalar SUM comparison found a mismatch.",
+        "grouped_aggregate_diff": "Grouped SUM comparison found a mismatch.",
+    }
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    for check in view.contracts[0].checks:
+        assert check.family is not None
+        explanation = expected[check.family]
+        assert check.explanation == explanation
+        assert html.count(explanation) == 3
+        assert "Full admitted scope compared." in check.comparison
+        assert "No sampling applied." in check.comparison
+        assert "No incremental window applied." in check.comparison
+        assert "No normalization applied." in check.comparison
+    assert html.count("Identity: verified grain; CDC not applied.") == 6
+    assert html.count("Identity: no row identity; CDC not applied.") == 3
+    assert html.count("Default zero absolute tolerance.") == 2
+    assert html.count("Numeric tolerance evaluated.") == 2
+    assert "Exact comparison; no tolerance applied." in html
+    assert "private-canary" not in html
+    assert "customer_id" not in html
+    assert "qa.source_customers" not in html
+    assert "qa.target_customers" not in html
+    assert str(project) not in html
+    assert str(project / "warehouse.duckdb") not in html
+    assert outcome.evidence is None
+    assert (project / "warehouse.duckdb").read_bytes() == before

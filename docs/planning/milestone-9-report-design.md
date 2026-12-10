@@ -1,6 +1,6 @@
 # Local evidence report
 
-Status: accepted report presentation and behavior requirements. The report is not yet implemented.
+Status: accepted presentation and behavior requirements; implemented renderer visually approved and locked. Production publication and milestone acceptance remain pending.
 
 ## Purpose and scope
 
@@ -150,3 +150,69 @@ Release acceptance requires measured acquisition and publication proof, the
 complete evidence acceptance matrix, actual generated-output tests, relevant
 standard/native CI, browser review and cumulative review-fix. The accepted
 presentation requirements do not by themselves prove the runtime implementation.
+
+
+## Maintainer-approved implemented design - 2026-12-10
+
+The maintainer explicitly approved the demonstrated actual HTML report
+design on 2026-12-10 and authorized locking it according to the existing
+design-change protocol and continuing implementation. This closes the
+mandatory interim B2 visual approval checkpoint. The approval is for
+report format 1 and the exact demonstrated renderer, not for incomplete
+publication behavior, a milestone release, or later material design
+changes.
+
+Approved renderer revision: `22932c971fa66f8bc428c94a6a149e5198f431f6`.
+Renderer blob: `8afe3ab61b05a370988ed9ad2d43f4ef400d1d78`.
+[Actual generated browser verification](https://github.com/recon-labs/recon-core/actions/runs/48614426777)
+(job 149395252211, artifact 16437024784). The review fixture ran real
+synthetic DuckDB comparisons (nine planned, seven executed, five pass,
+two fail, two blocked) and canonical CSV fixture encoding, with
+verified filesystem references. Generated report SHA-256:
+`66ba0db51787aca73c533362d32118b14db8cedacafbe973665d5e8b96c3a3ef`.
+Chromium 159.0.8154.6, Ubuntu 22.04; 1280x960 and 390x844 CSS-pixel
+viewports, 18 screenshots including overview, attention, all checks,
+expanded details, evidence, long identifiers, empty/error and print
+preview. Actual file links resolved; no external HTTP requests; no
+document overflow at either width; native keyboard toggling and visible
+focus; representative text contrast at least 6.45:1. The initial
+overflow was reproduced and corrected before approval. Temporary
+screenshots remain outside tracked product paths. The version-controlled
+synthetic reference remains the original design reference, not a
+substitute for the generated-output and browser proof.
+
+The approved presentation is a restrained light, single-column page
+with system fonts, compact overview metrics, neutral bordered sections,
+text-labelled statuses with redundant color, section navigation,
+attention-first failure and blocker visibility, loaded-order check
+tables and native expandable details (attention details open by
+default), verified CSV navigation, explicit scope limitations and
+provenance. At narrow widths the overview reflows, metadata stacks,
+long text wraps, and only tables may scroll horizontally. Preserve
+keyboard focus, useful contrast, readable print treatment and offline
+operation. Technical diagnostic messages are retained; no raw
+comparison values are introduced in HTML.
+
+**Design locked:** H1-H12, RH01-RH11 and the durable change-control
+rules above govern the demonstrated design. Retain
+`tests/evidence/test_html_report.py::test_report_matches_approved_structure`,
+`::test_report_has_accessible_semantic_structure`,
+`::test_report_is_offline_and_uses_only_projection`,
+`::test_report_renders_only_safe_verified_links` and the remaining
+report, owner-fact and privacy regressions; carry forward
+`local-evidence-report-structure`,
+`local-evidence-receipt-and-namespace-lifecycle` and
+`run-result-projection-privacy` capture records. The digest and revision
+identify evidence, not a byte-for-byte or pixel-frozen future output
+requirement. Necessary contract-preserving fixes remain subject to
+review-fix and relevant validation. Material changes to hierarchy,
+usability, privacy, format, semantics or dependencies require the
+documented necessity, alternatives, impact and explicit maintainer
+approval specified above; update affected contract/ADR/reference and
+capture mapping only after authorization. No new governance service.
+
+Repeat generated-output browser and integrated receipt/privacy proof
+after B3 as required for B4 acceptance. Review CSV writes above are
+fixture writes, not production writer commit evidence. Full publication,
+integration and supported-platform matrix remain pending. This approval
+does not close their deferred carryover gates.
