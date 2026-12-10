@@ -1,7 +1,7 @@
 """In-memory result models for the first check-engine boundary."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Self, TypedDict
 
@@ -157,6 +157,28 @@ _AGGREGATE_PRECEDENCE = (
 )
 
 
+class _ComparisonTolerance(StrEnum):
+    EXACT = "exact"
+    ABSOLUTE_EXPLICIT = "absolute_explicit"
+    ABSOLUTE_DEFAULT = "absolute_default"
+
+
+@dataclass(frozen=True, slots=True)
+class _ComparisonFacts:
+    """Private categories only; no comparison operands or authored policy values."""
+
+    family: str
+    identity_kind: str
+    null_rule: str
+    tolerance_mode: _ComparisonTolerance | None
+    numeric_tolerance_evaluated: bool | None
+    grouping_applied: bool
+    full_admitted_scope: bool = True
+    sampling_applied: bool = False
+    window_applied: bool = False
+    normalization_applied: bool = False
+
+
 @dataclass(frozen=True, slots=True)
 class CheckResult:
     """In-memory outcome for one compiled check."""
@@ -184,6 +206,9 @@ class CheckResult:
     artifact_refs: tuple[object, ...] = ()
     sink_refs: tuple[object, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
+    _comparison_facts: _ComparisonFacts | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         self._validate_status_execution()

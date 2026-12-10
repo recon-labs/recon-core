@@ -46,7 +46,7 @@ from recon_core.check_engine.execution_support import (
     strict_int,
 )
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
-from recon_core.check_engine.result_metadata import identity_label
+from recon_core.check_engine.result_metadata import _attest_comparison, identity_label
 from recon_core.check_engine.scan_budget import ScanBudgetDecision
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
@@ -297,7 +297,7 @@ def _evaluate_key_safety(
             evidence.record(check, detail)
     diagnostics = diagnostics + scan_budget_decision.diagnostics
 
-    return CheckResult(
+    result = CheckResult(
         check_id=check.id,
         name=check.name,
         check_type=check.check_type,
@@ -309,6 +309,7 @@ def _evaluate_key_safety(
         failure_count=parsed_result,
         diagnostics=diagnostics,
     )
+    return _attest_comparison(result) if bound and parsed_result >= 0 else result
 
 
 def is_supported_key_safety_plan_shape(

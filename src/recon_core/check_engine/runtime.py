@@ -222,6 +222,7 @@ def _aggregate_execution_result(
         adapter,
         renderer=renderer,
         tolerance=admission.tolerance,
+        tolerance_mode=admission.tolerance_mode,
         decision=decision,
         connections_by_name=execution_context.connections_by_name,
         bound_runner=getattr(execution_context, "_bound_runner", None),

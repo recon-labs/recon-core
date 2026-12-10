@@ -33,7 +33,8 @@ from recon_core.check_engine.execution_support import (
     error_result,
     not_executable_result,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonFacts
+from recon_core.check_engine.result_metadata import _replace_comparison_diagnostics
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
 from recon_core.config._evidence_policy import _EvidencePolicy
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
@@ -145,6 +146,7 @@ class _ProjectBoundRunner:
         control: _RunControl | None = None,
         execution_ledger: _ExecutionLedger | None = None,
         evidence_owner: _EvidenceHandoff | None = None,
+        report_facts_enabled: bool = False,
     ) -> None:
         self._root = project_root
         self._connections = deepcopy(dict(connections))
@@ -153,6 +155,7 @@ class _ProjectBoundRunner:
         self._resource_facts = resource_facts
         self._control = control
         self._evidence_owner = evidence_owner
+        self._report_facts_enabled = report_facts_enabled
         self._execution_ledger = (
             execution_ledger if execution_ledger is not None else _ExecutionLedger()
         )
@@ -188,6 +191,22 @@ class _ProjectBoundRunner:
             and (self._control is None or self._control.observe() is None)
         ):
             self._evidence_owner.confirm(check, result)
+        comparison = result._comparison_facts
+        if (
+            self._report_facts_enabled
+            and facts.admission is _NativeAdmission.VERIFIED
+            and facts.cleanup_status is _CleanupStatus.COMPLETED
+            and type(result) is CheckResult
+            and result.check_id == check.id
+            and result.check_type == check.check_type
+            and result.contract_name == check.contract_name
+            and result.executed is True
+            and result.status in (CheckStatus.PASS, CheckStatus.FAIL)
+            and type(comparison) is _ComparisonFacts
+        ):
+            self._resource_facts[check.id] = replace(
+                facts, confirmed_comparison=(result, comparison)
+            )
         return result
 
     def _run_bound_check(
@@ -416,9 +435,8 @@ class _ProjectBoundRunner:
                 ),
             )
         if session.advisories:
-            result = replace(
-                result,
-                diagnostics=result.diagnostics + tuple(attribute(d) for d in session.advisories),
+            result = _replace_comparison_diagnostics(
+                result, result.diagnostics + tuple(attribute(d) for d in session.advisories)
             )
         if not cleanup:
             return result

@@ -45,7 +45,10 @@ from recon_core.evidence._retention import _retain_check_detail, _RetentionReaso
 from recon_core.services import RunService
 from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import _InvocationOutcome
-from recon_core.services._run_result_projection import _prepare_run_envelope
+from recon_core.services._run_result_projection import (
+    _prepare_run_envelope,
+    _project_comparison_facts,
+)
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _all_key_safety_checks,
@@ -649,18 +652,23 @@ def test_evidence_cleanup_uncertainty_isolates_database(
             raise _ScratchError()
         original_cleanup(scratch, native_closed=native_closed)
 
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: optional, failure-details: optional}\n",
+        encoding="utf-8",
+    )
     try:
         with monkeypatch.context() as patch:
             patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
             patch.setattr(_CheckScratch, "cleanup", cleanup)
-            outcome = RunService(start_path=project)._execute_invocation(
-                evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
-            )
+            outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
         assert outcome.run_result is not None
         assert outcome.scope_facts.complete is True
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
         assert outcome.evidence is not None
         assert tuple(record.check_ref for record in outcome.evidence.records) == (1, 11)
+        assert tuple(_project_comparison_facts(outcome)) == (1, 11)
         assert all(record.detail.units for record in outcome.evidence.records)
         contracts = {
             contract.contract_name: contract for contract in outcome.run_result.contract_results
@@ -1550,11 +1558,13 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         return acquire(session, *args, **kwargs)
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe)
-    outcome = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "limits": {"rows-per-run": 1}}
-        )
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: optional, failure-details: optional, limits: {rows-per-run: 1}}\n",
+        encoding="utf-8",
     )
+    outcome = service._execute_invocation(publication_required=True)
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.run_result.contract_results == baseline.run_result.contract_results
     checks = outcome.run_result.contract_results[0].check_results
@@ -1566,6 +1576,8 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         CheckStatus.FAIL,
     )
     assert outcome.scope_facts.complete is True
+    assert tuple(_project_comparison_facts(outcome)) == (1, 2, 3, 5)
+    assert checks[3]._comparison_facts is None
     assert outcome.execution_facts.attempted_check_count == 4
     assert observed == ["duplicate_source_keys"]
     records = outcome.evidence.records
@@ -1922,3 +1934,158 @@ def test_configured_native_evidence_modes(
     assert (project / "warehouse.duckdb").read_bytes() == before
     assert not (project / "reports").exists()
     assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ("", False),
+        ("evidence: {report: optional}\n", True),
+        ("evidence: {report: required, failure-details: optional}\n", True),
+        ("evidence: {mode: terminal_only}\n", False),
+    ],
+)
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_report_uses_confirmed_execution_metadata(
+    project: Path, monkeypatch: pytest.MonkeyPatch, settings: str, expected: bool
+) -> None:
+    reads: list[str] = []
+    reader = binding._OwnedDuckDbSession._verified_reader
+
+    def observe(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        reads.append(scope.operation)
+        return reader(session, lease, scope, query, describe=describe)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", observe)
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None
+    baseline_reads = tuple(reads)
+    reads.clear()
+    config = project / "recon_project.yml"
+    config.write_text(config.read_text(encoding="utf-8") + settings, encoding="utf-8")
+    before = (project / "warehouse.duckdb").read_bytes()
+    outcome = service._execute_invocation(publication_required=True)
+    assert outcome.scope_facts.complete is True and outcome.run_result is not None
+    checks = outcome.run_result.contract_results[0].check_results
+    assert checks == baseline.run_result.contract_results[0].check_results
+    assert all(check.status is CheckStatus.FAIL for check in checks)
+    if "failure-details" not in settings:
+        assert outcome.evidence is None
+        assert tuple(reads) == baseline_reads
+    facts = _project_comparison_facts(outcome)
+    if not expected:
+        assert facts == {}
+    else:
+        assert tuple(facts) == tuple(range(1, 10))
+        for ordinal, check in enumerate(checks, 1):
+            fact = facts[ordinal]
+            assert fact.family == check.check_type
+            assert fact.identity_kind == ("grain" if 2 <= ordinal <= 7 else "none")
+            assert fact.full_admitted_scope is True
+            assert fact.sampling_applied is False
+            assert fact.window_applied is False
+            assert fact.normalization_applied is False
+            assert fact.grouping_applied is (ordinal == 9)
+            assert check._comparison_facts is fact
+            assert replace(check)._comparison_facts is None
+            assert "_comparison_facts" not in check.to_dict()
+        assert facts[1].tolerance_mode == "exact"
+        assert all(facts[i].tolerance_mode is None for i in range(2, 8))
+        assert facts[8].tolerance_mode == facts[9].tolerance_mode == "absolute_default"
+        assert facts[8].numeric_tolerance_evaluated is True
+        assert facts[9].numeric_tolerance_evaluated is True
+        assert "private-canary" not in repr(facts)
+        assert "customer_id" not in repr(facts)
+    assert (project / "warehouse.duckdb").read_bytes() == before
+    snapshot = _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
+    assert "_comparison_facts" not in json.dumps(snapshot)
+    assert "absolute_default" not in json.dumps(snapshot)
+
+
+@pytest.mark.parametrize("null_only", (False, True))
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
+    project: Path, null_only: bool
+) -> None:
+    scalar, grouped = _aggregate(grouped=False), _aggregate(grouped=True)
+    for check in (scalar, grouped):
+        check["tolerance"] = {"type": "absolute", "value": 0}
+    write_compiled_checks(project, checks=[scalar, grouped])
+    if null_only:
+        with _duckdb_module().connect(str(project / "warehouse.duckdb")) as conn:
+            for side in ("source", "target"):
+                conn.execute(f"update qa.{side}_customers set revenue=null")
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {report: optional}\n",
+        encoding="utf-8",
+    )
+    outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
+    assert outcome.scope_facts.complete is True
+    facts = _project_comparison_facts(outcome)
+    assert tuple(facts) == (1, 2)
+    for fact in facts.values():
+        assert fact.tolerance_mode == "absolute_explicit"
+        assert fact.numeric_tolerance_evaluated is (not null_only)
+
+
+@pytest.mark.parametrize(
+    "mutation", ("clone", "copied_proof", "replaced_proof", "foreign_run", "custom_engine")
+)
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_report_rejects_unconfirmed_comparison_facts(
+    project: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {report: optional}\n",
+        encoding="utf-8",
+    )
+    run = CheckEngine.run
+
+    def altered(engine: CheckEngine, *args: Any, **kwargs: Any) -> RunResult:
+        result = run(engine, *args, **kwargs)
+        if mutation == "foreign_run":
+            return replace(result, run_id="run-" + "f" * 32)
+        contract = result.contract_results[0]
+        checks = contract.check_results
+        first = checks[0]
+        proof = first._comparison_facts
+        assert proof is not None
+        if mutation == "replaced_proof":
+            # Simulate a corrupted private carrier, not a hostile-process security boundary.
+            object.__setattr__(
+                first, "_comparison_facts", replace(proof, null_rule="private-canary")
+            )
+            return result
+        clone = replace(first)
+        if mutation == "copied_proof":
+            object.__setattr__(clone, "_comparison_facts", proof)
+        return replace(
+            result,
+            contract_results=(replace(contract, check_results=(clone, *checks[1:])),),
+        )
+
+    class DelegatingEngine(CheckEngine):
+        pass
+
+    if mutation != "custom_engine":
+        monkeypatch.setattr(CheckEngine, "run", altered)
+    service = RunService(
+        start_path=project, engine=DelegatingEngine() if mutation == "custom_engine" else None
+    )
+    outcome = service._execute_invocation(publication_required=True)
+    facts = _project_comparison_facts(outcome)
+    if mutation in ("clone", "copied_proof", "replaced_proof"):
+        assert outcome.scope_facts.complete is True
+        assert tuple(facts) == tuple(range(2, 10))
+    else:
+        assert facts == {}

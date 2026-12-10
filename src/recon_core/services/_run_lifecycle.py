@@ -10,9 +10,11 @@ from recon_core.artifacts import LoadedCompiledChecksArtifact
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import (
     CheckReason,
+    CheckResult,
     CheckStatus,
     RunResult,
     RunStatus,
+    _ComparisonFacts,
     aggregate_check_status,
     aggregate_contract_status,
 )
@@ -209,6 +211,9 @@ class _CheckResourceFacts:
     native: _NativeResourceFacts | None = None
     adapter_type: str | None = None
     cleanup_status: _CleanupStatus | None = None
+    confirmed_comparison: tuple[CheckResult, _ComparisonFacts] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -122,6 +122,9 @@ captures:
     severity: P2
     current_tests:
       - tests/services/test_run_result_projection.py::test_projection_uses_plan_identity_and_structural_counts
+      - tests/services/test_evidence_acquisition.py::test_report_uses_confirmed_execution_metadata
+      - tests/services/test_evidence_acquisition.py::test_report_attests_explicit_tolerance_and_actual_numeric_branch
+      - tests/services/test_evidence_acquisition.py::test_report_rejects_unconfirmed_comparison_facts
       - tests/services/test_run_result_projection.py::test_prepared_envelope_uses_owned_lifecycle_and_reserved_references
       - tests/services/test_run_result_projection.py::test_prepared_envelope_rejects_invalid_lifecycle_metadata
       - tests/services/test_run_result_projection.py::test_prepared_envelope_preserves_sealed_stop_without_inventing_scope
