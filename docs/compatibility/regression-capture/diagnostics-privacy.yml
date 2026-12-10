@@ -181,6 +181,13 @@ captures:
     current_tests:
       - tests/config/test_evidence_policy.py::test_invalid_private_policy_is_safe
       - tests/config/test_evidence_policy.py::test_public_configuration_remains_closed
+      - tests/config/test_project_config.py::test_project_evidence_policy_contract
+      - tests/config/test_project_config.py::test_project_evidence_writer_requirements
+      - tests/config/test_project_config.py::test_project_evidence_class_subsets
+      - tests/config/test_project_config.py::test_project_evidence_terminal_only_and_limit_boundaries
+      - tests/config/test_project_config.py::test_project_evidence_policy_rejects_invalid_mapping
+      - tests/config/test_project_config.py::test_project_evidence_policy_rejects_invalid_limits
+      - tests/config/test_project_config.py::test_project_evidence_policy_rejects_duplicate_yaml
       - tests/config/test_evidence_policy.py::test_disabled_policy_never_authorizes_any_class
       - tests/evidence/test_evidence_encoding.py::test_tagged_text_round_trips_without_formula_leading_cells
       - tests/evidence/test_evidence_encoding.py::test_unsupported_object_does_not_invoke_value_repr
@@ -200,4 +207,5 @@ captures:
     notes: >
       Never infer permission from a value or stringify unsupported data.
       Keep tagged authored text distinct from metadata and explicit omissions.
-      Public configuration remains closed during private acquisition.
+      Public configuration is closed to undocumented settings; the documented
+      evidence mapping is the deliberate M9.2 delta.

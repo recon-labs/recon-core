@@ -282,6 +282,8 @@ path_surface_routing:
         - redaction
         - validation_defaults
         - scan_safety
+        - evidence
+        - source_target_privacy
     - path: src/recon_core/config/_execution_policy.py
       surfaces:
         - diagnostics
@@ -301,6 +303,8 @@ path_surface_routing:
         - redaction
         - validation_defaults
         - scan_safety
+        - evidence
+        - source_target_privacy
     - path: src/recon_core/adapters/duckdb/_resource_targets.py
       surfaces:
         - adapter_runtime

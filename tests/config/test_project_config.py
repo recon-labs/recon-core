@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from recon_core.config import ConfiguredPath, PathOrigin, ProjectConfig, load_project_config
+from recon_core.config._evidence_policy import _EvidenceClass
 from recon_core.diagnostics import DiagnosticSeverity
 
 
@@ -585,3 +586,218 @@ def test_scoped_resource_policy_rejects_duplicate_mode_key(tmp_path: Path) -> No
 
     assert not result.succeeded
     assert result.diagnostics[0].code == "RC_CONFIG_INVALID_PROJECT_YAML"
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        pytest.param("", id="absent"),
+        pytest.param("evidence: {}\n", id="empty"),
+        pytest.param(
+            "evidence: {mode: local_artifacts, report: disabled, failure-details: disabled}\n",
+            id="explicit-default",
+        ),
+    ],
+)
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_policy_contract(tmp_path: Path, settings: str) -> None:
+    result = load_project_config(write_project_config(tmp_path, "name: recon\n" + settings))
+    assert result.succeeded
+    assert result.config is not None
+    assert result.config.config_version == 1
+    policy = result.config._evidence_policy
+    assert policy.mode.value == "local_artifacts"
+    assert policy.report.value == policy.failure_details.value == "disabled"
+    assert tuple(item.value for item in policy.data_classes) == (
+        "keys", "counts", "aggregates", "differences",
+    )
+    assert (
+        policy.limits.rows_per_check,
+        policy.limits.rows_per_run,
+        policy.limits.bytes_per_check,
+        policy.limits.bytes_per_run,
+        policy.limits.value_bytes,
+    ) == (100, 1000, 1048576, 8388608, 4096)
+    assert not any(policy.permits(kind) for kind in _EvidenceClass)
+
+
+@pytest.mark.parametrize("report", ["disabled", "optional", "required"])
+@pytest.mark.parametrize("details", ["disabled", "optional", "required"])
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_writer_requirements(
+    tmp_path: Path, report: str, details: str
+) -> None:
+    result = load_project_config(
+        write_project_config(
+            tmp_path,
+            f"name: recon\nevidence: {{report: {report}, failure-details: {details}}}\n",
+        )
+    )
+    assert result.succeeded
+    assert result.config is not None
+    policy = result.config._evidence_policy
+    assert policy.mode.value == "local_artifacts"
+    assert policy.report.value == report
+    assert policy.failure_details.value == details
+    assert all(policy.permits(kind) == (details != "disabled") for kind in _EvidenceClass)
+
+
+@pytest.mark.parametrize("mask", range(16), ids=[f"classes-{mask:02x}" for mask in range(16)])
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_class_subsets(tmp_path: Path, mask: int) -> None:
+    canonical = ("keys", "counts", "aggregates", "differences")
+    selected = tuple(name for i, name in enumerate(canonical) if mask & (1 << i))
+    authored = ", ".join(reversed(selected))
+    requirement = "optional" if selected else "disabled"
+    result = load_project_config(
+        write_project_config(
+            tmp_path,
+            f"name: recon\nevidence: {{failure-details: {requirement}, data-classes: [{authored}]}}\n",
+        )
+    )
+    assert result.succeeded
+    assert result.config is not None
+    policy = result.config._evidence_policy
+    assert tuple(item.value for item in policy.data_classes) == selected
+    assert tuple(kind.value for kind in _EvidenceClass if policy.permits(kind)) == selected
+
+
+@pytest.mark.parametrize("limit", [1, 2**63 - 1], ids=["minimum", "maximum"])
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_terminal_only_and_limit_boundaries(
+    tmp_path: Path, limit: int
+) -> None:
+    result = load_project_config(
+        write_project_config(
+            tmp_path,
+            "name: recon\nevidence:\n  mode: terminal_only\n  limits:\n"
+            f"    rows-per-check: {limit}\n    rows-per-run: {limit}\n"
+            f"    bytes-per-check: {limit}\n    bytes-per-run: {limit}\n"
+            f"    value-bytes: {limit}\n",
+        )
+    )
+    assert result.succeeded
+    assert result.config is not None
+    policy = result.config._evidence_policy
+    assert policy.mode.value == "terminal_only"
+    assert policy.report.value == policy.failure_details.value == "disabled"
+    assert not any(policy.permits(kind) for kind in _EvidenceClass)
+    assert (
+        policy.limits.rows_per_check,
+        policy.limits.rows_per_run,
+        policy.limits.bytes_per_check,
+        policy.limits.bytes_per_run,
+        policy.limits.value_bytes,
+    ) == (limit,) * 5
+
+
+@pytest.mark.parametrize(
+    "settings,message",
+    [
+        pytest.param("null", "Evidence settings must be a mapping.", id="null"),
+        pytest.param("[]", "Evidence settings must be a mapping.", id="sequence"),
+        pytest.param("true", "Evidence settings must be a mapping.", id="boolean"),
+        pytest.param("PRIVATE_CANARY", "Evidence settings must be a mapping.", id="scalar"),
+        pytest.param("{PRIVATE_CANARY: 1}", "Unknown or invalid evidence setting.", id="unknown"),
+        pytest.param("{permissions: private}", "Unknown or invalid evidence setting.", id="permissions"),
+        pytest.param("{sink: remote}", "Unknown or invalid evidence setting.", id="sink"),
+        pytest.param("{mode: table_sink}", "Invalid evidence setting value.", id="mode"),
+        pytest.param("{report: true}", "Invalid evidence setting value.", id="report-bool"),
+        pytest.param("{report: null}", "Invalid evidence setting value.", id="report-null"),
+        pytest.param(
+            "{failure-details: PRIVATE_CANARY}", "Invalid evidence setting value.", id="detail-enum"
+        ),
+        pytest.param(
+            "{mode: terminal_only, report: optional}",
+            "Terminal-only mode requires disabled evidence writers.",
+            id="terminal-report",
+        ),
+        pytest.param(
+            "{mode: terminal_only, failure-details: required}",
+            "Terminal-only mode requires disabled evidence writers.",
+            id="terminal-detail",
+        ),
+        pytest.param(
+            "{failure-details: optional, data-classes: []}",
+            "Enabled failure details require authorized data classes.",
+            id="empty-enabled-classes",
+        ),
+        pytest.param(
+            "{data-classes: [keys, keys]}", "Duplicate evidence data class.", id="duplicate-class"
+        ),
+        pytest.param("{data-classes: keys}", "Evidence data classes must be a list.", id="class-scalar"),
+        pytest.param("{data-classes: null}", "Evidence data classes must be a list.", id="class-null"),
+        pytest.param(
+            "{data-classes: [PRIVATE_CANARY]}", "Invalid evidence setting value.", id="class-enum"
+        ),
+        pytest.param("{limits: null}", "Evidence settings must be a mapping.", id="limits-null"),
+        pytest.param(
+            "{limits: {PRIVATE_CANARY: 1}}", "Unknown or invalid evidence setting.", id="limit-key"
+        ),
+    ],
+)
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_policy_rejects_invalid_mapping(
+    tmp_path: Path, settings: str, message: str
+) -> None:
+    result = load_project_config(
+        write_project_config(tmp_path, f"name: recon\nevidence: {settings}\n")
+    )
+    assert not result.succeeded
+    assert result.config is None
+    assert len(result.diagnostics) == 1
+    diagnostic = result.diagnostics[0]
+    assert diagnostic.code == "RC_CONFIG_INVALID_PROJECT_CONFIG"
+    assert diagnostic.message == message
+    assert diagnostic.severity is DiagnosticSeverity.ERROR
+    assert diagnostic.hint
+    assert "PRIVATE_CANARY" not in repr(diagnostic)
+    assert diagnostic._run_public is not None
+    assert diagnostic._run_public.path is None
+    assert "PRIVATE_CANARY" not in repr(diagnostic._run_public.to_dict())
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["rows-per-check", "rows-per-run", "bytes-per-check", "bytes-per-run", "value-bytes"],
+)
+@pytest.mark.parametrize("value", ["null", "true", "1.0", "'1'", "0", "-1", str(2**63)])
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_policy_rejects_invalid_limits(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    result = load_project_config(
+        write_project_config(tmp_path, f"name: recon\nevidence: {{limits: {{{field}: {value}}}}}\n")
+    )
+    assert not result.succeeded
+    assert result.config is None
+    assert len(result.diagnostics) == 1
+    assert result.diagnostics[0].code == "RC_CONFIG_INVALID_PROJECT_CONFIG"
+    assert result.diagnostics[0].message == (
+        "Evidence limits must be positive integers within the supported range."
+    )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        pytest.param("evidence: {}\nevidence: {}\n", id="top-level"),
+        pytest.param("evidence: {report: disabled, report: required}\n", id="nested"),
+        pytest.param(
+            "evidence: {limits: {rows-per-run: 1, rows-per-run: 2}}\n", id="limit"
+        ),
+        pytest.param(
+            "evidence: {<<: {report: optional}, report: required}\n", id="merged"
+        ),
+    ],
+)
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
+def test_project_evidence_policy_rejects_duplicate_yaml(
+    tmp_path: Path, settings: str
+) -> None:
+    result = load_project_config(write_project_config(tmp_path, "name: recon\n" + settings))
+    assert not result.succeeded
+    assert result.config is None
+    assert len(result.diagnostics) == 1
+    assert result.diagnostics[0].code == "RC_CONFIG_INVALID_PROJECT_YAML"
+    assert result.diagnostics[0].message == "Invalid YAML in project config: duplicate YAML key."
+

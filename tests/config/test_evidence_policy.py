@@ -239,10 +239,18 @@ def test_exhausted_retention_prevents_new_transport_reservations() -> None:
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_public_configuration_remains_closed(tmp_path: Path) -> None:
     project = tmp_path / "recon_project.yml"
+    # M9.2 deliberately opens only the documented evidence mapping.
     project.write_text("name: fixture\nevidence:\n  failure-details: optional\n", encoding="utf-8")
+    result = load_project_config(project)
+    assert result.succeeded
+    assert result.config is not None
+    assert result.config._evidence_policy.failure_details is _EvidenceRequirement.OPTIONAL
+
+    project.write_text("name: fixture\nevidence:\n  permissions: private\n", encoding="utf-8")
     result = load_project_config(project)
     assert not result.succeeded
     assert result.config is None
+    assert result.diagnostics[0].message == "Unknown or invalid evidence setting."
 
 
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
