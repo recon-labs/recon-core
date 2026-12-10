@@ -225,3 +225,33 @@ def test_publication_cleanup_uncertainty_is_reported_without_private_error(
     assert "Run result not written" in (result.message or "")
     assert "private" not in repr(result.to_dict())
     assert not (tmp_path / "target" / "run_results.json").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("matches", (True, False))
+def test_terminal_only_retains_structural_counts_without_writes(tmp_path: Path, matches: bool) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(), database, source_rows=((1,),),
+        target_rows=((2,),) if matches else ((2,), (3,)),
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    service = RunService(start_path=tmp_path)
+    local = service.execute()
+    target = tmp_path / "target" / "run_results.json"
+    snapshot = json.loads(target.read_text(encoding="utf-8"))
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+        encoding="utf-8",
+    )
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    terminal = service.execute()
+    assert terminal.exit_category == local.exit_category
+    assert terminal.message is not None
+    assert "Run result not written" in terminal.message
+    assert "planned: 1; finalized: 1; executed: 1" in terminal.message
+    for status, count in snapshot["summary"].items():
+        assert f"{status}={count}" in terminal.message
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+    assert not (tmp_path / "reports").exists()

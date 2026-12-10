@@ -753,3 +753,107 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
         second_record["blocked_by_refs"] = []
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection_module._validate_run_envelope(candidate, outcome=outcome)
+
+
+@pytest.mark.regression_capture("run-loaded-compiled-scope")
+@pytest.mark.regression_capture("run-aggregate-status-precedence")
+def test_shared_structural_view_preserves_all_statuses_and_dependencies() -> None:
+    from recon_core.services._run_publication import _finalize_run_publication
+
+    first = _planned("first")
+    second = _planned("second")
+    third = _planned("third")
+    fourth = _planned("fourth")
+    fifth = _planned("fifth")
+    sixth = _planned("sixth", prerequisites=(second.check_id, fourth.check_id, "private-missing"))
+    seventh = _planned("seventh")
+    diagnostic = Diagnostic(
+        code="RC_TEST_PRIVATE",
+        severity=DiagnosticSeverity.ERROR,
+        message="private-message",
+    )
+
+    def nonexecuted(
+        check: _PlannedCheck,
+        status: CheckStatus,
+        reason: CheckReason | None = None,
+        blockers: tuple[str, ...] = (),
+    ) -> CheckResult:
+        return CheckResult(
+            check_id=check.check_id,
+            name=check.name,
+            check_type=check.check_type,
+            contract_name=_CONTRACT,
+            status=status,
+            reason_code=reason,
+            blocked_by=blockers,
+            message="private-message",
+            diagnostics=(diagnostic,),
+        )
+
+    checks = (
+        _passed(first),
+        replace(_passed(second), status=CheckStatus.FAIL),
+        replace(_passed(third), status=CheckStatus.WARN),
+        nonexecuted(fourth, CheckStatus.ERROR),
+        nonexecuted(fifth, CheckStatus.SKIPPED, CheckReason.SKIPPED_BY_POLICY),
+        nonexecuted(
+            sixth, CheckStatus.BLOCKED, CheckReason.PREREQUISITE_MISSING, sixth.prerequisites
+        ),
+        nonexecuted(seventh, CheckStatus.NOT_EXECUTABLE, CheckReason.RUN_CANCELLED),
+    )
+    plan = _plan(first, second, third, fourth, fifth, sixth, seventh)
+    outcome = _outcome(plan, _result(*checks))
+    snapshot = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    terminal = _finalize_run_publication(outcome, generated_at=_TIMESTAMP)
+    assert terminal.message is not None
+    assert "reconciliation: error" in terminal.message
+    assert "planned: 7; finalized: 7; executed: 3" in terminal.message
+    assert all(f"{status.value}=1" in terminal.message for status in CheckStatus)
+    scope = projection_module._prepare_structural_scope(outcome)
+    assert all(snapshot[key] == value for key, value in scope.items())
+    assert scope["summary"] == dict.fromkeys((status.value for status in CheckStatus), 1)
+    assert projection_module._attention_check_refs(scope) == (2, 3, 4, 6, 7)
+    contracts = scope["contract_results"]
+    assert contracts is not None
+    records = contracts[0]["check_results"]
+    assert [record["check_ref"] for record in records] == list(range(1, 8))
+    assert records[5]["prerequisite_refs"] == [2, 4]
+    assert records[5]["blocked_by_refs"] == [2, 4]
+    assert records[5]["missing_prerequisite_count"] == 1
+    assert "private-" not in json.dumps(scope, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-loaded-compiled-scope")
+@pytest.mark.parametrize("variant", ("known_empty", "unknown", "foreign", "missing", "duplicate"))
+def test_shared_structural_view_distinguishes_absent_and_invalid_scope(variant: str) -> None:
+    from recon_core.services._run_publication import _finalize_run_publication
+
+    check = _planned("first")
+    plan = _plan(check)
+    result = _result(_passed(check))
+    if variant == "known_empty":
+        outcome = _outcome(None, None, known_empty=True)
+    elif variant == "unknown":
+        outcome = _outcome(None, None)
+    elif variant == "foreign":
+        outcome = _outcome(plan, replace(result, run_id="private-foreign"))
+    elif variant == "missing":
+        outcome = _outcome(plan, _result())
+    else:
+        outcome = _outcome(plan, _result(_passed(check), _passed(check)))
+    terminal = _finalize_run_publication(outcome, generated_at=_TIMESTAMP)
+    assert terminal.message is not None
+    expected = "0" if variant == "known_empty" else "unknown"
+    assert all(f"{status.value}={expected}" in terminal.message for status in CheckStatus)
+    scope = projection_module._prepare_structural_scope(outcome)
+    snapshot = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    assert all(snapshot[key] == value for key, value in scope.items())
+    assert scope["contract_results"] is None
+    assert projection_module._attention_check_refs(scope) == ()
+    assert scope["summary"] == (
+        dict.fromkeys((status.value for status in CheckStatus), 0)
+        if variant == "known_empty"
+        else None
+    )
+    assert scope["reconciliation_status"] == ("no_checks" if variant == "known_empty" else None)
