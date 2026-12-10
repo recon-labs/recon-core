@@ -2256,3 +2256,72 @@ preservation, then smallest passing integration. Report screenshots
 remain mandatory at B2 once actual renderer exists, before locking
 its visual design. No screenshots of nonexistent runtime output,
 no product PR/main merge/release.
+
+
+## B1 service boundary B02 - validated checkpoint - 2026-12-10
+
+B01 configuration and B02 service integration are complete within their
+approved B1 scope. Public invocations resolve the immutable project evidence
+policy before result-destination preparation and native execution. The
+execution-only private policy seam remains available but cannot override
+public configuration. The sealed outcome retains the resolved policy even
+without a capture owner, and the configured report root only when enabled.
+The configured root is an intent, not a verified artifact receipt.
+Terminal-only skips result-destination preparation and preserves prior files.
+Invalid configuration and pre-context stop establish neither public policy
+nor destination. Existing comparison, acquisition, and v1 output contracts
+remain unchanged at this partial checkpoint. No permission-setting,
+filesystem access-policy management, or dependency introduced.
+
+Observed test-first RED (audit-only):
+- 017db12d0a83971de7bcab57e212231fda0845b9, run 48548639920:
+  seven expected failures (missing sealed policy and terminal-only preflight).
+- da9dcf36340b7d88880d098663a295c67a9244c3, run 48548881785:
+  first GREEN, 162 passed; formatting, lint and mypy clean.
+- d336c4b8f7496483e0bc81593e9dac106b2222fe, run 48557647522:
+  second RED, six expected failures and two passed, one test lint finding.
+  Missing configured report root and public/private policy precedence.
+- 975cbdca52690771a61962d42bb011d91238b8c5, run
+  [48564235423](https://github.com/recon-labs/recon-core/actions/runs/48564235423),
+  job 149214498889: 179 service/acquisition/publication tests passed,
+  four changed Python files formatting/lint clean, mypy 128 source files
+  clean, regression metadata validation passed, 73 capture-script tests
+  passed, scoped capture advisory no missing decisions.
+
+Real configured native coverage includes default, report-only, detail-only,
+both, terminal-only; nine family results preserved and no extra verified
+read calls when detail is disabled. Existing actual CLI native error,
+malformed detail and privacy tests now use project YAML, not injected
+policy, with prior assertions retained. The private test seam is isolated.
+All six capture ledgers compared against B01: 79 IDs, 134 gate assignments
+and all 513 B01 references preserved; four new references (517 total).
+Only references extended, no gate status/rationale changed.
+regression_capture_decision: row-added (existing rows extended).
+Current evidence publication carryover remains partial until B2-B4.
+
+Exact tested seven non-workflow blobs matched by content and SHA on
+Core feature commit ac0089a951e1d1a52387758a62b39ab063f366a0, tree 282ab0e1d059a66bb74ff1cd202eba53432d1b42.
+The initial direct compare between divergent branches reported cumulative
+changes from the merge base; no ref was moved until the separate common-base
+diff and byte comparison confirmed all seven paths. Audit cleanup
+534f23111d80c8a143d34c67408e3ac531825b28 restores that same tree, removing
+only the temporary validation workflow. No permanent CI infrastructure.
+Validation uses the standing remote CI fallback, not a local checkout.
+This is scoped B1 proof, not the full milestone platform/pin matrix.
+
+Split Decision: Follow Existing Split.
+Anti-pattern check: clear in the reviewed B1 boundary; one configuration
+authority and existing lifecycle/capture owners; no added security scope.
+Review-fix: two scoped B02 correction cycles with final GREEN and cumulative
+diff/metadata review; no remaining actionable B1 finding identified.
+Research decision: completed approved preflight; no new research required
+for this bounded implementation. B2 next: B03/B04 canonical CSV encoding
+and retention agreement, B05-B11 owner-attested categorical projection and
+actual offline HTML rendering. Stop for mandatory maintainer screenshots
+(1280 and 390 CSS px, actual synthetic report) before locking visual design
+or proceeding with dependent report integration. B3 owns actual enabled
+root identity/conflict checks (including before reserved mutation), receipts
+and v2 publication; B4 owns truthful terminal counts and final public
+behavior. Full cumulative milestone conformance/review and remaining gates
+are pending. No public partial-feature claim, product PR, main merge, tag
+or release.
