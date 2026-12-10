@@ -483,7 +483,8 @@ def _prepare_v2_run_envelope(
                         and record.check_type == check["check_type"]
                         and detail.exported_records == len(record.detail.units)
                         and detail.coverage == record.detail.coverage.value
-                        and detail.reason == (
+                        and detail.reason
+                        == (
                             "budget_limited"
                             if record.reason is _RetentionReason.BUDGET_LIMITED
                             else None
