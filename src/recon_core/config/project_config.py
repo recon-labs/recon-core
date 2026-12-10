@@ -11,6 +11,11 @@ from recon_core._yaml import (
     safe_yaml_error_message,
     yaml_error_position,
 )
+from recon_core.config._evidence_policy import (
+    _EvidencePolicy,
+    _InvalidEvidencePolicyError,
+    _parse_evidence_policy,
+)
 from recon_core.config._execution_policy import _parse_project_execution
 from recon_core.config._local_resource_policy import (
     _InvalidResourcePolicyError,
@@ -39,6 +44,7 @@ _ALLOWED_FIELDS = frozenset(
         "report-path",
         "state-path",
         "execution",
+        "evidence",
     }
 )
 
@@ -100,6 +106,8 @@ class ProjectConfig:
     _execution_adapter_defaults: dict[str, _LocalResourceLayer] = field(
         default_factory=dict, repr=False, kw_only=True
     )
+
+    _evidence_policy: _EvidencePolicy = field(default=_EvidencePolicy(), repr=False, kw_only=True)
 
     def path_entries_for(self, field_name: str) -> tuple[ConfiguredPath, ...]:
         """Return resource path entries for a project config field."""
@@ -227,6 +235,19 @@ def _project_config_from_mapping(
             )
         )
 
+    evidence_policy = _EvidencePolicy()
+    try:
+        if "evidence" in raw_config:
+            evidence_policy = _parse_evidence_policy(raw_config["evidence"])
+        else:
+            evidence_policy = _parse_evidence_policy()
+    except _InvalidEvidencePolicyError as error:
+        diagnostics.append(
+            _invalid_config_diagnostic(
+                project_file, str(error), hint="Use documented project evidence settings."
+            )
+        )
+
     if diagnostics:
         return ProjectConfigLoadResult(diagnostics=tuple(diagnostics))
 
@@ -246,6 +267,7 @@ def _project_config_from_mapping(
             report_path=report_path,
             state_path=state_path,
             _execution_adapter_defaults=policy,
+            _evidence_policy=evidence_policy,
             resource_path_entries=(
                 contract_path_entries
                 + sample_policy_path_entries
