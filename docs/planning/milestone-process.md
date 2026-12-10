@@ -68,6 +68,8 @@ Cover all of the following, grouping related points where useful:
 - Objective: what is being built and why.
 - Findings: what the investigation established, including feasibility and
   evidence limitations.
+- External research: the mandatory concise cumulative research summary
+  defined in [Research Before Lock](#research-before-lock).
 - Decisions: every material decision and its rationale.
 - Implementation: what will be built and how, including the owner boundaries.
 - Out of scope: what will deliberately not be built.
@@ -80,9 +82,9 @@ Cover all of the following, grouping related points where useful:
 - Readiness: actual preflight and design-review status, and whether
   implementation is ready for approval or remains blocked.
 
-A ready report must explicitly state that preflight and design review
-are complete, all required decisions are resolved, open questions and
-blockers are zero, and implementation is awaiting approval. Ask:
+A ready report must explicitly state that preflight, external research and
+design review are complete, all required decisions are resolved, open questions
+and blockers are zero, and implementation is awaiting approval. Ask:
 "Do you approve the proposed design and authorize implementation?"
 Stop at this checkpoint. If required proof or decisions remain unresolved,
 report the actual incomplete/blocked status, request the needed decisions
@@ -191,18 +193,54 @@ query endpoints, and macro-assisted behavior.
 
 ## Research Before Lock
 
-Before locking a future gate or future milestone prework for implementation,
-perform a milestone-specific research decision pass. Research is not a broad
-background-reading requirement. Start from the concrete Recon decision area that
-remains unresolved. If existing Recon docs, ADRs, gates, compatibility docs, and
-implementation constraints already lock the decision, record
-`research_decision: not-required` and continue.
+Every milestone, implementation-bearing sub-milestone and equivalent
+roadmap work item at every risk level requires adaptive external research
+before preflight can be complete. This also applies before locking a
+future gate. Start from the actual scope, current implementation, existing
+approved decisions, risks and opportunities, not only unresolved questions.
+Proactively discover useful or problematic features, architecture,
+engineering approaches, usability, safety and limitations that may have
+been overlooked. A settled Recon decision never waives the overall pass.
 
-When research is needed, select only the outside source categories relevant to
-the unresolved decision, such as mature open-source tools and patterns,
-available integration tools, relevant warehouse, orchestrator, catalog,
-cloud-native, standard, specification, or protocol surfaces, and current
-engineering pain points.
+Discover sources freely according to the work: open-source or commercial
+platforms, libraries, frameworks, tools, databases, cloud services,
+technical docs, standards, specifications, research papers, engineering
+practices or any other relevant source. Lists and topic associations are
+examples, never an exhaustive set, priority mandate or restriction.
+Investigate any source for any relevant capability. No fixed quota or
+mechanical survey; use proportionate depth and credible evidence. Prefer
+primary documentation, source, specifications and reproducible evidence.
+Record access date and version/revision where meaningful, distinguish
+observed behavior from inference and unverified claims, and verify the
+relevance and freshness of reused research. Continue discovery whenever
+new findings or questions arise.
+
+Research supports independent design; it does not override approved
+requirements. Evaluate every material finding against Recon's mission,
+scope, architecture, simplicity, usability, performance, compatibility,
+security, privacy, resources and maintainability. Borrow, adapt, avoid,
+defer or reject with a reason and concrete action or explicit no-action.
+Defer useful out-of-scope ideas to a proposed or established owner, without
+silently expanding scope. Do not copy third-party code without compatible
+license and required authorization, introduce dependencies by implication,
+or silently reopen approved decisions. Material scope/design changes still
+require explicit approval.
+
+Every intermediate and final preflight response must report external
+research in concise plain language: sources actually investigated, material
+findings, dispositions and reasons, design impact (including no change),
+remaining research and actual cumulative status. Intermediate reports
+summarize new findings and cumulative progress rather than repeating all
+earlier details; if none was done this step, explicitly say so and give
+the remaining work. Final reports cover all material cumulative findings
+and their impact, referencing the detailed private record. Never fabricate
+findings or claim completeness without evidence. Use
+`research_decision: pending | in-progress | completed | blocked` for the
+overall preflight; `not-required` is only an individual decision/step
+disposition with rationale, never a preflight-wide exemption. Completion
+requires recorded evidence, independent judgments, disposition of material
+findings and no unresolved required research. Missing required research
+or evidence blocks implementation.
 
 Convert the research into Recon-native decisions before coding:
 
@@ -231,9 +269,11 @@ Use this decision shape in the companion repository:
 ```text
 decision_area:
 current_recon_authority:
-unresolved_question:
+unresolved_question_or_opportunity:
 research_needed: yes | no
 source_and_access_date:
+source_version_or_revision_if_applicable:
+evidence_limitations:
 observed_pattern:
 recon_fit_judgment:
 outcome: borrow | adapt | avoid | defer | reject
@@ -265,8 +305,8 @@ include:
 - step type (`prework`, `research`, `docs-alignment`, `implementation`,
   `validation`, or `review`),
 - decision questions to resolve,
-- research applicability and `research_decision` status when the step may
-  involve milestone prework research,
+- research applicability and cumulative `research_decision` status for
+  every prework step, including planned discovery, evidence and remaining work,
 - expected public docs, private companion docs, code, or test changes,
 - required reads with exact files and sections,
 - validation,
@@ -278,7 +318,9 @@ Milestone prework step plans must follow this flow:
 
 1. identify every Recon decision area that must be locked,
 2. name the current Recon authority for each area,
-3. decide whether targeted research is needed for unresolved areas,
+3. schedule mandatory adaptive external discovery and investigation, including
+   settled areas and potential overlooked opportunities, with proportionate
+   additional research as findings arise,
 4. convert research into Recon-fit judgments and final Recon-native decisions,
 5. map those decisions into scope, non-goals, gates, matrix rows, tests, docs,
    ADR impact, compatibility impact, security/privacy impact,
@@ -291,18 +333,20 @@ Milestone prework step plans must follow this flow:
    [mandatory final preflight report and implementation approval](#mandatory-final-preflight-report-and-implementation-approval),
    and stop for explicit approval before starting implementation.
 
-For any prework step that may involve research, record one of:
+For every prework step record the cumulative research state:
 
 ```text
-research_decision: not-required
-research_decision: completed
-research_decision: blocked
+research_decision: pending | in-progress | completed | blocked
 ```
 
-If research is completed, the step must name the private companion artifact that
-stores source-specific findings and explain how the findings feed the next
-public prework, matrix, test, gate, ADR/docs, compatibility, security/privacy,
-future integration note, or implementation-map step.
+An individual step or question may have no additional research needed
+(`not-required` with rationale), but this cannot exempt the milestone
+from the mandatory pass. Name the private companion research artifact
+when evidence exists, explain how findings feed the next public prework,
+matrix, test, gate, ADR/docs, compatibility, security/privacy, future
+integration note or implementation-map step, and report remaining work
+or blockers. Complete and review the research before the final approval
+checkpoint.
 
 ## Test planning
 

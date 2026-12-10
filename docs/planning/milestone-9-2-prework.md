@@ -71,6 +71,21 @@ No source change has been made in this prework checkpoint.
   generated HTML must match approved hierarchy and semantic structure,
   with browser review at exit, no new runtime browser dependency.
 
+## Mandatory adaptive external research
+
+Research status: pending for the focused M9.2 preflight. Prior M9 research
+was considered at P1 but has not been revalidated as sufficient under the
+new universal requirement. P1 remains a completed scope/owner audit, not
+research completion. Discover relevant external solutions without a fixed
+platform list or predefined topic restriction; investigate useful features,
+engineering patterns, limitations and risks across the actual M9.2 scope,
+including settled decisions and overlooked opportunities. Verify prior
+research relevance and freshness; keep source-specific evidence and
+borrow/adapt/avoid/defer/reject reasoning in the existing private record.
+Report actual research progress in every subsequent preflight response.
+No material change to Q1-Q11 or the approved report design without renewed
+approval. Missing required research blocks the final approval checkpoint.
+
 ## Focused prework sequence
 
 Each step requires source/contract consistency and review-fix before
@@ -79,10 +94,10 @@ advancing. Planned tests are targets, not executed proof.
 | Step | Objective / expected evidence | Stop condition |
 | --- | --- | --- |
 | P1 (current) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
-| P2 | Resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
-| P3 | Lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; research only unresolved concrete decisions. | Contradiction, unbounded output or unproven privacy/provenance. |
+| P2 | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
+| P3 | Lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
-| P5 | Cumulative preflight review-fix; reconcile docs and companion. Deliver mandatory concise final preflight report, including actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
+| P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
 ## Initial acceptance and resource routing
 
@@ -117,7 +132,8 @@ not proof of the exact M9.2 persistent writer. M9.1 final validation does
 not prove M9.2. P2 must inspect the actual prior coverage and close remaining
 feasibility gaps. A concrete bounded HTML rendering rule and exact v2
 receipt/status schema require P3. No new maintainer product decision has
-been identified at P1; engineering questions remain open. Do not treat
+been identified at P1; engineering questions remain open. External
+research remains pending under the updated protocol. Do not treat
 this as zero open questions or approval readiness.
 
 Split Decision: Already Split / Follow Existing Split.
