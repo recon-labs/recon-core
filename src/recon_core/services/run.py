@@ -85,7 +85,7 @@ from recon_core.check_engine.scan_budget import (
     classify_scan_budget,
 )
 from recon_core.compiler.models import RenderingStatus
-from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
+from recon_core.config._evidence_policy import _EvidenceMode, _EvidencePolicy, _EvidenceRequirement
 from recon_core.config._local_resource_policy import _LocalResourcePolicy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import (
@@ -194,7 +194,7 @@ class RunService:
             run_id=f"run-{uuid4().hex}",
             started_at=_utc_timestamp(),
             publication_required=publication_required,
-            evidence_policy=evidence_policy,
+            evidence_policy=None if publication_required else evidence_policy,
         )
         run_result: RunResult | None = None
         try:
@@ -255,6 +255,14 @@ class RunService:
         context = context_result.context
         invocation.project_name = context.config.name
         if invocation.publication_required:
+            invocation.evidence_policy = context.config._evidence_policy
+            if invocation.evidence_policy.report is not _EvidenceRequirement.DISABLED:
+                invocation.configured_report_root = context.paths.report_path
+        if (
+            invocation.publication_required
+            and invocation.evidence_policy is not None
+            and invocation.evidence_policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
+        ):
             invocation.stage = _RunStage.RESULT_PUBLICATION_PREFLIGHT
             try:
                 invocation.result_destination = _prepare_result_destination(
