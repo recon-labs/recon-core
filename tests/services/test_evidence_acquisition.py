@@ -649,18 +649,25 @@ def test_evidence_cleanup_uncertainty_isolates_database(
             raise _ScratchError()
         original_cleanup(scratch, native_closed=native_closed)
 
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: optional, failure-details: optional}\n",
+        encoding="utf-8",
+    )
     try:
         with monkeypatch.context() as patch:
             patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
             patch.setattr(_CheckScratch, "cleanup", cleanup)
             outcome = RunService(start_path=project)._execute_invocation(
-                evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+                publication_required=True
             )
         assert outcome.run_result is not None
         assert outcome.scope_facts.complete is True
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
         assert outcome.evidence is not None
         assert tuple(record.check_ref for record in outcome.evidence.records) == (1, 11)
+        assert tuple(_project_comparison_facts(outcome)) == (1, 11)
         assert all(record.detail.units for record in outcome.evidence.records)
         contracts = {
             contract.contract_name: contract for contract in outcome.run_result.contract_results
@@ -1550,11 +1557,13 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         return acquire(session, *args, **kwargs)
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_read_bound_key_evidence", observe)
-    outcome = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "limits": {"rows-per-run": 1}}
-        )
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: optional, failure-details: optional, limits: {rows-per-run: 1}}\n",
+        encoding="utf-8",
     )
+    outcome = service._execute_invocation(publication_required=True)
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.run_result.contract_results == baseline.run_result.contract_results
     checks = outcome.run_result.contract_results[0].check_results
@@ -1566,6 +1575,8 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         CheckStatus.FAIL,
     )
     assert outcome.scope_facts.complete is True
+    assert tuple(_project_comparison_facts(outcome)) == (1, 2, 3, 5)
+    assert checks[3]._comparison_facts is None
     assert outcome.execution_facts.attempted_check_count == 4
     assert observed == ["duplicate_source_keys"]
     records = outcome.evidence.records
@@ -2025,7 +2036,9 @@ def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
         assert fact.numeric_tolerance_evaluated is (not null_only)
 
 
-@pytest.mark.parametrize("mutation", ("clone", "foreign_run", "custom_engine"))
+@pytest.mark.parametrize(
+    "mutation", ("clone", "copied_proof", "replaced_proof", "foreign_run", "custom_engine")
+)
 @pytest.mark.regression_capture("run-result-projection-privacy")
 def test_report_rejects_unconfirmed_comparison_facts(
     project: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -2043,9 +2056,19 @@ def test_report_rejects_unconfirmed_comparison_facts(
             return replace(result, run_id="run-" + "f" * 32)
         contract = result.contract_results[0]
         checks = contract.check_results
+        first = checks[0]
+        proof = first._comparison_facts
+        assert proof is not None
+        if mutation == "replaced_proof":
+            # Simulate a corrupted private carrier, not a hostile-process security boundary.
+            object.__setattr__(first, "_comparison_facts", replace(proof, null_rule="private-canary"))
+            return result
+        clone = replace(first)
+        if mutation == "copied_proof":
+            object.__setattr__(clone, "_comparison_facts", proof)
         return replace(
             result,
-            contract_results=(replace(contract, check_results=(replace(checks[0]), *checks[1:])),),
+            contract_results=(replace(contract, check_results=(clone, *checks[1:])),),
         )
 
     class DelegatingEngine(CheckEngine):
@@ -2058,7 +2081,7 @@ def test_report_rejects_unconfirmed_comparison_facts(
     )
     outcome = service._execute_invocation(publication_required=True)
     facts = _project_comparison_facts(outcome)
-    if mutation == "clone":
+    if mutation in ("clone", "copied_proof", "replaced_proof"):
         assert outcome.scope_facts.complete is True
         assert tuple(facts) == tuple(range(2, 10))
     else:

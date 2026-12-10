@@ -1,11 +1,11 @@
-name: M9.2 B05 report facts GREEN
+name: M9.2 B05 report facts review RED
 on:
   push:
     branches: [audit/m9-2-b05-report-facts-20261210]
 permissions:
   contents: read
 jobs:
-  report-facts-green:
+  report-facts-review-red:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
       - name: Report facts and existing regression coverage
-        run: pytest -q tests/check_engine tests/services/test_evidence_acquisition.py tests/services/test_run_result_projection.py tests/services/test_run_service_aggregate_admission.py tests/services/test_run_service_bound_execution.py
+        run: pytest -q tests/services/test_evidence_acquisition.py -k 'report_rejects_unconfirmed or cleanup_uncertainty_isolates_database or passing_and_blocked'
       - name: Format lint and type checking
         if: always()
         run: |
