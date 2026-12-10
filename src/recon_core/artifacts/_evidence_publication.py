@@ -107,6 +107,8 @@ class _CsvReceipt:
         info = self.path.lstat()
         if _regular_artifact_identity(info) != self.identity or info.st_size != self.encoded_bytes:
             raise _invalid_receipt()
+
+
 @dataclass(frozen=True, slots=True)
 class _ReportReceiptContext:
     report: _EvidenceBundle = field(repr=False)
