@@ -374,3 +374,75 @@ def test_report_written_requires_receipt() -> None:
             projection._prepare_structural_scope(outcome),
             {1: _ReportDetail("written", "complete", 1)},
         )
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_report_receipt_verification_scans_bundle_in_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks = tuple(_planned(f"check_{ref}") for ref in range(1, 17))
+    outcome = _outcome(
+        _plan(*checks),
+        _result(*(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)),
+    )
+    outcome = replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(
+            {"report": "optional", "failure-details": "optional"}
+        ),
+    )
+    context, csv, _ = _receipt_fixture(tmp_path, outcome.run_id, "default")
+    first = context.csv_receipts[0]
+    receipts = [first]
+    payload = csv.read_bytes()
+    for ref in range(2, 17):
+        leaf = csv.with_name(f"check-{ref}.csv")
+        leaf.write_bytes(payload)
+        identity = _inspect_regular_artifact(leaf)
+        assert identity is not None
+        receipts.append(replace(first, check_ref=ref, identity=identity))
+    context = replace(context, csv_receipts=tuple(receipts))
+    original = Path.iterdir
+    scans = []
+
+    def observe(path: Path):
+        if path == csv.parent:
+            scans.append(path)
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", observe)
+    view = projection._prepare_report_view(
+        outcome,
+        projection._prepare_structural_scope(outcome),
+        {ref: _ReportDetail("written", "complete", 1) for ref in range(1, 17)},
+        receipt_context=context,
+    )
+    assert tuple(ref for ref, _ in view.references) == tuple(range(1, 17))
+    assert len(scans) <= 2
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "references",
+    (
+        ((True, "default_siblings"),),
+        ((1, "https://private-url-canary.invalid"),),
+        ((1, '../private-path-canary?x="'),),
+        ((1, "default_siblings"), (1, "same_bundle")),
+        ((2, "same_bundle"),),
+    ),
+)
+def test_report_rejects_malformed_reference_categories(
+    tmp_path: Path, references: tuple[tuple[int, str], ...]
+) -> None:
+    outcome = _link_outcome()
+    context, _, _ = _receipt_fixture(tmp_path, outcome.run_id, "default")
+    view = projection._prepare_report_view(
+        outcome,
+        projection._prepare_structural_scope(outcome),
+        {1: _ReportDetail("written", "complete", 1)},
+        receipt_context=context,
+    )
+    with pytest.raises(ValueError) as exc:
+        b"".join(_report_fragments(replace(view, references=references)))
+    assert "private-" not in str(exc.value)
