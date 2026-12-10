@@ -6,13 +6,110 @@ from recon_core.artifacts.run_result_writer import (
     _ResultPublicationError,
 )
 from recon_core.check_engine.models import CheckStatus
+from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.diagnostics._run_projection import _with_run_projection
+from recon_core.evidence._html_report import _ReportDetail
 from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services._run_result_projection import (
+    _EvidenceCommandFacts,
     _prepare_run_envelope,
     _prepare_structural_scope,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
+
+
+_EVIDENCE_DIAGNOSTICS = {
+    ("failure_details", "unavailable"): (
+        "RC_EVIDENCE_DETAIL_UNAVAILABLE",
+        "Requested failure details could not be obtained.",
+        "Inspect the check outcome and evidence limits locally.",
+    ),
+    ("failure_details", "failed"): (
+        "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED",
+        "Failure detail publication failed.",
+        "Inspect the configured target, evidence destination and available storage locally.",
+    ),
+    ("html_report", "unavailable"): (
+        "RC_EVIDENCE_REPORT_UNAVAILABLE",
+        "Requested report could not be prepared from verified outcome facts.",
+        "Inspect the invocation diagnostics locally.",
+    ),
+    ("html_report", "failed"): (
+        "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+        "Report publication failed.",
+        "Inspect the configured report destination and available storage locally.",
+    ),
+}
+
+
+def _resolve_evidence_command(
+    outcome: _InvocationOutcome,
+    details: dict[int, _ReportDetail],
+    *,
+    report_status: str,
+) -> _EvidenceCommandFacts:
+    """Own the command outcome without mutating the sealed comparison result.
+
+    The caller supplies actual writer outcomes. The projection additionally
+    checks their applicability, retained evidence, and receipt provenance.
+    """
+    policy = outcome.evidence_policy
+    statuses = ("disabled", "skipped", "unavailable", "written", "failed")
+    if (
+        type(policy) is not _EvidencePolicy
+        or type(details) is not dict
+        or any(
+            type(ref) is not int
+            or ref <= 0
+            or type(detail) is not _ReportDetail
+            or type(detail.status) is not str
+            or detail.status not in statuses
+            for ref, detail in details.items()
+        )
+        or type(report_status) is not str
+        or report_status not in statuses
+    ):
+        raise ValueError("Invalid run result snapshot.")
+
+    category = outcome.service_result.exit_category
+    diagnostics: list[Diagnostic] = []
+    detail_statuses = tuple(sorted((ref, detail.status) for ref, detail in details.items()))
+
+    def failure(
+        resource_type: str, resource_name: str | None, status: str, requirement: _EvidenceRequirement
+    ) -> None:
+        nonlocal category
+        if status not in ("unavailable", "failed"):
+            return
+        if requirement is _EvidenceRequirement.DISABLED:
+            raise ValueError("Invalid run result snapshot.")
+        required = requirement is _EvidenceRequirement.REQUIRED
+        code, message, hint = _EVIDENCE_DIAGNOSTICS[(resource_type, status)]
+        diag = Diagnostic(
+            code=code,
+            severity=DiagnosticSeverity.ERROR if required else DiagnosticSeverity.WARNING,
+            message=message,
+            resource_type=resource_type,
+            resource_name=resource_name,
+            hint=hint,
+        )
+        diagnostics.append(_with_run_projection(diag, diag))
+        if required and category not in {
+            ExitCategory.VALIDATION_ERROR,
+            ExitCategory.CONFIGURATION_ERROR,
+        }:
+            category = ExitCategory.RUNTIME_ERROR
+
+    for ref, status in detail_statuses:
+        failure("failure_details", f"check-{ref}", status, policy.failure_details)
+    failure("html_report", None, report_status, policy.report)
+    return _EvidenceCommandFacts(
+        outcome,
+        detail_statuses,
+        report_status,
+        ServiceResult(category, diagnostics=tuple(diagnostics)),
+    )
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:
