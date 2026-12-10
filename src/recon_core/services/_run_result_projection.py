@@ -231,6 +231,10 @@ def _prepare_run_envelope(
 ) -> _PreparedRunEnvelope:
     """Prepare candidate fields, not proof that a snapshot has been committed."""
     _validate_invocation_metadata(outcome, generated_at)
+    if structural_scope is None:
+        structural_scope = _prepare_structural_scope(outcome)
+    else:
+        _require_snapshot(_matches_snapshot_type(structural_scope, _ScopeProjection, {}))
     reference: _RunArtifactReference = {
         "artifact_type": _RUN_RESULTS_TYPE,
         "path": _RUN_RESULTS_FILENAME,
@@ -252,9 +256,7 @@ def _prepare_run_envelope(
             "exit_category": outcome.service_result.exit_category.value,
             "exit_code": exit_code_for(outcome.service_result.exit_category),
         },
-        **(
-            _prepare_structural_scope(outcome) if structural_scope is None else structural_scope
-        ),
+        **structural_scope,
         "execution": _project_invocation_execution(outcome.execution_facts),
         "publication": {
             "mode": "local_artifacts",
@@ -804,9 +806,7 @@ def _validate_run_envelope(candidate: _PreparedRunEnvelope, *, outcome: _Invocat
     _validate_structural_scope(candidate, outcome)
 
 
-def _validate_structural_scope(
-    candidate: _ScopeProjection, outcome: _InvocationOutcome
-) -> None:
+def _validate_structural_scope(candidate: _ScopeProjection, outcome: _InvocationOutcome) -> None:
     _require_snapshot(candidate["project_name"] == _canonical_name(outcome.project_name))
     # Shape checks are not proof of diagnostic provenance. Compare only against
     # the already finalized owner-attested views, never infer safety from codes.

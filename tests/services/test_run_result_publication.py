@@ -199,8 +199,7 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     assert f"primary: {primary.value}" in result.message
     assert f"command: {expected.value}" in result.message
     assert (
-        "pass=1, fail=0, warn=0, error=0, skipped=0, blocked=0, not_executable=0"
-        in result.message
+        "pass=1, fail=0, warn=0, error=0, skipped=0, blocked=0, not_executable=0" in result.message
     )
     assert "Run result not written" in result.message
     assert "private writer" not in repr(result.to_dict())
@@ -239,7 +238,9 @@ def test_publication_cleanup_uncertainty_is_reported_without_private_error(
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.parametrize("matches", (True, False))
-def test_terminal_only_retains_structural_counts_without_writes(tmp_path: Path, matches: bool) -> None:
+def test_terminal_only_retains_structural_counts_without_writes(
+    tmp_path: Path, matches: bool
+) -> None:
     database = tmp_path / "warehouse.duckdb"
     _write_duckdb_row_count_tables(
         _duckdb_module(),
