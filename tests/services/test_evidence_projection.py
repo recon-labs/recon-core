@@ -241,9 +241,7 @@ def _bundle(root: Path, invocation_id: str) -> _EvidenceBundle:
     directory_identity = _inspect_artifact_directory(directory)
     assert root_identity is not None and parent_identity is not None
     assert directory_identity is not None
-    return _EvidenceBundle(
-        root, invocation_id, root_identity, parent_identity, directory_identity
-    )
+    return _EvidenceBundle(root, invocation_id, root_identity, parent_identity, directory_identity)
 
 
 def _written_fixture(tmp_path: Path, mode: str = "both"):
@@ -322,6 +320,7 @@ def _written_candidate(outcome, details, receipts, report_receipt):
     )
 
 
+@pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("mode", ("both", "csv", "report"))
 def test_v2_written_references_and_enabled_policy(tmp_path: Path, mode: str) -> None:
     outcome, details, receipts, report_receipt = _written_fixture(tmp_path, mode)
@@ -335,27 +334,31 @@ def test_v2_written_references_and_enabled_policy(tmp_path: Path, mode: str) -> 
         "invocation_id": invocation,
         "check_ref": None,
     }
-    csv_refs = [
-        {
-            "artifact_type": "failure_details",
-            "artifact_version": 1,
-            "root": "target",
-            "path": f"evidence/{invocation}/check-{ref}.csv",
-            "invocation_id": invocation,
-            "check_ref": ref,
-        }
-        for ref in (1, 2)
-    ] if mode != "report" else []
-    assert candidate["artifact_refs"][1:] == (
-        ([report_ref] if mode != "csv" else []) + csv_refs
+    csv_refs = (
+        [
+            {
+                "artifact_type": "failure_details",
+                "artifact_version": 1,
+                "root": "target",
+                "path": f"evidence/{invocation}/check-{ref}.csv",
+                "invocation_id": invocation,
+                "check_ref": ref,
+            }
+            for ref in (1, 2)
+        ]
+        if mode != "report"
+        else []
     )
+    assert candidate["artifact_refs"][1:] == (([report_ref] if mode != "csv" else []) + csv_refs)
     evidence = candidate["evidence"]
     assert evidence["report_ref"] == (report_ref if mode != "csv" else None)
     assert evidence["report_policy"] == ("disabled" if mode == "csv" else "optional")
     assert evidence["failure_details_policy"] == ("disabled" if mode == "report" else "required")
     assert evidence["data_classes"] == ([] if mode == "report" else ["counts", "differences"])
     assert evidence["limits"] == (
-        None if mode == "report" else {
+        None
+        if mode == "report"
+        else {
             "rows_per_check": 2,
             "rows_per_run": 1000,
             "bytes_per_check": 1048576,
@@ -364,23 +367,44 @@ def test_v2_written_references_and_enabled_policy(tmp_path: Path, mode: str) -> 
         }
     )
     assert evidence["detail_status_counts"] == {
-        **_COUNTS, ("disabled" if mode == "report" else "written"): 2
+        **_COUNTS,
+        ("disabled" if mode == "report" else "written"): 2,
     }
     for index, check in enumerate(candidate["contract_results"][0]["check_results"]):
         assert check["status"] == "fail"
-        assert check["artifact_refs"] == (csv_refs[index:index + 1])
+        assert check["artifact_refs"] == (csv_refs[index : index + 1])
         assert check["evidence"]["artifact_ref"] == (csv_refs[index] if csv_refs else None)
     assert candidate["command"] == {
-        "exit_category": "check_failure", "exit_code": 1, "diagnostics": []
+        "exit_category": "check_failure",
+        "exit_code": 1,
+        "diagnostics": [],
     }
     assert "private-" not in json.dumps(candidate, allow_nan=False)
 
 
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize(
     "variant",
-    ("missing", "duplicate", "reordered", "wrong_count", "wrong_bytes", "wrong_version",
-     "wrong_root", "foreign_invocation", "deleted_csv", "deleted_report", "wrong_report_root",
-     "wrong_report_version", "wrong_report_bytes", "wrong_coverage", "wrong_ledger"),
+    (
+        "missing",
+        "duplicate",
+        "reordered",
+        "wrong_count",
+        "wrong_bytes",
+        "wrong_version",
+        "wrong_root",
+        "foreign_invocation",
+        "deleted_csv",
+        "deleted_report",
+        "wrong_report_root",
+        "wrong_report_version",
+        "wrong_report_bytes",
+        "wrong_coverage",
+        "wrong_ledger",
+        "invented_reason",
+        "invented_omission",
+        "wrong_receipt_identity",
+    ),
 )
 def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) -> None:
     outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
@@ -401,7 +425,9 @@ def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) ->
         receipts = (replace(receipts[0], bundle=other), receipts[1])
     elif variant == "foreign_invocation":
         receipts = (
-            replace(receipts[0], bundle=replace(receipts[0].bundle, invocation_id="run-" + "f" * 32)),
+            replace(
+                receipts[0], bundle=replace(receipts[0].bundle, invocation_id="run-" + "f" * 32)
+            ),
             receipts[1],
         )
     elif variant == "deleted_csv":
@@ -416,13 +442,22 @@ def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) ->
         report_receipt = replace(report_receipt, encoded_bytes=1)
     elif variant == "wrong_coverage":
         details[1] = _ReportDetail("written", "truncated", 1)
+    elif variant == "invented_reason":
+        details[1] = _ReportDetail("written", "complete", 1, "budget_limited")
+    elif variant == "invented_omission":
+        details[1] = _ReportDetail("written", "complete", 1, omissions=("width",))
+    elif variant == "wrong_receipt_identity":
+        receipts = (replace(receipts[0], identity=receipts[1].identity), receipts[1])
     else:
         outcome = replace(outcome, evidence=None)
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         _written_candidate(outcome, details, receipts, report_receipt)
 
 
-@pytest.mark.parametrize("variant", ("reordered", "foreign", "missing", "wrong_check_ref", "wrong_root"))
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "variant", ("reordered", "foreign", "missing", "wrong_check_ref", "wrong_root")
+)
 def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> None:
     outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
     candidate = _written_candidate(outcome, details, receipts, report_receipt)
