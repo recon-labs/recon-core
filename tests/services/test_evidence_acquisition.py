@@ -45,7 +45,7 @@ from recon_core.evidence._retention import _retain_check_detail, _RetentionReaso
 from recon_core.services import RunService
 from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import _InvocationOutcome
-from recon_core.services._run_result_projection import _prepare_run_envelope
+from recon_core.services._run_result_projection import _prepare_run_envelope, _project_comparison_facts
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _all_key_safety_checks,
@@ -1937,8 +1937,6 @@ def test_configured_native_evidence_modes(
 def test_report_uses_confirmed_execution_metadata(
     project: Path, monkeypatch: pytest.MonkeyPatch, settings: str, expected: bool
 ) -> None:
-    from recon_core.services._run_result_projection import _project_comparison_facts
-
     reads: list[str] = []
     reader = binding._OwnedDuckDbSession._verified_reader
 
@@ -2005,8 +2003,6 @@ def test_report_uses_confirmed_execution_metadata(
 def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
     project: Path, null_only: bool
 ) -> None:
-    from recon_core.services._run_result_projection import _project_comparison_facts
-
     scalar, grouped = _aggregate(grouped=False), _aggregate(grouped=True)
     for check in (scalar, grouped):
         check["tolerance"] = {"type": "absolute", "value": 0}
@@ -2034,8 +2030,6 @@ def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
 def test_report_rejects_unconfirmed_comparison_facts(
     project: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    from recon_core.services._run_result_projection import _project_comparison_facts
-
     config = project / "recon_project.yml"
     config.write_text(
         config.read_text(encoding="utf-8") + "evidence: {report: optional}\n",

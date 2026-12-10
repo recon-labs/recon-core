@@ -66,6 +66,7 @@ from recon_core.check_engine.aggregate import (
     is_aggregate_check_type,
     is_supported_aggregate_plan_shape,
 )
+from recon_core.check_engine.dispatch import CheckDispatcher
 from recon_core.check_engine.engine import (
     _AggregateExecutionContext,
     _ControlledExecutionContext,
@@ -320,15 +321,18 @@ class RunService:
             context.config.name, load_result.artifacts
         )
         policy = invocation.evidence_policy
-        if (
-            type(policy) is _EvidencePolicy
-            and policy.failure_details is not _EvidenceRequirement.DISABLED
-            and type(loader) is CompiledCheckLoader
+        trusted_collaborators = (
+            type(loader) is CompiledCheckLoader
             and (
                 self.contract_loader is None or type(self.contract_loader) is CompiledContractLoader
             )
             and (self.engine is None or type(self.engine) is CheckEngine)
             and self.adapter_registry is None
+        )
+        if (
+            trusted_collaborators
+            and type(policy) is _EvidencePolicy
+            and policy.failure_details is not _EvidenceRequirement.DISABLED
         ):
             invocation.evidence_owner = _EvidenceHandoff(
                 invocation.run_id, policy, load_result.artifacts, control=invocation.control
@@ -353,6 +357,19 @@ class RunService:
             control=invocation.control,
             execution_ledger=invocation.execution_ledger,
             evidence_owner=invocation.evidence_owner,
+            report_facts_enabled=(
+                trusted_collaborators
+                and invocation.publication_required
+                and type(policy) is _EvidencePolicy
+                and policy.report is not _EvidenceRequirement.DISABLED
+                and (
+                    self.engine is None
+                    or (
+                        type(self.engine) is CheckEngine
+                        and type(self.engine._dispatcher) is CheckDispatcher
+                    )
+                )
+            ),
         )
         if runtime_dependencies.diagnostics:
             return ServiceResult(
@@ -467,6 +484,7 @@ def _prepare_runtime_execution_dependencies(
     control: _RunControl | None = None,
     execution_ledger: _ExecutionLedger | None = None,
     evidence_owner: _EvidenceHandoff | None = None,
+    report_facts_enabled: bool = False,
 ) -> _RuntimeExecutionDependencies:
     def stopped() -> bool:
         return control is not None and control.observe() is not None
@@ -687,6 +705,7 @@ def _prepare_runtime_execution_dependencies(
                 control=control,
                 execution_ledger=execution_ledger,
                 evidence_owner=evidence_owner,
+                report_facts_enabled=report_facts_enabled,
             ),
             evidence_owner=evidence_owner,
         ),

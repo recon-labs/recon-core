@@ -28,6 +28,7 @@ from recon_core.check_engine.models import (
     CheckReason,
     CheckResult,
     CheckStatus,
+    _ComparisonFacts,
     RunResult,
     RunStatus,
 )
@@ -38,6 +39,7 @@ from recon_core.compiler.ids import (
     is_valid_stable_id_part,
 )
 from recon_core.compiler.models import AdapterCapability, CompiledCheckType
+from recon_core.config._evidence_policy import _EvidenceRequirement
 from recon_core.config._local_resource_policy import (
     _ResourceSettingFact,
     _SettingMode,
@@ -52,6 +54,7 @@ from recon_core.services._run_lifecycle import (
     _ExecutionFacts,
     _InvocationOutcome,
     _InvocationStatus,
+    _matches_plan,
     _NativeAdmission,
     _PlannedCheck,
     _PlannedContract,
@@ -349,6 +352,43 @@ def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
         projection["reconciliation_status"] = RunStatus.NO_CHECKS.value
         projection["summary"] = {status.value: 0 for status in CheckStatus}
     return projection
+
+
+def _project_comparison_facts(outcome: _InvocationOutcome) -> dict[int, _ComparisonFacts]:
+    """Report-private extension of the existing trusted structural scope."""
+    policy, result, plan = outcome.evidence_policy, outcome.run_result, outcome.plan
+    if (
+        policy is None
+        or policy.report is _EvidenceRequirement.DISABLED
+        or outcome.scope_facts.complete is not True
+        or type(result) is not RunResult
+        or plan is None
+        or result.run_id != outcome.run_id
+        or result.project_name != plan.project_name
+        or not _matches_plan(plan, result)
+    ):
+        return {}
+    resources = {fact.check_id: fact for fact in outcome.resource_facts}
+    if len(resources) != len(outcome.resource_facts):
+        return {}
+    projected: dict[int, _ComparisonFacts] = {}
+    for ordinal, check in enumerate(
+        (check for contract in result.contract_results for check in contract.check_results), 1
+    ):
+        resource = resources.get(check.check_id)
+        facts = check._comparison_facts
+        if (
+            resource is not None
+            and resource.confirmed_comparison_result is check
+            and resource.admission is _NativeAdmission.VERIFIED
+            and resource.cleanup_status is _CleanupStatus.COMPLETED
+            and check.executed is True
+            and check.status in (CheckStatus.PASS, CheckStatus.FAIL)
+            and type(facts) is _ComparisonFacts
+            and facts.family == check.check_type
+        ):
+            projected[ordinal] = facts
+    return projected
 
 
 def _canonical_name(value: str | None) -> str | None:

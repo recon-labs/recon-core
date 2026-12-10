@@ -36,8 +36,8 @@ from recon_core.check_engine.execution_support import (
     same_connection_context,
     strict_int,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
-from recon_core.check_engine.result_metadata import identity_label
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonTolerance
+from recon_core.check_engine.result_metadata import _attest_comparison, identity_label
 from recon_core.config._evidence_policy import _EvidenceClass
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
@@ -244,7 +244,7 @@ def _evaluate_row_count(
             check, _summary_failure_detail(parsed_result, evidence.policy, _EvidenceClass.COUNTS)
         )
     message = "Row-count check passed." if status is CheckStatus.PASS else "Row-count check failed."
-    return CheckResult(
+    result = CheckResult(
         check_id=check.id,
         name=check.name,
         check_type=check.check_type,
@@ -258,6 +258,9 @@ def _evaluate_row_count(
         diff_value=diff,
         diagnostics=check.diagnostics + contract.diagnostics,
     )
+    if bound and source_count >= 0 and target_count >= 0:
+        return _attest_comparison(result, tolerance_mode=_ComparisonTolerance.EXACT)
+    return result
 
 
 def is_supported_row_count_plan_shape(operations: tuple[dict[str, object], ...]) -> bool:

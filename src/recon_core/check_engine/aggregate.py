@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
@@ -61,8 +61,12 @@ from recon_core.check_engine.execution_support import (
     safe_string_attribute,
     same_connection_context,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
-from recon_core.check_engine.result_metadata import identity_label
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonTolerance
+from recon_core.check_engine.result_metadata import (
+    _attest_comparison,
+    _replace_comparison_diagnostics,
+    identity_label,
+)
 from recon_core.check_engine.scan_budget import ScanBudgetDecision, _aggregate_scan_budget_decision
 from recon_core.compiled_artifact_schema import typed_operation_payload_fields
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy
@@ -86,6 +90,7 @@ _AGGREGATE_TYPES = frozenset({"sum_diff", "grouped_aggregate_diff"})
 class _AggregateAdmission:
     tolerance: Decimal | None = None
     blocker: CheckResult | None = None
+    tolerance_mode: _ComparisonTolerance | None = None
 
 
 def is_aggregate_check_type(check_type: str) -> bool:
@@ -245,7 +250,14 @@ def aggregate_admission(
                 hint="Provide a valid explicit metric tolerance and verified compiled metadata.",
             )
         )
-    return _AggregateAdmission(tolerance=tolerance if tolerance is not None else Decimal(0))
+    return _AggregateAdmission(
+        tolerance=tolerance if tolerance is not None else Decimal(0),
+        tolerance_mode=(
+            _ComparisonTolerance.ABSOLUTE_EXPLICIT
+            if tolerance is not None
+            else _ComparisonTolerance.ABSOLUTE_DEFAULT
+        ),
+    )
 
 
 class _InvalidAggregateResultError(ValueError):
@@ -477,6 +489,7 @@ def _compare_aggregate_result(
     domain: _NumericDomain,
     tolerance: Decimal,
     evidence: _EvidenceCapture | None = None,
+    tolerance_mode: _ComparisonTolerance | None = None,
 ) -> CheckResult:
     """Classify bounded typed evidence without exposing its private values."""
     grouped = check.check_type == "grouped_aggregate_diff"
@@ -528,7 +541,7 @@ def _compare_aggregate_result(
             check, _summary_failure_detail(result.row, evidence.policy, _EvidenceClass.AGGREGATES)
         )
 
-    return CheckResult(
+    compared = CheckResult(
         check_id=check.id,
         name=check.name,
         check_type=check.check_type,
@@ -541,6 +554,18 @@ def _compare_aggregate_result(
         ),
         diagnostics=check.diagnostics + contract.diagnostics,
     )
+    if tolerance_mode is not None:
+        # The successful comparison above already validated these branch facts.
+        # No second comparison, query or numeric operation.
+        numeric_evaluated = (
+            result.row[5] != 0 if grouped else result.row[0] is not None and result.row[1] is not None
+        )
+        return _attest_comparison(
+            compared,
+            tolerance_mode=tolerance_mode,
+            numeric_tolerance_evaluated=numeric_evaluated,
+        )
+    return compared
 
 
 def _aggregate_required_capabilities(check: LoadedCompiledCheck) -> tuple[str, ...]:
@@ -761,6 +786,7 @@ def _execute_aggregate_check(
     connections_by_name: Mapping[str, ConnectionConfig],
     bound_runner: _BoundRunner | None = None,
     evidence: _EvidenceCapture | None = None,
+    tolerance_mode: _ComparisonTolerance | None = None,
 ) -> CheckResult:
     """Execute only the private bounded plan after admission and safety proof."""
     source_connection = connections_by_name.get(contract.source.connection)
@@ -820,6 +846,7 @@ def _execute_aggregate_check(
                 decision=decision,
                 bound=True,
                 evidence=evidence,
+                tolerance_mode=tolerance_mode,
                 evidence_reader=(
                     reader
                     if evidence is not None
@@ -876,6 +903,7 @@ def _evaluate_aggregate(
     bound: bool = False,
     evidence: _EvidenceCapture | None = None,
     evidence_reader: _GroupedEvidenceReader | None = None,
+    tolerance_mode: _ComparisonTolerance | None = None,
 ) -> CheckResult:
     try:
         plan = _validated_runtime_plan(
@@ -935,6 +963,7 @@ def _evaluate_aggregate(
         domain=domain,
         tolerance=tolerance,
         evidence=evidence if bound else None,
+        tolerance_mode=tolerance_mode if bound else None,
     )
     if (
         bound
@@ -961,7 +990,6 @@ def _evaluate_aggregate(
                     cap=acquired.cap,
                 )
         evidence.record(check, detail)
-    return replace(
-        result,
-        diagnostics=result.diagnostics + _aggregate_scan_budget_decision(decision).diagnostics,
+    return _replace_comparison_diagnostics(
+        result, result.diagnostics + _aggregate_scan_budget_decision(decision).diagnostics
     )
