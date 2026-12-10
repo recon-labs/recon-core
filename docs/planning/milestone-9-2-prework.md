@@ -559,3 +559,158 @@ This specific revision is approved; the remaining routine implementation
 design/proof is not a new security policy. Stop if an unresolved material
 security-management decision arises. No source/test/CI implementation or
 release approval follows from this amendment.
+
+
+## P3 focused checkpoint: configuration, CSV and revised publication primitives
+
+2026-12-10. P3 in progress. Reviewed actual current configuration loader,
+unique-key YAML implementation, private evidence policy and retention
+encoder, invocation/handoff, v1 projection/finalizer, resolved paths,
+reserved snapshot writer, and H1-H12/RH01-RH11. M9.1 acceptance link
+verified. The approved permission amendment remains authoritative.
+No implementation or implementation test changes.
+
+### Configuration and CSV design refinement
+
+- Use the existing project config version 1 loader and unique-key safe
+  YAML loader. It flattens mappings and rejects repeated keys before the
+  private evidence parser runs, including nested/merged duplicates.
+  Integrate only the existing five evidence fields (mode, report,
+  failure-details, data-classes, limits); absent evidence calls the
+  existing absent/default parser path, explicit null is invalid.
+  Reuse the typed immutable policy and safe parser errors through existing
+  invalid-project-config diagnostics; do not interpolate authored invalid
+  values or change the project schema version. Reject unknown fields
+  including permissions, sink and environment overrides. Preserve the
+  default constructor compatibility of ProjectConfig; a private keyword
+  field with immutable default is the candidate. Existing default limits,
+  canonical class order, terminal-only validation and all positive-integer
+  constraints remain exactly M9.1.
+- Resolve the public policy once from trusted config before reserved
+  snapshot invalidation or native execution; keep the private test seam
+  separate. Seal policy/destination facts even when there is no private
+  handoff (report only, disabled details, early failure, untrusted
+  collaborators). Terminal-only skips durable publication preparation,
+  not the ordinary reads/validation/comparison. Preserve the existing
+  required JSON preflight error and prior-snapshot lifecycle; only
+  enabled optional writers inspect their destinations. A writer fault
+  must not change the sealed reconciliation. Exact timing and status
+  precedence across all early failures remains to close in the P3
+  outcome table.
+- The existing retained record has check ordinal, check type, typed
+  detail, encoded bytes and retention reason but no validated key arity.
+  Preserve the authoritative arity from the existing handoff's
+  _key_count(check) alongside nonempty retained records, not from a raw
+  row or an adapter/renderer re-query. Invalid/unavailable empty records
+  do not require a CSV header or invented arity. Reuse retention's
+  _header, _unit_fields, field validation and _encode_csv_row via one
+  pure shared row-encoding seam; no second serializer, independent
+  policy projection or cached full encoded duplicate. Canonical
+  metadata is invocation_id, check_ref, encoding_version, check_type,
+  total_failure_units followed by the existing family fields and
+  positional key columns. Preserve exact ASCII tags including escaped
+  Unicode JSON strings, signed zero, integer/decimal width proofs, LF,
+  UTF-8 and the existing CSV quoting calculation. Preserve actual
+  null/omitted distinctions and all authorized-class rules.
+- Render only nonempty, confirmed same-invocation retained records
+  in trusted ordinal order. Recheck exact record shape, arity,
+  cumulative row/byte budget and actual serialized bytes against
+  the retained ledger; no writer re-truncation, header-only file,
+  re-aggregation or additional data query. Stream complete rows to
+  the owned output stage, count actual bytes, and issue no committed
+  receipt on mismatch, partial write or invalid record. Any stage
+  contains only already policy-authorized output. A failed file
+  must not be referenced; owned cleanup follows the publication
+  contract. Preserve M9.1 pure encoding and acquisition regressions.
+  The final exact status/coverage/omission mapping belongs to the
+  next P3 outcome design.
+
+### Revised ordinary output candidate and proof checkpoint
+
+The current v1 writer uses private NamedTemporaryFile creation,
+validates the reserved directory and regular single-link stage identity,
+then replaces the reserved JSON. Its v1 semantics remain historical
+baseline. For the approved v2 output policy use ordinary exclusive
+creation within the already verified destination: ordinary mkdir
+(0777 requested, subject to the deployment), exclusive os.open with
+O_CREAT|O_EXCL|O_WRONLY plus binary mode where required (0666
+requested, subject to OS permission inheritance and umask). This is
+normal file creation, not explicit chmod/chown or permission assignment
+to existing objects. Verify actual stage path/handle identity and
+namespace, emit bounded authorized content, flush/close, recheck
+identity and reserved name, then same-directory commit. JSON remains
+the last authoritative snapshot; existing v1 reserved-path preflight
+is reused. A successful replace uses the new file's ordinary creation
+permissions; does not preserve an arbitrary old leaf's manually set ACL.
+Configure protection on the destination directory if that is required.
+No ACL copying, environment detection, global umask change, protected
+scratch coupling or cross-volume fallback. Output stages are not
+private internal scratch, and may be readable before commit under the
+deployment policy. No hostile concurrent filesystem sandbox claim.
+
+Isolated validation-only workflow on branch
+`audit/m9-2-managed-output-20261210`, exact product baseline
+`cd89fe5ad987b46d2c9562a0aa6f27ac547ddc51`, workflow commit
+`f34437416972fb44f05f1b37d51001ee960e843a`,
+[run 48513338587](https://github.com/recon-labs/recon-core/actions/runs/48513338587).
+At this checkpoint four of six selected jobs completed successfully
+with actual logs inspected:
+
+| Platform / Python | Job | Assertions |
+| --- | --- | ---: |
+| Linux 22.04 / 3.11.18 | 149036935881 | 148 |
+| Linux rolling (Ubuntu 26) / 3.13.18 | 149036935526 | 148 |
+| Windows 2022 / 3.11.9 | 149036935532 | 143 |
+| Windows 2025 / 3.12.10 | 149036935618 | 143 |
+| macOS 15 / 3.11 | 149036935627 | pending |
+| macOS 26 / 3.12 | 149036935091 | pending |
+
+582 overlapping assertions in the completed lanes. Linux ordinary
+umask 027 and 077 yielded 0750/0640 and 0700/0600 respectively.
+Setgid directory and group inheritance agreed with ordinary control
+creation (observed child directory 02755); no pre-existing parent
+permission mutation. Both Windows lanes verified normal, restrictive
+and inherited shared ACL equality against ordinary control files,
+including actual Everyone read/execute inheritance in the shared
+fixture and owner-only file verification in the restrictive fixture.
+Every completed lane checked identity before/after stage/commit,
+ordinary CSV/HTML/JSON output permissions, JSON replacement, prior
+bundle preservation, exclusive existing-file refusal, alternate-case
+and hardlink refusal, and unchanged parent permissions. These are
+synthetic candidate checks, not actual M9.2 writers or independent
+cross-identity access tests. macOS jobs queued at observation;
+do not claim platform completion or clean up the audit workflow
+until the results are reviewed. Earlier 6/6 owner-only probe does
+not substitute for this revised policy. Native scratch regression
+coverage and full final platform matrix remain mandatory.
+
+### Remaining P3 design
+
+The current _project_run_scope already owns verified structural scope,
+counts and check records, but the finalizer computes counts only after
+preparing the JSON. Factor that existing owner into one shared view for
+terminal/HTML/JSON, with exact existing v1 semantic validation preserved;
+do not create a second aggregator or use a prepared snapshot as a receipt.
+Terminal-only receives the same structural truth without a file write.
+V2 additions, exact status/null/requiredness and publication diagnostic
+table, final receipt revalidation and ref/path conflict algorithm,
+bounded HTML metadata/rendering rule and actual representative native
+permission results remain P3 work. H6 now states operator-protected
+destination CSV instead of the superseded owner-only implication;
+no report fixture, hierarchy or semantic change. P4/P5 remain pending.
+
+Adaptive research: in progress. Checked ordinary exclusive file
+creation, platform inheritance, existing protected temporary creation,
+standard CSV quoting/newline semantics and semantic accessible HTML
+tables. Keep established standard library primitives and existing
+canonical encoder; avoid custom permission management, another
+serializer or a presentation framework. Detailed sources and decisions
+are in the existing private record. No new security/permission-management
+decision awaiting maintainer confirmation; the approved boundary
+was explicitly applied. Split Decision: Follow Existing Split.
+Anti-pattern check: no duplicate parser, serializer, outcome aggregator,
+scratch dependency or permission manager proposed; receipt/HTML design
+review pending. Review-fix: source/contract audit and H6 wording
+correction; macOS evidence and cumulative P3/P5 design review pending.
+Not implementation-ready. No product source, test, fixture or
+permanent workflow changes.
