@@ -587,6 +587,7 @@ def test_evidence_status_and_reason_truth_table(
             status=CheckStatus.BLOCKED,
             executed=False,
             blocked_by=("check.shop.orders.prerequisite",),
+            message="private-blocked-message",
             diagnostics=(
                 Diagnostic(
                     code="RC_TEST_PRIVATE",
