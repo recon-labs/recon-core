@@ -1,11 +1,13 @@
 """Project evidence policy at the public run boundary."""
 
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from threading import Event
 
 import pytest
 
 import recon_core.services.run as run_module
+from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.services import RunService
 from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services.results import ExitCategory
@@ -27,6 +29,7 @@ from tests.services._run_service_fixtures import write_project
         ("evidence: {mode: terminal_only}\n", "terminal_only", "disabled", "disabled"),
     ],
 )
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_public_evidence_policy_and_preflight(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -80,8 +83,11 @@ def test_public_evidence_policy_and_preflight(
         assert old_result.read_bytes() != b"old-result"
         assert outcome.result_destination is not None
     assert outcome.evidence is None  # No compiled plan, hence no capture owner.
+    assert outcome.configured_report_root == (reports if report != "disabled" else None)
     policy = outcome.evidence_policy
     assert policy is not None
+    with pytest.raises(FrozenInstanceError):
+        setattr(policy, "mode", "invalid")
     assert (policy.mode.value, policy.report.value, policy.failure_details.value) == (
         mode,
         report,
@@ -90,6 +96,7 @@ def test_public_evidence_policy_and_preflight(
 
 
 @pytest.mark.parametrize("early_stop", [False, True])
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_untrusted_configuration_preserves_existing_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, early_stop: bool
 ) -> None:
@@ -124,3 +131,20 @@ def test_untrusted_configuration_preserves_existing_outputs(
     assert len(captured) == 1
     assert captured[0].result_destination is None
     assert captured[0].evidence_policy is None
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_public_invocation_does_not_use_private_policy_override(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+        encoding="utf-8",
+    )
+    service = RunService(start_path=tmp_path)
+    private_policy = _parse_evidence_policy({"failure-details": "required"})
+    outcome = service._execute_invocation(publication_required=True, evidence_policy=private_policy)
+    assert outcome.evidence_policy is not None
+    assert outcome.evidence_policy.mode.value == "terminal_only"
+    assert outcome.result_destination is None
+    assert not (tmp_path / "target").exists()

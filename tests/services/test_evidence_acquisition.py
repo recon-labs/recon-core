@@ -1585,7 +1585,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     requirement: str,
     fault: str,
 ) -> None:
-    """Exercise existing CLI and v1 writer with private policy only at the service seam."""
+    """Exercise actual configured acquisition through the CLI and existing v1 writer."""
     caplog.set_level("DEBUG")
     duckdb = _duckdb_module()
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
@@ -1595,6 +1595,11 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
     assert baseline.run_result is not None
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + f"evidence: {{failure-details: {requirement}}}\n",
+        encoding="utf-8",
+    )
     invoke = RunService._execute_invocation
     reader = binding._OwnedDuckDbSession._verified_reader
     fetch = binding._ControlledReadCursor.fetchmany
@@ -1653,7 +1658,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
 
     def invoke_private(service: RunService, **kwargs: Any) -> _InvocationOutcome:
         assert kwargs["publication_required"] is True
-        outcome = invoke(service, **kwargs, evidence_policy=policy)
+        outcome = invoke(service, **kwargs)
         invocations.append(outcome)
         return outcome
 
@@ -1666,6 +1671,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     outcome = invocations[0]
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.evidence.policy == policy
+    assert outcome.evidence_policy == policy
     assert outcome.scope_facts.complete is True
     records = {r.check_ref: r for r in outcome.evidence.records}
     checks = outcome.run_result.contract_results[0].check_results
@@ -1860,4 +1866,59 @@ def test_missing_grouped_candidate_preserves_primary_and_discards_detail(
     assert records[-1].detail.units == () and records[-1].encoded_bytes == 0
     assert records[-1].detail.coverage is _EvidenceCoverage.UNKNOWN
     assert (project / "warehouse.duckdb").read_bytes() == before
+    assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.parametrize(
+    ("settings", "details"),
+    [
+        ("", False),
+        ("evidence: {report: optional}\n", False),
+        ("evidence: {failure-details: optional}\n", True),
+        ("evidence: {report: required, failure-details: required}\n", True),
+        ("evidence: {mode: terminal_only}\n", False),
+    ],
+)
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_configured_native_evidence_modes(
+    project: Path, monkeypatch: pytest.MonkeyPatch, settings: str, details: bool
+) -> None:
+    reads: list[str] = []
+    reader = binding._OwnedDuckDbSession._verified_reader
+
+    def observe(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        reads.append(scope.operation)
+        return reader(session, lease, scope, query, describe=describe)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", observe)
+    service = RunService(start_path=project)
+    baseline = service._execute_invocation()
+    assert baseline.run_result is not None and reads
+    expected_reads = tuple(reads)
+    reads.clear()
+    config = project / "recon_project.yml"
+    config.write_text(config.read_text(encoding="utf-8") + settings, encoding="utf-8")
+    before = (project / "warehouse.duckdb").read_bytes()
+    outcome = service._execute_invocation(publication_required=True)
+    assert outcome.run_result is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert outcome.execution_facts.attempted_check_count == 9
+    assert outcome.evidence_policy is not None
+    if details:
+        assert outcome.evidence is not None
+        assert outcome.evidence.policy == outcome.evidence_policy
+        assert len(outcome.evidence.records) == 9
+        assert all(record.detail.units for record in outcome.evidence.records)
+    else:
+        assert outcome.evidence is None
+        assert tuple(reads) == expected_reads
+    assert (project / "warehouse.duckdb").read_bytes() == before
+    assert not (project / "reports").exists()
     assert not (project / "target" / "evidence").exists()
