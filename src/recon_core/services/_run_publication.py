@@ -18,7 +18,6 @@ from recon_core.services._run_result_projection import (
 )
 from recon_core.services.results import ExitCategory, ServiceResult
 
-
 _EVIDENCE_DIAGNOSTICS = {
     ("failure_details", "unavailable"): (
         "RC_EVIDENCE_DETAIL_UNAVAILABLE",
@@ -77,7 +76,10 @@ def _resolve_evidence_command(
     detail_statuses = tuple(sorted((ref, detail.status) for ref, detail in details.items()))
 
     def failure(
-        resource_type: str, resource_name: str | None, status: str, requirement: _EvidenceRequirement
+        resource_type: str,
+        resource_name: str | None,
+        status: str,
+        requirement: _EvidenceRequirement,
     ) -> None:
         nonlocal category
         if status not in ("unavailable", "failed"):
