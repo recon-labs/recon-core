@@ -1424,17 +1424,29 @@ def test_cumulative_transport_charges_discarded_candidates(
 
 
 @pytest.mark.parametrize("authorized", ("keys", "counts", "aggregates", "differences"))
+@pytest.mark.parametrize("report_enabled", (False, True))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.regression_capture("run-result-projection-privacy")
 def test_independent_data_class_authorization_in_sealed_evidence(
-    project: Path, authorized: str
+    project: Path, authorized: str, report_enabled: bool
 ) -> None:
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
-    outcome = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "data-classes": [authorized]}
+    if report_enabled:
+        config = project / "recon_project.yml"
+        config.write_text(
+            config.read_text(encoding="utf-8")
+            + f"evidence: {{report: optional, failure-details: optional, "
+            f"data-classes: [{authorized}]}}\n",
+            encoding="utf-8",
         )
-    )
+        outcome = service._execute_invocation(publication_required=True)
+    else:
+        outcome = service._execute_invocation(
+            evidence_policy=_parse_evidence_policy(
+                {"failure-details": "optional", "data-classes": [authorized]}
+            )
+        )
     assert outcome.run_result is not None and baseline.run_result is not None
     assert outcome.run_result.contract_results == baseline.run_result.contract_results
     assert outcome.evidence is not None
@@ -1467,6 +1479,25 @@ def test_independent_data_class_authorization_in_sealed_evidence(
     with pytest.raises(FrozenInstanceError):
         records[0].detail.units = ()  # type: ignore[misc]
     assert "private-canary" not in repr(outcome)
+    if report_enabled:
+        # Retained values are not committed receipts. Exercise the structural report
+        # without pretending that any CSV has been published.
+        view = _prepare_report_view(
+            outcome,
+            _prepare_structural_scope(outcome),
+            {
+                ref: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                for ref in range(1, 10)
+            },
+        )
+        html = b"".join(_report_fragments(view)).decode("utf-8")
+        assert html.count("Full admitted scope compared.") == 9
+        assert "private-canary" not in html
+        assert "customer_id" not in html
+        assert "qa.source_customers" not in html
+        assert "qa.target_customers" not in html
+        assert str(project) not in html
+        assert ".csv" not in html
 
 
 @pytest.mark.parametrize(
@@ -1632,13 +1663,16 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
 
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 @pytest.mark.parametrize("fault", ("none", "malformed", "native_error"))
+@pytest.mark.parametrize("report_enabled", (False, True))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.regression_capture("run-result-projection-privacy")
 def test_private_evidence_actual_cli_and_committed_v1_privacy(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     requirement: str,
     fault: str,
+    report_enabled: bool,
 ) -> None:
     """Exercise actual configured acquisition through the CLI and existing v1 writer."""
     caplog.set_level("DEBUG")
@@ -1646,13 +1680,15 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
         conn.execute("update qa.source_customers set revenue=12345678901234567 where customer_id=3")
     before = (project / "warehouse.duckdb").read_bytes()
-    policy = _parse_evidence_policy({"failure-details": requirement})
+    report_policy = requirement if report_enabled else "disabled"
+    policy = _parse_evidence_policy({"failure-details": requirement, "report": report_policy})
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
     assert baseline.run_result is not None
     config = project / "recon_project.yml"
     config.write_text(
-        config.read_text(encoding="utf-8") + f"evidence: {{failure-details: {requirement}}}\n",
+        config.read_text(encoding="utf-8")
+        + f"evidence: {{failure-details: {requirement}, report: {report_policy}}}\n",
         encoding="utf-8",
     )
     invoke = RunService._execute_invocation
@@ -1777,6 +1813,29 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         repr(outcome.evidence.records),
         caplog.text,
     )
+    if report_enabled:
+        scope = _prepare_structural_scope(outcome)
+        details = {
+            ref: (
+                _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                if check.executed and check.status is CheckStatus.FAIL
+                else _ReportDetail(
+                    "skipped",
+                    "not_applicable",
+                    0,
+                    "not_failed" if check.executed else "not_executed",
+                )
+            )
+            for ref, check in enumerate(checks, 1)
+        }
+        html = b"".join(
+            _report_fragments(_prepare_report_view(outcome, scope, details))
+        ).decode("utf-8")
+        assert "Full admitted scope compared." in html
+        assert ".csv" not in html
+        if fault == "native_error":
+            assert "RC_ADAPTER_QUERY_FAILED" in html
+        surfaces += (html,)
     for surface in surfaces:
         for canary in (
             "private-canary",

@@ -142,6 +142,8 @@ captures:
       - tests/evidence/test_html_report.py::test_report_does_not_leak_private_values
       - tests/evidence/test_html_report.py::test_report_rejects_invalid_detail_mapping_without_echoing_values
       - tests/services/test_evidence_acquisition.py::test_attention_and_check_details_share_owner_facts
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_acquisition.py::test_private_evidence_actual_cli_and_committed_v1_privacy
       - tests/services/test_run_result_diagnostics.py::test_run_rejects_persisted_known_code_diagnostic_text
       - tests/services/test_run_result_diagnostics.py::test_run_project_discovery_does_not_publish_start_path
       - tests/services/test_run_result_diagnostics.py::test_run_injected_loader_cannot_claim_known_empty_by_diagnostic_code
