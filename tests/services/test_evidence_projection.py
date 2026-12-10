@@ -569,6 +569,10 @@ def _failure_candidate(outcome, details, report_status, *, failed_csv_refs=(), c
         ("optional", "pass", "skipped", "not_failed", (), 0),
         ("required", "warn", "skipped", "not_failed", (), 0),
         ("required", "blocked", "skipped", "not_executed", (), 0),
+        ("required", "not_executable", "skipped", "not_executed", (), 0),
+        ("required", "skipped", "skipped", "not_executed", (), 0),
+        ("required", "executed_error", "skipped", "not_failed", (), 0),
+        ("required", "nonexecuted_error", "skipped", "not_executed", (), 0),
         ("optional", "missing", "unavailable", "acquisition_unavailable", ("unknown",), None),
         ("required", "untrusted", "unavailable", "acquisition_unavailable", ("unknown",), None),
         ("optional", "empty", "unavailable", "acquisition_unavailable", ("unknown",), None),
@@ -586,15 +590,24 @@ def test_evidence_status_and_reason_truth_table(
     actual = _passed(check)
     if case == "warn":
         actual = replace(actual, status=CheckStatus.WARN)
-    elif case == "blocked":
+    elif case == "executed_error":
+        actual = replace(actual, status=CheckStatus.ERROR)
+    elif case in ("blocked", "not_executable", "skipped", "nonexecuted_error"):
+        status_reason = {
+            "blocked": (CheckStatus.BLOCKED, CheckReason.PREREQUISITE_MISSING),
+            "not_executable": (CheckStatus.NOT_EXECUTABLE, CheckReason.MISSING_ENGINE_CAPABILITY),
+            "skipped": (CheckStatus.SKIPPED, CheckReason.SKIPPED_BY_POLICY),
+            "nonexecuted_error": (CheckStatus.ERROR, None),
+        }
+        check_status, check_reason = status_reason[case]
         actual = CheckResult(
             check_id=check.check_id,
             name=check.name,
             check_type=check.check_type,
             contract_name="orders",
-            status=CheckStatus.BLOCKED,
+            status=check_status,
             executed=False,
-            blocked_by=("check.shop.orders.prerequisite",),
+            blocked_by=("check.shop.orders.prerequisite",) if case == "blocked" else (),
             message="private-blocked-message",
             diagnostics=(
                 Diagnostic(
@@ -603,12 +616,16 @@ def test_evidence_status_and_reason_truth_table(
                     message="private-blocked-canary",
                 ),
             ),
-            reason_code=CheckReason.PREREQUISITE_MISSING,
+            reason_code=check_reason,
         )
     elif case != "pass":
         actual = replace(actual, status=CheckStatus.FAIL)
     category = (
-        ExitCategory.CHECK_FAILURE if actual.status is CheckStatus.FAIL else ExitCategory.SUCCESS
+        ExitCategory.CHECK_FAILURE
+        if actual.status is CheckStatus.FAIL
+        else ExitCategory.RUNTIME_ERROR
+        if actual.status is CheckStatus.ERROR
+        else ExitCategory.SUCCESS
     )
     outcome = _outcome(_plan(check), _result(actual), category=category)
     policy = _parse_evidence_policy({"failure-details": requirement})
@@ -943,3 +960,53 @@ def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_p
     assert detail["reason_code"] is None
     assert detail["omissions"] == []
     assert candidate["command"]["exit_code"] == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("budget", "unknown_total"))
+def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, variant):
+    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
+    policy = outcome.evidence_policy
+    original = outcome.evidence.records[0]
+    total = 2 if variant == "budget" else _OmittedValue.UNKNOWN
+    units = (_SummaryUnit(8, 7, 1), _SummaryUnit(9, 8, 1)) if variant == "budget" else (
+        _SummaryUnit(8, 7, 1),
+    )
+    record = _retain_check_detail(
+        invocation_id=outcome.run_id,
+        check_ref=1,
+        check_type="row_count_diff",
+        key_count=0,
+        detail=_FailureDetail(
+            total,
+            units,
+            _EvidenceCoverage.COMPLETE if variant == "budget" else _EvidenceCoverage.UNKNOWN,
+        ),
+        policy=policy,
+        rows=1,
+        available_bytes=policy.limits.bytes_per_check,
+    )
+    assert record.reason is (_RetentionReason.BUDGET_LIMITED if variant == "budget" else None)
+    assert record.check_ref == original.check_ref
+    sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
+    outcome = replace(outcome, evidence=sealed)
+    receipts[0].path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
+    updated = replace(
+        receipts[0],
+        identity=_inspect_regular_artifact(receipts[0].path),
+        encoded_bytes=record.encoded_bytes,
+    )
+    receipts = (updated, receipts[1])
+    details = projection._prepare_evidence_details(
+        outcome, projection._prepare_structural_scope(outcome), csv_receipts=receipts
+    )
+    candidate = _written_candidate(outcome, details, receipts, None)
+    check = candidate["contract_results"][0]["check_results"][0]["evidence"]
+    assert check["status"] == "written"
+    assert check["coverage"] == ("truncated" if variant == "budget" else "unknown")
+    assert check["exported_records"] == 1
+    assert check["reason_code"] == ("budget_limited" if variant == "budget" else None)
+    assert check["omissions"] == (["budget"] if variant == "budget" else ["unknown"])
+    assert details[1].total_known is (variant == "budget")
+    assert candidate["command"]["diagnostics"] == []
+    assert candidate["command"]["exit_code"] == candidate["invocation"]["exit_code"] == 1
