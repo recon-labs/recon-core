@@ -1,8 +1,10 @@
 """Pure offline report fragments over the allowlisted service projection."""
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +70,7 @@ class _ReportView:
     contracts: tuple[_ReportContract, ...]
     attention_refs: tuple[int, ...]
     diagnostics: tuple[str, ...]
+    references: tuple[tuple[int, Literal["same_bundle", "default_siblings", "root_relative"]], ...] = ()
 
 
 _STYLE = """
@@ -361,6 +364,37 @@ def _detail_label(detail: _ReportDetail) -> str:
     return status
 
 
+def _detail_navigation(
+    invocation_id: str, check: _ReportCheck, reference: str | None
+) -> str:
+    label = _detail_label(check.detail)
+    if check.detail.status != "written":
+        if reference is not None:
+            raise ValueError("Invalid report evidence reference.")
+        return label
+    if (
+        type(invocation_id) is not str
+        or re.fullmatch(r"run-[0-9a-f]{32}", invocation_id) is None
+        or type(check.ref) is not int
+        or check.ref <= 0
+    ):
+        raise ValueError("Invalid report evidence reference.")
+    leaf = f"check-{check.ref}.csv"
+    relative = f"evidence/{invocation_id}/{leaf}"
+    if reference == "root_relative":
+        return (
+            f"{label} · <code>target: {relative}</code> "
+            "(use the configured target root)"
+        )
+    if reference == "same_bundle":
+        href = leaf
+    elif reference == "default_siblings":
+        href = f"../../../target/{relative}"
+    else:
+        raise ValueError("Invalid report evidence reference.")
+    return f'<a href="{href}">{label} CSV</a>'
+
+
 def _link(ref: int, name: str) -> str:
     return f'<a href="#check-{ref}">{escape(name)}</a>'
 
@@ -377,7 +411,9 @@ def _diagnostics(records: tuple[str, ...]) -> Iterator[str]:
         yield "</ul>"
 
 
-def _check_details(check: _ReportCheck, attention: bool) -> Iterator[str]:
+def _check_details(
+    check: _ReportCheck, attention: bool, navigation: str
+) -> Iterator[str]:
     opened = " open" if attention else ""
     yield (
         f'<details class="details" id="check-{check.ref}"{opened}>'
@@ -406,7 +442,7 @@ def _check_details(check: _ReportCheck, attention: bool) -> Iterator[str]:
         yield f"<p>Unresolved prerequisites: {check.missing_prerequisites}.</p>"
     detail = check.detail
     yield (
-        f"<p>Evidence: {_detail_label(detail)}. "
+        f"<p>Evidence: {navigation}. "
         f"Detail coverage: {_COVERAGE[detail.coverage]}. "
         f"Exported records: {_count(detail.exported_records)}.</p>"
     )
@@ -426,6 +462,14 @@ def _check_details(check: _ReportCheck, attention: bool) -> Iterator[str]:
 def _html_fragments(view: _ReportView) -> Iterator[str]:
     by_ref = {check.ref: check for contract in view.contracts for check in contract.checks}
     attention = frozenset(view.attention_refs)
+    references = dict(view.references)
+    if (
+        len(references) != len(view.references)
+        or set(references) != {
+            ref for ref, check in by_ref.items() if check.detail.status == "written"
+        }
+    ):
+        raise ValueError("Invalid report evidence references.")
     counts = dict(view.summary or ())
     yield _HEAD
     yield f"<h1>{escape(view.project_name or 'Project not established')}</h1>"
@@ -493,7 +537,8 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
             check = by_ref[ref]
             yield (
                 f"<tr><td>{_link(ref, check.name)}</td><td>{_status(check.status)}</td>"
-                f"<td>{escape(check.explanation)}</td><td>{_detail_label(check.detail)}</td></tr>"
+                f"<td>{escape(check.explanation)}</td><td>"
+                f"{_detail_navigation(view.invocation_id, check, references.get(ref))}</td></tr>"
             )
         yield _TABLE_END
     elif view.summary is None:
@@ -515,13 +560,19 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
                 f'<tr id="row-{check.ref}"><td>{check.ref}</td>'
                 f"<td>{_link(check.ref, check.name)}</td><td>{_status(check.status)}</td>"
                 f"<td>{'Yes' if check.executed else 'No'}</td>"
-                f"<td>{escape(check.explanation)}</td><td>{_detail_label(check.detail)}</td></tr>"
+                f"<td>{escape(check.explanation)}</td><td>"
+                f"{_detail_navigation(view.invocation_id, check, references.get(check.ref))}"
+                "</td></tr>"
             )
         yield _TABLE_END
         yield from _diagnostics(contract.diagnostics)
         yield "<h4>Check details</h4>"
         for check in contract.checks:
-            yield from _check_details(check, check.ref in attention)
+            yield from _check_details(
+                check,
+                check.ref in attention,
+                _detail_navigation(view.invocation_id, check, references.get(check.ref)),
+            )
     yield "</section>"
     yield _section("evidence", "Evidence files")
     yield (
@@ -530,12 +581,16 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
     )
     written = tuple(check for check in by_ref.values() if check.detail.status == "written")
     if written:
-        yield _table("Evidence references", ("Check", "Detail coverage", "Exported records"))
+        yield _table(
+            "Evidence references", ("Check", "Detail coverage", "Exported records", "File")
+        )
         for check in written:
             yield (
                 f"<tr><td>{_link(check.ref, check.name)}</td>"
                 f"<td>{_COVERAGE[check.detail.coverage]}</td>"
-                f"<td>{_count(check.detail.exported_records)}</td></tr>"
+                f"<td>{_count(check.detail.exported_records)}</td><td>"
+                f"{_detail_navigation(view.invocation_id, check, references.get(check.ref))}"
+                "</td></tr>"
             )
         yield _TABLE_END
     else:

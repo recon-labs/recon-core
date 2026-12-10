@@ -23,6 +23,10 @@ from recon_core.adapters._project_binding import (
     _NativeAdvisoryCode,
     _NativeControlFact,
 )
+from recon_core.artifacts._evidence_publication import (
+    _verified_report_references,
+    _ReportReceiptContext,
+)
 from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME
 from recon_core.check_engine.models import (
     CheckReason,
@@ -586,6 +590,8 @@ def _prepare_report_view(
     outcome: _InvocationOutcome,
     scope: _ScopeProjection,
     details: dict[int, _ReportDetail],
+    *,
+    receipt_context: _ReportReceiptContext | None = None,
 ) -> _ReportView:
     """Extend the shared scope with renderer-only categorical facts.
 
@@ -603,6 +609,7 @@ def _prepare_report_view(
     facts = _project_comparison_facts(outcome)
     contracts: list[_ReportContract] = []
     expected_refs: set[int] = set()
+    written: dict[int, int] = {}
     for contract in scope["contract_results"] or ():
         checks: list[_ReportCheck] = []
         for check in contract["check_results"]:
@@ -627,6 +634,9 @@ def _prepare_report_view(
                         and check["status"] != "fail"
                     )
                 )
+            if detail.status == "written":
+                assert detail.exported_records is not None
+                written[ref] = detail.exported_records
             checks.append(
                 _ReportCheck(
                     ref=ref,
@@ -654,6 +664,7 @@ def _prepare_report_view(
             )
         )
     _require_snapshot(set(details) == expected_refs)
+    references = _verified_report_references(receipt_context, outcome.run_id, written)
     counts = scope["summary"]
     return _ReportView(
         invocation_id=outcome.run_id,
@@ -676,6 +687,7 @@ def _prepare_report_view(
         contracts=tuple(contracts),
         attention_refs=_attention_check_refs(scope),
         diagnostics=_report_diagnostic_text(scope["diagnostics"]),
+        references=tuple(references.items()),
     )
 
 

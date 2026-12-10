@@ -1,13 +1,13 @@
-name: M9.2 B09 verified report navigation RED
+name: M9.2 B09 verified report navigation GREEN
 on:
   push:
     branches: [audit/m9-2-b09-report-links-20261210]
 permissions:
   contents: read
 jobs:
-  report-links-red:
+  report-links-green:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,4 +16,19 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
-      - run: pytest -q tests/evidence/test_html_report.py -k 'safe_verified_links or unverified_receipts or written_requires_receipt'
+      - name: Report reference and native privacy regressions
+        run: pytest -q tests/evidence tests/services/test_run_result_projection.py tests/services/test_evidence_acquisition.py tests/artifacts/test_run_result_writer.py
+      - name: Format lint and type checking
+        if: always()
+        run: |
+          status=0
+          ruff format --diff src/recon_core/artifacts/_evidence_publication.py src/recon_core/evidence/_html_report.py src/recon_core/services/_run_result_projection.py tests/evidence/test_html_report.py tests/services/test_evidence_acquisition.py || status=1
+          ruff check src/recon_core/artifacts/_evidence_publication.py src/recon_core/evidence/_html_report.py src/recon_core/services/_run_result_projection.py tests/evidence/test_html_report.py tests/services/test_evidence_acquisition.py || status=1
+          mypy src || status=1
+          exit "$status"
+      - name: Regression capture
+        if: always()
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/evidence/_html_report.py src/recon_core/services/_run_result_projection.py tests/evidence/test_html_report.py docs/compatibility/regression-capture/artifacts.yml docs/compatibility/regression-capture/index.yml

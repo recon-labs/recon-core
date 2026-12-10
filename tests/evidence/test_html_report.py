@@ -3,7 +3,7 @@
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import urljoin
 
 import pytest
 from tests.services.test_run_result_projection import (
@@ -14,6 +14,12 @@ from tests.services.test_run_result_projection import (
     _result,
 )
 
+from recon_core.artifacts._evidence_publication import (
+    _CsvReceipt,
+    _EvidenceBundle,
+    _ReportReceiptContext,
+)
+from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._html_report import _report_fragments, _ReportDetail
@@ -47,10 +53,14 @@ class _ReportParser(HTMLParser):
 
 
 def _render(
-    outcome: _InvocationOutcome, details: dict[int, _ReportDetail]
+    outcome: _InvocationOutcome,
+    details: dict[int, _ReportDetail],
+    receipt_context: _ReportReceiptContext | None = None,
 ) -> tuple[str, _ReportParser]:
     scope = projection._prepare_structural_scope(outcome)
-    view = projection._prepare_report_view(outcome, scope, details)
+    view = projection._prepare_report_view(
+        outcome, scope, details, receipt_context=receipt_context
+    )
     html = b"".join(_report_fragments(view)).decode("utf-8")
     parser = _ReportParser()
     parser.feed(html)
@@ -103,6 +113,7 @@ def test_report_preserves_trusted_scope_and_outcomes(scope_kind: str) -> None:
     ),
 )
 def test_report_distinguishes_evidence_and_comparison_outcomes(
+    tmp_path: Path,
     status: str,
     coverage: str,
     exported: int | None,
@@ -123,9 +134,14 @@ def test_report_distinguishes_evidence_and_comparison_outcomes(
             }
         ),
     )
-    # Synthetic projected evidence facts only. Actual receipt validation belongs to B09/B3.
+    # Actual filesystem fixture identities, not a production writer commit.
+    context = (
+        _receipt_fixture(tmp_path, outcome.run_id, "default")[0]
+        if status == "written"
+        else None
+    )
     details = {1: _ReportDetail(status, coverage, exported, reason)}
-    html, parser = _render(outcome, details)
+    html, parser = _render(outcome, details, context)
     assert expected in html
     assert actual.status.value.upper() in html
     assert "Detail coverage" in html
@@ -150,7 +166,9 @@ def test_report_does_not_leak_private_values() -> None:
 
 @pytest.mark.regression_capture("local-evidence-report-structure")
 @pytest.mark.parametrize("known", (True, False))
-def test_report_distinguishes_total_knowledge_and_field_omissions(known: bool) -> None:
+def test_report_distinguishes_total_knowledge_and_field_omissions(
+    tmp_path: Path, known: bool
+) -> None:
     check = _planned("first")
     outcome = _outcome(_plan(check), _result(replace(_passed(check), status=CheckStatus.FAIL)))
     outcome = replace(
@@ -162,6 +180,7 @@ def test_report_distinguishes_total_knowledge_and_field_omissions(known: bool) -
     html, _ = _render(
         outcome,
         {1: _ReportDetail("written", "complete", 1, omissions=("policy",), total_known=known)},
+        _receipt_fixture(tmp_path, outcome.run_id, "default")[0],
     )
     assert "Detail coverage: Complete" in html
     assert "Field omissions: policy" in html
@@ -191,17 +210,9 @@ def test_report_rejects_invalid_detail_mapping_without_echoing_values(variant: s
     assert "private-malformed-canary" not in str(exc.value)
 
 
-def _receipt_fixture(tmp_path: Path, invocation_id: str, layout: str):
-    from recon_core.artifacts._evidence_publication import (
-        _CsvReceipt,
-        _EvidenceBundle,
-        _ReportReceiptContext,
-    )
-    from recon_core.artifacts._paths import (
-        _inspect_artifact_directory,
-        _inspect_regular_artifact,
-    )
-
+def _receipt_fixture(
+    tmp_path: Path, invocation_id: str, layout: str
+) -> tuple[_ReportReceiptContext, Path, Path]:
     project = tmp_path / "project with spaces"
     project.mkdir()
     target = project / "target"
@@ -213,7 +224,7 @@ def _receipt_fixture(tmp_path: Path, invocation_id: str, layout: str):
     elif layout == "nested":
         report = target / "private-nested-report"
 
-    def bundle(root: Path):
+    def bundle(root: Path) -> _EvidenceBundle:
         directory = root / "evidence" / invocation_id
         directory.mkdir(parents=True, exist_ok=True)
         root_identity = _inspect_artifact_directory(root)
@@ -235,11 +246,13 @@ def _receipt_fixture(tmp_path: Path, invocation_id: str, layout: str):
     project_identity = _inspect_artifact_directory(project)
     assert identity is not None and project_identity is not None
     receipt = _CsvReceipt(target_bundle, 1, identity, len(payload), 1)
-    context = _ReportReceiptContext(report_bundle, project, project_identity, (receipt,))
+    context = _ReportReceiptContext(
+        report_bundle, target_bundle, project, project_identity, (receipt,)
+    )
     return context, csv, report / "evidence" / invocation_id / "report.html"
 
 
-def _link_outcome():
+def _link_outcome() -> _InvocationOutcome:
     check = _planned("first")
     outcome = _outcome(_plan(check), _result(replace(_passed(check), status=CheckStatus.FAIL)))
     return replace(
@@ -272,8 +285,7 @@ def test_report_renders_only_safe_verified_links(tmp_path: Path, layout: str) ->
             else f"../../../target/evidence/{outcome.run_id}/check-1.csv"
         )
         assert external and set(external) == {expected}
-        assert all(Path(unquote(urlsplit(urljoin(report.as_uri(), href)).path)) == csv
-                   for href in external)
+        assert all(urljoin(report.as_uri(), href) == csv.as_uri() for href in external)
     else:
         assert external == []
         assert f"target: evidence/{outcome.run_id}/check-1.csv" in html
