@@ -2562,3 +2562,54 @@ commit, abrupt/overlapping invocation proof. B4 repeats actual
 integrated browser review and full acceptance/platform/capture proof.
 The design approval does not approve later material design changes or
 waive production publication gates. No main merge, tag or release.
+
+## B3 B12 initial closed v2 candidate checkpoint - 2026-12-10
+
+B12 remains in progress, not accepted. Core feature baseline
+2bc3e11dec55ee915e49f573c5020f95219f0985 remains unchanged.
+Isolated audit branch `audit/m9-2-b12-schema-20261210` starts from that
+baseline. Initial test-first commit 613e6915cf53d35bfa9683790bc2709a0b5deb02;
+[RED run 48620827482](https://github.com/recon-labs/recon-core/actions/runs/48620827482),
+job 149418306130: 13 intended failures for absent private v2 projection,
+68 existing projection tests passed. Initial implementation
+14e13dd620d694b81f2ccab68cc08e01bb628200;
+[GREEN run 48634775433](https://github.com/recon-labs/recon-core/actions/runs/48634775433),
+job 149468061891: 81 passed. Initial formatting/import ordering review
+required correction; mypy passed. Second test-first review found the
+terminal-only candidate guard gap (572acaa53714294e92670fe58e509804be210e04,
+[RED run 48635188891](https://github.com/recon-labs/recon-core/actions/runs/48635188891),
+job 149469507811: 1 intended failure, 94 passed); corrected in
+3ee5f9647ed71e0e90ca376dd682faec2b69ea53,
+[GREEN run 48635218312](https://github.com/recon-labs/recon-core/actions/runs/48635218312),
+job 149469611485: 95 passed, format/lint/type checks passed.
+
+Cumulative isolated checkpoint c2c0d90f5cedcc2e4e62d73622374f48c1e364fd,
+[run 48635307886](https://github.com/recon-labs/recon-core/actions/runs/48635307886),
+job 149469926650: 173 tests passed (v2/v1 projection, HTML, result
+publication), 2 Python files formatted, lint clean, mypy 131 source
+files clean, capture validation and 73 capture-script tests passed,
+changed-path advisory clear. Three concrete reusable test anchors
+added to existing run-result-projection-privacy capture; all 551 prior
+references retained (554 total), no gate disposition changed. Temporary
+workflow removed at 9544d2213d88da53a0b945ea78d40b3a8ff7e10e; compare
+against tested revision shows removal of only the temporary workflow.
+Four product/test/capture files changed against baseline; approved HTML
+renderer, HTML tests, design contract and receipt owner blobs unchanged.
+
+Private closed v2 TypedDict shape, shared primary field definitions,
+strict shape/owner comparison and disabled-evidence projection only.
+No live v2 publication, no change to v1 fixture or comparison behavior,
+no new dependency or permission management. Terminal-only and missing
+policy cannot create v2 candidate. Enabled policy, real receipt-backed
+report/CSV references, ordered references and receipt mismatches,
+command-owner diagnostic and requiredness truth, exact policy/limits
+and coverage mapping remain to be implemented and tested. Do not
+advance B13 as a completed B12 handoff or integrate partial candidate
+into the feature branch. Continue remaining B12 acceptance, then B13;
+B14-B18 publication lifecycle and B4 integration/platform proof remain
+mandatory. Local checkout unavailable; standing remote CI fallback.
+Split Decision: Follow Existing Split. Anti-pattern check: clear for
+reviewed disabled-only slice; shared primary schema, no duplicate
+live output route. Review-fix: terminal-only and formatting findings
+corrected and validated; B12 cumulative review remains pending.
+No main merge, PR, tag, release or material design decision.
