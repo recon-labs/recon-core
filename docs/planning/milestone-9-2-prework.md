@@ -142,3 +142,129 @@ filesystem sharing, projection and lifecycle design require review.
 Review-fix: P1 source/contract audit checkpoint; cumulative preflight
 review and required proof outstanding. No implementation or test changes,
 no implementation approval, no merge or release.
+
+## P2 adaptive research and persistent publication feasibility checkpoint
+
+2026-12-10. Research status: in-progress. Prior M9 native floating-point
+evaluation and CSV safety research was rechecked for current relevance.
+Initial adaptive discovery also examined artifact version/identity patterns,
+detail disclosure and sampling controls, offline report design/accessibility,
+portable local file primitives, native permission semantics and multi-file
+commit tradeoffs. The resulting Recon decisions below are independent
+judgments; source-specific evidence and limitations are retained privately.
+
+- Retain versioned invocation-correlated artifacts, configured roots and
+  one shared trustworthy structural outcome. Do not serialize raw command
+  arguments, environment, SQL, relation names or arbitrary adapter payloads.
+  Preserve planned/blocked/not-executable/unknown records, not only
+  executed checks. P3 must verify exact v2 field and receipt validation.
+- Retain default-deny, class-scoped failure records and independent
+  record/byte/width caps; no full-row debug export, uncapped retrieval,
+  secondary detail query or broad cloud/history feature. Keep exact
+  M9.1 acquisition and reversible encoding, including unknown/omitted
+  distinctions. No universal spreadsheet-security promise.
+- Retain self-contained structural HTML and approved reference, actual
+  safe relative link checks, semantic headings/table headers, keyboard
+  access and non-color-only statuses. Do not introduce external assets,
+  script, dashboard or template dependency. P3/P4 retain RH01-RH11,
+  bounded rendering and actual browser review.
+- Reuse established exclusive creation, identity checks and single-file
+  replacement rather than introduce a multi-file journal/transaction.
+  The authoritative JSON is last, not a promise of atomic multi-file
+  commit or power-loss durability. The persistent writer owns only its
+  verified files and directories; do not adopt prior invocation entries.
+
+### Candidate publication protocol (not final approved design)
+
+1. Validate configuration before invalidation; terminal-only performs
+   no new durable preparation. Preserve the existing required JSON
+   target lifecycle, and independently validate only enabled evidence
+   destinations. Classify optional/required writer failure without
+   changing sealed comparison; exact timing/status table belongs to P3.
+2. Inspect configured root components without silently following
+   redirects. Establish real root/evidence-parent identity and safe
+   reserved names; compare actual identity before sharing a bundle.
+   Same-root shares one invocation namespace. Distinct/nested roots
+   may be supported when actual reserved paths and identities do not
+   conflict. Reject conflicts, alternate-case names, unsafe redirects
+   and unverified identity; do not create a configured root within
+   an invocation-owned reserved path. Exact root/path conflict and
+   safe link algorithm, including distinct volumes, remain to verify.
+3. Exclusively create the canonical invocation directory rather than
+   adopt an existing one or rename onto another invocation. On POSIX
+   verify owner/mode and on macOS also actual inherited ACL; strip
+   grants only on the new empty directory and reverify. On Windows
+   use existing protected native DACL creation, verify actual owner,
+   grants and object identity. Existing private scratch primitives
+   are candidates for a narrowly shared neutral filesystem owner,
+   not an import from evidence into adapters or use of scratch cleanup.
+   The current Windows base verifier qualifies the selected directory,
+   not an independently proven hostile path sandbox. Recheck required
+   ancestor/identity assumptions and actual platform effects.
+4. Create an exclusive private stage in the owned bundle, verify
+   owner/access protection and actual handle/path identity before
+   writing even one sensitive byte. Write only bounded approved
+   content, verify again while open, close, reverify identity and
+   absent reserved destination, rename within the owned namespace and
+   verify final file privacy/identity. No overwrite of an observed
+   foreign entry, no claim that stat plus rename is an atomic
+   compare-and-swap against malicious same-user races. No generic
+   external file operation or permission weakening.
+5. Keep explicit per-invocation receipts. Publish permitted CSVs,
+   then HTML based on verified detail receipts, then validated JSON.
+   If final JSON fails, remove only verified unpublished owned files
+   and empty owned directories; no recursive cleanup or foreign
+   entry deletion. If any identity/access proof is lost, retain
+   uncertain residue and safely report. A concurrent invocation's
+   snapshot and previous immutable evidence must not be removed by
+   the failed invocation. An abrupt exit may leave unreferenced
+   residue. No automatic sweep or claim of crash durability.
+
+### Feasibility evidence and outstanding proof
+
+Historical probe 46863503350 at
+`ea9009fd6d927107f52c68546773db358ff516a4`: all six job conclusions
+verified; exact workflow source reviewed. Windows 2022 191 assertions,
+macOS 15 195, Linux 1.4.5 193 verified in logs (counts include native
+SQL/format assertions). Historical probe wrote synthetic content before
+checking file protection, renamed an owned scratch directory, and
+checked abrupt exit; it does not establish the new pre-write and
+persistent cleanup contract.
+
+New isolated feasibility
+[48503141275](https://github.com/recon-labs/recon-core/actions/runs/48503141275)
+at `39b4de2353df68d9440a6a3ad5e80377fcc94e25`, baseline
+`bac1888133f8356c66e10556186f718eaa2eee85`, one temporary workflow only.
+Four log-verified green lanes: Linux 22.04/Python 3.11.18 and Linux
+rolling/Python 3.13.18 each 307 assertions, macOS 26.7.2 arm64/Python
+3.12.10 and Windows 2025 build 26100/Python 3.12.10 each 308 assertions.
+They verify pre/post-write private file access, inherited ACL handling
+where applicable, exclusive canonical directory, same/distinct/nested
+roots, final JSON last, previous bundle preservation, identity-replacement
+refusal, case/hardlink refusal, known-entry-only cleanup and subprocess
+abrupt exit. Windows 2022 build 20348/Python 3.11.9 failed at
+existing parent ACL qualification before candidate creation. The root
+cause of the specific ACL refusal is not yet proven; no weakening of the
+guard. macOS 15 was in progress at the second-run dispatch.
+
+Corrected/expanded isolated probe
+[48503409065](https://github.com/recon-labs/recon-core/actions/runs/48503409065)
+at `86dad75c879ec61993864efb0c584a09c2c2778d` preserves the original
+workspace directory case and inspects synthetic parent permissions if
+refused, separately uses the system-temp positive fixture on Windows
+consistent with maintained scratch tests, adds actual broad parent
+mutation-grant refusal, concurrent invocations and JSON serialization
+failure cleanup. Result pending at this checkpoint. No native permission
+code was changed. Exact candidate proof across the selected platform
+lanes, root conflict/redirect/identity cases, safe path linkage and
+bounded report/receipt schema remain outstanding. Production conformance
+and the full existing 19-job standard/native matrix remain mandatory
+at implementation exit. The temporary workflow is isolated from the
+feature branch and main; cleanup must be verified after evidence review.
+
+P2 is in progress, not ready for P3 exit or implementation approval.
+No new maintainer decision needed at this checkpoint. Cumulative
+external research remains in progress; P3 continues review of exact
+config/CSV/HTML/v2 user-facing design, resource limits and any new
+findings. Existing Q1-Q11 and H1-H12 remain unchanged. No runtime
+source, test, report fixture or public contract implementation changed.
