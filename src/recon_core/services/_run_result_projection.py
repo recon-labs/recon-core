@@ -44,7 +44,7 @@ from recon_core.compiler.ids import (
     is_valid_stable_id_part,
 )
 from recon_core.compiler.models import AdapterCapability, CompiledCheckType
-from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
+from recon_core.config._evidence_policy import _EvidenceMode, _EvidencePolicy, _EvidenceRequirement
 from recon_core.config._local_resource_policy import (
     _ResourceSettingFact,
     _SettingMode,
@@ -264,14 +264,17 @@ class _V2DetailProjection(TypedDict):
     coverage: Literal["complete", "truncated", "unknown", "not_applicable"]
     exported_records: int | None
     omissions: list[Literal["policy", "width", "unsupported", "budget", "unknown"]]
-    reason_code: Literal[
-        "not_executed",
-        "not_failed",
-        "acquisition_unavailable",
-        "budget_limited",
-        "invalid_detail",
-        "publication_failed",
-    ] | None
+    reason_code: (
+        Literal[
+            "not_executed",
+            "not_failed",
+            "acquisition_unavailable",
+            "budget_limited",
+            "invalid_detail",
+            "publication_failed",
+        ]
+        | None
+    )
     artifact_ref: _V2ArtifactReference | None
 
 
@@ -392,6 +395,7 @@ def _prepare_v2_run_envelope(
     policy = outcome.evidence_policy
     _require_snapshot(
         type(policy) is _EvidencePolicy
+        and policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
         and policy.report is _EvidenceRequirement.DISABLED
         and policy.failure_details is _EvidenceRequirement.DISABLED
         and type(report_status) is str
