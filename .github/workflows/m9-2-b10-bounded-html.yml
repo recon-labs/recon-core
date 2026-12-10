@@ -1,13 +1,13 @@
-name: M9.2 B10 bounded HTML RED
+name: M9.2 B10 bounded HTML GREEN
 on:
   push:
     branches: [audit/m9-2-b10-bounded-html-20261210]
 permissions:
   contents: read
 jobs:
-  bounded-html-red:
+  bounded-html-green:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,4 +16,19 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
-      - run: pytest -q tests/evidence/test_html_report.py -k 'approved_structure or offline_and_uses or fragment_byte_bound or malformed_structure'
+      - name: Report and receipt regressions
+        run: pytest -q tests/evidence tests/services/test_run_result_projection.py tests/services/test_evidence_acquisition.py tests/artifacts
+      - name: Format lint and type checking
+        if: always()
+        run: |
+          status=0
+          ruff format --diff src/recon_core/evidence/_html_report.py tests/evidence/test_html_report.py || status=1
+          ruff check src/recon_core/evidence/_html_report.py tests/evidence/test_html_report.py || status=1
+          mypy src || status=1
+          exit "$status"
+      - name: Regression capture
+        if: always()
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py src/recon_core/evidence/_html_report.py tests/evidence/test_html_report.py docs/compatibility/regression-capture/artifacts.yml

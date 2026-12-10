@@ -326,12 +326,56 @@ _DETAIL_REASONS = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class _TextSlot:
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Fragment:
+    parts: tuple[str | _TextSlot, ...]
+
+    def allowance(self) -> int:
+        return sum(
+            6 * len(part.value.encode("utf-8"))
+            if isinstance(part, _TextSlot)
+            else len(part.encode("utf-8"))
+            for part in self.parts
+        )
+
+    def render(self) -> str:
+        return "".join(
+            escape(part.value) if isinstance(part, _TextSlot) else part for part in self.parts
+        )
+
+
+def _fragment(*parts: str | _TextSlot | _Fragment) -> _Fragment:
+    """Flatten only fixed template composition, never recursively walk the view."""
+    flat: list[str | _TextSlot] = []
+    for part in parts:
+        if isinstance(part, _Fragment):
+            flat.extend(part.parts)
+        else:
+            flat.append(part)
+    return _Fragment(tuple(flat))
+
+
+def _text(value: str) -> _TextSlot:
+    if type(value) is not str:
+        raise ValueError("Invalid report text.")
+    return _TextSlot(value)
+
+
 def _label(value: str | None) -> str:
     return "Unknown" if value is None else escape(value.replace("_", " ").capitalize())
 
 
 def _count(value: int | None) -> str:
-    return "Unknown" if value is None else str(value)
+    if value is None:
+        return "Unknown"
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid report count.")
+    return str(value)
 
 
 def _status(value: str | None) -> str:
@@ -392,35 +436,41 @@ def _detail_navigation(invocation_id: str, check: _ReportCheck, reference: str |
     return f'<a href="{href}">{label} CSV</a>'
 
 
-def _link(ref: int, name: str) -> str:
-    return f'<a href="#check-{ref}">{escape(name)}</a>'
+def _link(ref: int, name: str) -> _Fragment:
+    return _fragment(f'<a href="#check-{ref}">', _text(name), "</a>")
 
 
-def _metadata(label: str, value: str) -> str:
-    return f"<div><dt>{label}</dt><dd>{value}</dd></div>"
+def _metadata(label: str, value: str | _Fragment) -> _Fragment:
+    return _fragment(f"<div><dt>{label}</dt><dd>", value, "</dd></div>")
 
 
-def _diagnostics(records: tuple[str, ...]) -> Iterator[str]:
+def _diagnostics(records: tuple[str, ...]) -> Iterator[str | _Fragment]:
     if records:
         yield '<ul class="diagnostics">'
         for record in records:
-            yield f"<li>{escape(record)}</li>"
+            yield _fragment("<li>", _text(record), "</li>")
         yield "</ul>"
 
 
-def _check_details(check: _ReportCheck, attention: bool, navigation: str) -> Iterator[str]:
+def _check_details(
+    check: _ReportCheck, attention: bool, navigation: str
+) -> Iterator[str | _Fragment]:
     opened = " open" if attention else ""
-    yield (
-        f'<details class="details" id="check-{check.ref}"{opened}>'
-        f"<summary>{check.ref} · {escape(check.name)} · {_status(check.status)}</summary>"
-        '<div class="inside">'
+    yield _fragment(
+        f'<details class="details" id="check-{check.ref}"{opened}>',
+        f"<summary>{check.ref} · ",
+        _text(check.name),
+        f" · {_status(check.status)}</summary>",
+        '<div class="inside">',
     )
-    yield f"<p>{escape(check.explanation)} Executed: {'Yes' if check.executed else 'No'}.</p>"
+    yield _fragment(
+        "<p>", _text(check.explanation), f" Executed: {'Yes' if check.executed else 'No'}.</p>"
+    )
     if check.check_id is not None:
-        yield f"<p><code>{escape(check.check_id)}</code></p>"
+        yield _fragment("<p><code>", _text(check.check_id), "</code></p>")
     yield "<h4>Comparison coverage</h4><ul>"
     for fact in check.comparison:
-        yield f"<li>{escape(fact)}</li>"
+        yield _fragment("<li>", _text(fact), "</li>")
     yield "</ul>"
     for label, refs in (
         ("Prerequisites", check.prerequisites),
@@ -434,7 +484,7 @@ def _check_details(check: _ReportCheck, attention: bool, navigation: str) -> Ite
                 yield _link(ref, f"Check {ref}")
             yield ".</p>"
     if check.missing_prerequisites:
-        yield f"<p>Unresolved prerequisites: {check.missing_prerequisites}.</p>"
+        yield f"<p>Unresolved prerequisites: {_count(check.missing_prerequisites)}.</p>"
     detail = check.detail
     yield (
         f"<p>Evidence: {navigation}. "
@@ -444,9 +494,12 @@ def _check_details(check: _ReportCheck, attention: bool, navigation: str) -> Ite
     if detail.reason is not None:
         yield f"<p>{_DETAIL_REASONS[detail.reason]}</p>"
     if detail.omissions:
-        yield (
-            "<p>Field omissions: " + ", ".join(escape(item) for item in detail.omissions) + ".</p>"
-        )
+        yield "<p>Field omissions: "
+        for index, item in enumerate(detail.omissions):
+            if index:
+                yield ", "
+            yield _fragment(_text(item))
+        yield ".</p>"
     if detail.status == "written":
         total_label = "Known" if detail.total_known is True else "Unknown or omitted"
         yield f"<p>Total failing units: {total_label}.</p>"
@@ -454,9 +507,64 @@ def _check_details(check: _ReportCheck, attention: bool, navigation: str) -> Ite
     yield "</div></details>"
 
 
-def _html_fragments(view: _ReportView) -> Iterator[str]:
-    by_ref = {check.ref: check for contract in view.contracts for check in contract.checks}
-    attention = frozenset(view.attention_refs)
+def _report_indexes(
+    view: _ReportView,
+) -> tuple[dict[int, _ReportCheck], frozenset[int], dict[int, str]]:
+    """Check renderer graph shape, not the comparison or evidence owner truth."""
+    if (
+        type(view) is not _ReportView
+        or type(view.invocation_id) is not str
+        or re.fullmatch(r"run-[0-9a-f]{32}", view.invocation_id) is None
+        or type(view.contracts) is not tuple
+        or type(view.attention_refs) is not tuple
+        or type(view.elapsed_ns) is not int
+        or view.elapsed_ns < 0
+    ):
+        raise ValueError("Invalid report structure.")
+    by_ref: dict[int, _ReportCheck] = {}
+    expected_attention: list[int] = []
+    for contract_ref, contract in enumerate(view.contracts, 1):
+        if (
+            type(contract) is not _ReportContract
+            or type(contract.ref) is not int
+            or contract.ref != contract_ref
+            or type(contract.checks) is not tuple
+            or type(contract.diagnostics) is not tuple
+            or contract.status not in _STATUSES
+        ):
+            raise ValueError("Invalid report contract.")
+        for check in contract.checks:
+            if (
+                type(check) is not _ReportCheck
+                or type(check.ref) is not int
+                or check.ref != len(by_ref) + 1
+                or type(check.executed) is not bool
+                or check.status not in _STATUSES
+                or check.status == "no_checks"
+                or type(check.comparison) is not tuple
+                or type(check.diagnostics) is not tuple
+                or type(check.detail) is not _ReportDetail
+                or type(check.detail.omissions) is not tuple
+                or type(check.missing_prerequisites) is not int
+                or check.missing_prerequisites < 0
+            ):
+                raise ValueError("Invalid report check.")
+            by_ref[check.ref] = check
+            if check.status in ("fail", "warn", "error", "blocked", "not_executable"):
+                expected_attention.append(check.ref)
+    if (
+        any(type(ref) is not int for ref in view.attention_refs)
+        or view.attention_refs != tuple(expected_attention)
+    ):
+        raise ValueError("Invalid report attention index.")
+    for check in by_ref.values():
+        for edges in (check.prerequisites, check.blockers):
+            if type(edges) is not tuple or any(
+                type(ref) is not int or ref not in by_ref for ref in edges
+            ):
+                raise ValueError("Invalid report dependency references.")
+        if not set(check.blockers).issubset(check.prerequisites):
+            raise ValueError("Invalid report blocking references.")
     if type(view.references) is not tuple or any(
         type(pair) is not tuple
         or len(pair) != 2
@@ -467,15 +575,21 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
         for pair in view.references
     ):
         raise ValueError("Invalid report evidence references.")
-    references = dict(view.references)
+    references: dict[int, str] = dict(view.references)
     if len(references) != len(view.references) or set(references) != {
         ref for ref, check in by_ref.items() if check.detail.status == "written"
     }:
         raise ValueError("Invalid report evidence references.")
+    return by_ref, frozenset(view.attention_refs), references
+
+
+def _report_templates(view: _ReportView) -> Iterator[str | _Fragment]:
+    """Single fixed template sequence for allowance accounting and actual rendering."""
+    by_ref, attention, references = _report_indexes(view)
     counts = dict(view.summary or ())
     yield _HEAD
-    yield f"<h1>{escape(view.project_name or 'Project not established')}</h1>"
-    yield f'<p class="muted">{escape(view.finished_at)} · UTC</p>'
+    yield _fragment("<h1>", _text(view.project_name or "Project not established"), "</h1>")
+    yield _fragment('<p class="muted">', _text(view.finished_at), " · UTC</p>")
     yield _NAV
     yield _section("overview", "Run overview")
     yield f'<p>Reconciliation: {_status(view.reconciliation)}</p><div class="metrics">'
@@ -516,14 +630,14 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
             f"{_label(view.invocation_status)} · {_count(view.executed)} executed / "
             f"{_count(view.finalized)} finalized",
         ),
-        ("Primary exit", f"{_label(view.primary_exit)} ({view.primary_code})"),
+        ("Primary exit", f"{_label(view.primary_exit)} ({_count(view.primary_code)})"),
         ("Plan coverage", f"{completeness} · {_label(view.scope_kind)}"),
         (
             "Evidence policy",
             f"{_label(view.policy_mode)} · report {_label(view.report_policy)} · "
             f"failure details {_label(view.detail_policy)}",
         ),
-        ("Invocation", f"<code>{escape(view.invocation_id)}</code>"),
+        ("Invocation", _fragment("<code>", _text(view.invocation_id), "</code>")),
         ("Elapsed", elapsed),
     ):
         yield _metadata(label, value)
@@ -537,10 +651,14 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
         yield _table("Checks requiring attention", ("Check", "Outcome", "Explanation", "Evidence"))
         for ref in view.attention_refs:
             check = by_ref[ref]
-            yield (
-                f"<tr><td>{_link(ref, check.name)}</td><td>{_status(check.status)}</td>"
-                f"<td>{escape(check.explanation)}</td><td>"
-                f"{_detail_navigation(view.invocation_id, check, references.get(ref))}</td></tr>"
+            yield _fragment(
+                "<tr><td>",
+                _link(ref, check.name),
+                f"</td><td>{_status(check.status)}</td><td>",
+                _text(check.explanation),
+                "</td><td>",
+                _detail_navigation(view.invocation_id, check, references.get(ref)),
+                "</td></tr>",
             )
         yield _TABLE_END
     elif view.summary is None:
@@ -552,19 +670,21 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
     if not view.contracts:
         yield "<p>No checks.</p>" if view.planned == 0 else "<p>Check records unavailable.</p>"
     for contract in view.contracts:
-        yield f"<h3>{escape(contract.name)} · {_status(contract.status)}</h3>"
+        yield _fragment("<h3>", _text(contract.name), f" · {_status(contract.status)}</h3>")
         yield _table(
             "Contract check results",
             ("#", "Check", "Outcome", "Executed", "Explanation", "Evidence"),
         )
         for check in contract.checks:
-            yield (
-                f'<tr id="row-{check.ref}"><td>{check.ref}</td>'
-                f"<td>{_link(check.ref, check.name)}</td><td>{_status(check.status)}</td>"
-                f"<td>{'Yes' if check.executed else 'No'}</td>"
-                f"<td>{escape(check.explanation)}</td><td>"
-                f"{_detail_navigation(view.invocation_id, check, references.get(check.ref))}"
-                "</td></tr>"
+            yield _fragment(
+                f'<tr id="row-{check.ref}"><td>{check.ref}</td><td>',
+                _link(check.ref, check.name),
+                f"</td><td>{_status(check.status)}</td>",
+                f"<td>{'Yes' if check.executed else 'No'}</td><td>",
+                _text(check.explanation),
+                "</td><td>",
+                _detail_navigation(view.invocation_id, check, references.get(check.ref)),
+                "</td></tr>",
             )
         yield _TABLE_END
         yield from _diagnostics(contract.diagnostics)
@@ -581,18 +701,19 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
         "<p>Failure details are local files and may contain sensitive data. "
         "Review them before sharing.</p>"
     )
-    written = tuple(check for check in by_ref.values() if check.detail.status == "written")
-    if written:
+    if references:
         yield _table(
             "Evidence references", ("Check", "Detail coverage", "Exported records", "File")
         )
-        for check in written:
-            yield (
-                f"<tr><td>{_link(check.ref, check.name)}</td>"
-                f"<td>{_COVERAGE[check.detail.coverage]}</td>"
-                f"<td>{_count(check.detail.exported_records)}</td><td>"
-                f"{_detail_navigation(view.invocation_id, check, references.get(check.ref))}"
-                "</td></tr>"
+        for ref in references:
+            check = by_ref[ref]
+            yield _fragment(
+                "<tr><td>",
+                _link(check.ref, check.name),
+                f"</td><td>{_COVERAGE[check.detail.coverage]}</td>",
+                f"<td>{_count(check.detail.exported_records)}</td><td>",
+                _detail_navigation(view.invocation_id, check, references.get(check.ref)),
+                "</td></tr>",
             )
         yield _TABLE_END
     else:
@@ -609,13 +730,47 @@ def _html_fragments(view: _ReportView) -> Iterator[str]:
         "or a global snapshot.</p>"
     )
     yield from _diagnostics(view.diagnostics)
-    yield (
-        "</section><footer>Recon · Report format 1 · Invocation "
-        f"<code>{escape(view.invocation_id)}</code></footer></main></body></html>"
+    yield _fragment(
+        "</section><footer>Recon · Report format 1 · Invocation <code>",
+        _text(view.invocation_id),
+        "</code></footer></main></body></html>",
     )
 
 
+def _report_budget(view: _ReportView) -> tuple[int, int]:
+    """Charge static bytes and six times each actual escaped text-slot byte count."""
+    allowance = occurrences = 0
+    for template in _report_templates(view):
+        allowance += (
+            template.allowance()
+            if isinstance(template, _Fragment)
+            else len(template.encode("utf-8"))
+        )
+        occurrences += 1
+    return allowance, occurrences
+
+
+def _report_byte_allowance(view: _ReportView) -> int:
+    return _report_budget(view)[0]
+
+
+def _html_fragments(view: _ReportView) -> Iterator[str]:
+    for template in _report_templates(view):
+        yield template.render() if isinstance(template, _Fragment) else template
+
+
 def _report_fragments(view: _ReportView) -> Iterator[bytes]:
-    """Encode complete deterministic fragments; do not cache the entire page."""
-    for fragment in _html_fragments(view):
-        yield fragment.encode("utf-8")
+    """Preflight a source-derived bound and stream checked UTF-8 fragments."""
+    try:
+        allowance, occurrences = _report_budget(view)
+        for fragment in _html_fragments(view):
+            encoded = fragment.encode("utf-8")
+            allowance -= len(encoded)
+            occurrences -= 1
+            if allowance < 0 or occurrences < 0:
+                raise ValueError("Report fragment bound exceeded.")
+            yield encoded
+        if occurrences != 0:
+            raise ValueError("Report fragment sequence incomplete.")
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        raise ValueError("Invalid or unbounded report rendering.") from None
