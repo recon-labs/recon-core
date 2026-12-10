@@ -79,7 +79,7 @@ from recon_core.services._run_lifecycle import (
     _PlannedContract,
     _RunStage,
 )
-from recon_core.services.results import ExitCategory, exit_code_for, ServiceResult
+from recon_core.services.results import ExitCategory, ServiceResult, exit_code_for
 
 _RUN_RESULTS_TYPE: Final = "run_results"
 _RUN_RESULTS_VERSION: Final = 1
