@@ -10,7 +10,7 @@ import pytest
 from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
 from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
 from recon_core.artifacts.run_result_writer import _ResultDestination
-from recon_core.check_engine.models import CheckReason, CheckStatus
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.evidence._encoding import _OmittedValue
@@ -553,6 +553,7 @@ def _failure_candidate(outcome, details, report_status, *, failed_csv_refs=(), c
     )
 
 
+@pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize(
     ("requirement", "case", "status", "reason", "omissions", "exported"),
     (
@@ -578,8 +579,11 @@ def test_evidence_status_and_reason_truth_table(
     if case == "warn":
         actual = replace(actual, status=CheckStatus.WARN)
     elif case == "blocked":
-        actual = replace(
-            actual,
+        actual = CheckResult(
+            check_id=check.check_id,
+            name=check.name,
+            check_type=check.check_type,
+            contract_name="orders",
             status=CheckStatus.BLOCKED,
             executed=False,
             blocked_by=("check.shop.orders.prerequisite",),
@@ -677,6 +681,7 @@ def test_evidence_status_and_reason_truth_table(
     assert candidate["diagnostics"] == []
 
 
+@pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("category", tuple(ExitCategory))
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 @pytest.mark.parametrize("report_status", ("unavailable", "failed"))
@@ -738,6 +743,7 @@ def test_v2_report_failure_preserves_primary_and_command_precedence(
     assert "private-" not in json.dumps(candidate, allow_nan=False)
 
 
+@pytest.mark.regression_capture("run-result-projection-privacy")
 def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
     outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
     details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
@@ -758,7 +764,10 @@ def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
         )
 
 
-@pytest.mark.parametrize("variant", ("category", "foreign_outcome", "different_status", "unattested"))
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant", ("category", "foreign_outcome", "different_status", "unattested")
+)
 def test_v2_rejects_unattested_or_stale_command_owner_facts(tmp_path, variant):
     outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
     details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
@@ -773,12 +782,17 @@ def test_v2_rejects_unattested_or_stale_command_owner_facts(tmp_path, variant):
     elif variant == "different_status":
         owner = publication._resolve_evidence_command(
             outcome,
-            {1: details[1], 2: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")},
+            {
+                1: details[1],
+                2: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable"),
+            },
             report_status="disabled",
         )
     else:
         diagnostic = replace(owner.result.diagnostics[0], message="private-unattested-canary")
-        owner = replace(owner, result=ServiceResult(ExitCategory.RUNTIME_ERROR, diagnostics=(diagnostic,)))
+        owner = replace(
+            owner, result=ServiceResult(ExitCategory.RUNTIME_ERROR, diagnostics=(diagnostic,))
+        )
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection._prepare_v2_run_envelope(
             outcome,
