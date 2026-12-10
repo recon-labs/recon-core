@@ -12,6 +12,7 @@ from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_re
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import CheckReason, CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._failure_csv import _failure_csv_chunks
 from recon_core.evidence._html_report import _ReportDetail
@@ -24,7 +25,7 @@ from recon_core.evidence._retention import (
 )
 from recon_core.services import _run_publication as publication
 from recon_core.services import _run_result_projection as projection
-from recon_core.services.results import ExitCategory
+from recon_core.services.results import ExitCategory, ServiceResult
 from tests.services.test_run_result_projection import (
     _outcome,
     _passed,
@@ -582,11 +583,20 @@ def test_evidence_status_and_reason_truth_table(
             status=CheckStatus.BLOCKED,
             executed=False,
             blocked_by=("check.shop.orders.prerequisite",),
+            diagnostics=(
+                Diagnostic(
+                    code="RC_TEST_PRIVATE",
+                    severity=DiagnosticSeverity.ERROR,
+                    message="private-blocked-canary",
+                ),
+            ),
             reason_code=CheckReason.PREREQUISITE_MISSING,
         )
     elif case != "pass":
         actual = replace(actual, status=CheckStatus.FAIL)
-    category = ExitCategory.CHECK_FAILURE if actual.status is CheckStatus.FAIL else ExitCategory.SUCCESS
+    category = (
+        ExitCategory.CHECK_FAILURE if actual.status is CheckStatus.FAIL else ExitCategory.SUCCESS
+    )
     outcome = _outcome(_plan(check), _result(actual), category=category)
     policy = _parse_evidence_policy({"failure-details": requirement})
     target = _bundle(tmp_path / "target", outcome.run_id)
@@ -687,27 +697,36 @@ def test_v2_report_failure_preserves_primary_and_command_precedence(
     assert candidate["invocation"]["exit_category"] == category.value
     expected = (
         "runtime_error"
-        if requirement == "required" and category in (ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE)
+        if requirement == "required"
+        and category in (ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE)
         else category.value
     )
-    codes = {"success": 0, "check_failure": 1, "validation_error": 2, "runtime_error": 3,
-             "configuration_error": 4}
+    codes = {
+        "success": 0,
+        "check_failure": 1,
+        "validation_error": 2,
+        "runtime_error": 3,
+        "configuration_error": 4,
+    }
     assert candidate["command"]["exit_category"] == expected
     assert candidate["command"]["exit_code"] == codes[expected]
     assert candidate["command"]["diagnostics"] == [
         {
-            "code": "RC_EVIDENCE_REPORT_UNAVAILABLE" if report_status == "unavailable"
-                    else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+            "code": "RC_EVIDENCE_REPORT_UNAVAILABLE"
+            if report_status == "unavailable"
+            else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
             "severity": "warning" if requirement == "optional" else "error",
             "message": "Requested report could not be prepared from verified outcome facts."
-                       if report_status == "unavailable" else "Report publication failed.",
+            if report_status == "unavailable"
+            else "Report publication failed.",
             "resource_type": "html_report",
             "resource_name": None,
             "path": None,
             "line": None,
             "column": None,
-            "hint": "Inspect the invocation diagnostics locally." if report_status == "unavailable"
-                    else "Inspect the configured report destination and available storage locally.",
+            "hint": "Inspect the invocation diagnostics locally."
+            if report_status == "unavailable"
+            else "Inspect the configured report destination and available storage locally.",
         }
     ]
     assert candidate["evidence"]["report_status"] == report_status
@@ -736,4 +755,37 @@ def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         _failure_candidate(
             outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts
+        )
+
+
+@pytest.mark.parametrize("variant", ("category", "foreign_outcome", "different_status", "unattested"))
+def test_v2_rejects_unattested_or_stale_command_owner_facts(tmp_path, variant):
+    outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
+    details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    receipts[1].path.unlink()
+    owner = publication._resolve_evidence_command(outcome, details, report_status="disabled")
+    if variant == "category":
+        owner = replace(owner, result=replace(owner.result, exit_category=ExitCategory.SUCCESS))
+    elif variant == "foreign_outcome":
+        owner = publication._resolve_evidence_command(
+            replace(outcome), details, report_status="disabled"
+        )
+    elif variant == "different_status":
+        owner = publication._resolve_evidence_command(
+            outcome,
+            {1: details[1], 2: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")},
+            report_status="disabled",
+        )
+    else:
+        diagnostic = replace(owner.result.diagnostics[0], message="private-unattested-canary")
+        owner = replace(owner, result=ServiceResult(ExitCategory.RUNTIME_ERROR, diagnostics=(diagnostic,)))
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_v2_run_envelope(
+            outcome,
+            generated_at=_TIMESTAMP,
+            details=details,
+            report_status="disabled",
+            failed_csv_refs=(2,),
+            csv_receipts=receipts[:1],
+            command=owner,
         )
