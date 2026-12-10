@@ -35,6 +35,7 @@ from recon_core.services._run_lifecycle import (
     _RunInvocation,
     _RunStage,
 )
+from recon_core.services._run_publication import _finalize_run_publication
 from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -753,3 +754,172 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
         second_record["blocked_by_refs"] = []
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection_module._validate_run_envelope(candidate, outcome=outcome)
+
+
+@pytest.mark.regression_capture("run-loaded-compiled-scope")
+@pytest.mark.regression_capture("run-aggregate-status-precedence")
+@pytest.mark.parametrize("mixed_contracts", (False, True))
+def test_shared_structural_view_preserves_all_statuses_and_dependencies(
+    mixed_contracts: bool,
+) -> None:
+    first = _planned("first")
+    second = _planned("second")
+    third = _planned("third")
+    fourth = _planned("fourth")
+    fifth = _planned("fifth")
+    sixth = _planned("sixth", prerequisites=(second.check_id, fourth.check_id, "private-missing"))
+    seventh = _planned("seventh")
+    diagnostic = Diagnostic(
+        code="RC_TEST_PRIVATE",
+        severity=DiagnosticSeverity.ERROR,
+        message="private-message",
+    )
+
+    def nonexecuted(
+        check: _PlannedCheck,
+        status: CheckStatus,
+        reason: CheckReason | None = None,
+        blockers: tuple[str, ...] = (),
+    ) -> CheckResult:
+        return CheckResult(
+            check_id=check.check_id,
+            name=check.name,
+            check_type=check.check_type,
+            contract_name=_CONTRACT,
+            status=status,
+            reason_code=reason,
+            blocked_by=blockers,
+            message="private-message",
+            diagnostics=(diagnostic,),
+        )
+
+    checks = (
+        _passed(first),
+        replace(_passed(second), status=CheckStatus.FAIL),
+        replace(_passed(third), status=CheckStatus.WARN),
+        nonexecuted(fourth, CheckStatus.ERROR),
+        nonexecuted(fifth, CheckStatus.SKIPPED, CheckReason.SKIPPED_BY_POLICY),
+        nonexecuted(
+            sixth, CheckStatus.BLOCKED, CheckReason.PREREQUISITE_MISSING, sixth.prerequisites
+        ),
+        nonexecuted(seventh, CheckStatus.NOT_EXECUTABLE, CheckReason.RUN_CANCELLED),
+    )
+    plan = _plan(first, second, third, fourth, fifth, sixth, seventh)
+    result = _result(*checks)
+    if mixed_contracts:
+        other_contract = "payments"
+        later = tuple(
+            replace(
+                check,
+                check_id=check.check_id.replace(".orders.", ".payments."),
+                plan_id=check.plan_id.replace(".orders.", ".payments."),
+            )
+            for check in (fifth, sixth, seventh)
+        )
+        plan = replace(
+            plan,
+            contracts=(
+                replace(plan.contracts[0], checks=(first, second, third, fourth)),
+                _PlannedContract(
+                    contract_id="contract.shop.payments",
+                    contract_name=other_contract,
+                    project_version=None,
+                    checks=later,
+                ),
+            ),
+        )
+        result = RunResult.from_contract_results(
+            run_id=_RUN_ID,
+            project_name=_PROJECT,
+            started_at=_TIMESTAMP,
+            finished_at=_TIMESTAMP,
+            contract_results=(
+                ContractResult.from_check_results(
+                    contract_name=_CONTRACT, check_results=checks[:4]
+                ),
+                ContractResult.from_check_results(
+                    contract_name=other_contract,
+                    check_results=tuple(
+                        replace(actual, check_id=planned.check_id, contract_name=other_contract)
+                        for actual, planned in zip(checks[4:], later, strict=True)
+                    ),
+                ),
+            ),
+        )
+    outcome = _outcome(plan, result)
+    snapshot = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    terminal = _finalize_run_publication(outcome, generated_at=_TIMESTAMP)
+    assert terminal.message is not None
+    assert "reconciliation: error" in terminal.message
+    assert "planned: 7; finalized: 7; executed: 3" in terminal.message
+    assert all(f"{status.value}=1" in terminal.message for status in CheckStatus)
+    scope = projection_module._prepare_structural_scope(outcome)
+    assert all(snapshot[key] == value for key, value in scope.items())
+    assert scope["summary"] == dict.fromkeys((status.value for status in CheckStatus), 1)
+    assert projection_module._attention_check_refs(scope) == (2, 3, 4, 6, 7)
+    contracts = scope["contract_results"]
+    assert contracts is not None
+    assert [contract["contract_ref"] for contract in contracts] == (
+        [1, 2] if mixed_contracts else [1]
+    )
+    records = [record for contract in contracts for record in contract["check_results"]]
+    assert [record["check_ref"] for record in records] == list(range(1, 8))
+    assert records[5]["prerequisite_refs"] == [2, 4]
+    assert records[5]["blocked_by_refs"] == [2, 4]
+    assert records[5]["missing_prerequisite_count"] == 1
+    assert "private-" not in json.dumps(scope, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-loaded-compiled-scope")
+@pytest.mark.parametrize("variant", ("known_empty", "unknown", "foreign", "missing", "duplicate"))
+def test_shared_structural_view_distinguishes_absent_and_invalid_scope(variant: str) -> None:
+    check = _planned("first")
+    plan = _plan(check)
+    result = _result(_passed(check))
+    if variant == "known_empty":
+        outcome = _outcome(None, None, known_empty=True)
+    elif variant == "unknown":
+        outcome = _outcome(None, None)
+    elif variant == "foreign":
+        outcome = _outcome(plan, replace(result, run_id="private-foreign"))
+    elif variant == "missing":
+        outcome = _outcome(plan, _result())
+    else:
+        outcome = _outcome(plan, _result(_passed(check), _passed(check)))
+    terminal = _finalize_run_publication(outcome, generated_at=_TIMESTAMP)
+    assert terminal.message is not None
+    expected = "0" if variant == "known_empty" else "unknown"
+    assert all(f"{status.value}={expected}" in terminal.message for status in CheckStatus)
+    scope = projection_module._prepare_structural_scope(outcome)
+    snapshot = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    assert all(snapshot[key] == value for key, value in scope.items())
+    assert scope["contract_results"] is None
+    assert projection_module._attention_check_refs(scope) == ()
+    assert scope["summary"] == (
+        dict.fromkeys((status.value for status in CheckStatus), 0)
+        if variant == "known_empty"
+        else None
+    )
+    assert scope["reconciliation_status"] == ("no_checks" if variant == "known_empty" else None)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("shadowed_field", "wrong_summary", "foreign_scope"))
+def test_shared_scope_rejects_invalid_supplied_candidate(variant: str) -> None:
+    first = _planned("first")
+    outcome = _outcome(_plan(first), _result(_passed(first)))
+    scope = projection_module._prepare_structural_scope(outcome)
+    if variant == "shadowed_field":
+        scope["publication"] = "private-canary"  # type: ignore[typeddict-unknown-key]
+    elif variant == "wrong_summary":
+        scope["summary"] = dict.fromkeys((status.value for status in CheckStatus), 0)
+    else:
+        second = _planned("second")
+        scope = projection_module._prepare_structural_scope(
+            _outcome(_plan(second), _result(_passed(second)))
+        )
+    with pytest.raises(ValueError, match="Invalid run result snapshot") as exc:
+        projection_module._prepare_run_envelope(
+            outcome, generated_at=_TIMESTAMP, structural_scope=scope
+        )
+    assert "private-canary" not in str(exc.value)

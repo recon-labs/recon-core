@@ -152,11 +152,13 @@ def test_public_native_run_publishes_matching_outcome(
         (ExitCategory.CONFIGURATION_ERROR, ExitCategory.CONFIGURATION_ERROR),
     ],
 )
+@pytest.mark.parametrize("fault", ("prepare", "write"))
 def test_required_publication_failure_preserves_primary_exit_precedence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     primary: ExitCategory,
     expected: ExitCategory,
+    fault: str,
 ) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path)
@@ -172,7 +174,11 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     def fail_publication(*args: object, **kwargs: object) -> None:
         raise OSError("private writer path and payload")
 
-    monkeypatch.setattr(run_publication_module, "_publish_result", fail_publication)
+    monkeypatch.setattr(
+        run_publication_module,
+        "_prepare_run_envelope" if fault == "prepare" else "_publish_result",
+        fail_publication,
+    )
     result = run_publication_module._finalize_run_publication(
         outcome, generated_at=outcome.finished_at
     )
@@ -192,6 +198,9 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     assert result.message is not None
     assert f"primary: {primary.value}" in result.message
     assert f"command: {expected.value}" in result.message
+    assert (
+        "pass=1, fail=0, warn=0, error=0, skipped=0, blocked=0, not_executable=0" in result.message
+    )
     assert "Run result not written" in result.message
     assert "private writer" not in repr(result.to_dict())
     assert not (tmp_path / "target" / "run_results.json").exists()
@@ -225,3 +234,83 @@ def test_publication_cleanup_uncertainty_is_reported_without_private_error(
     assert "Run result not written" in (result.message or "")
     assert "private" not in repr(result.to_dict())
     assert not (tmp_path / "target" / "run_results.json").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("matches", (True, False))
+def test_terminal_only_retains_structural_counts_without_writes(
+    tmp_path: Path, matches: bool
+) -> None:
+    database = tmp_path / "warehouse.duckdb"
+    _write_duckdb_row_count_tables(
+        _duckdb_module(),
+        database,
+        source_rows=((1,),),
+        target_rows=((2,),) if matches else ((2,), (3,)),
+    )
+    write_duckdb_row_count_run_inputs(tmp_path, database)
+    service = RunService(start_path=tmp_path)
+    local = service.execute()
+    target = tmp_path / "target" / "run_results.json"
+    snapshot = json.loads(target.read_text(encoding="utf-8"))
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+        encoding="utf-8",
+    )
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    terminal = service.execute()
+    assert terminal.exit_category == local.exit_category
+    assert terminal.message is not None
+    assert "Run result not written" in terminal.message
+    assert "planned: 1; finalized: 1; executed: 1" in terminal.message
+    for status, count in snapshot["summary"].items():
+        assert f"{status}={count}" in terminal.message
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+    assert not (tmp_path / "reports").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("terminal_only", (False, True))
+def test_structural_projection_failure_does_not_publish_unverified_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_only: bool
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    if terminal_only:
+        config = tmp_path / "recon_project.yml"
+        config.write_text(
+            config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+            encoding="utf-8",
+        )
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+    assert outcome.scope_facts.complete is True
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    def fail_projection(*args: object, **kwargs: object) -> None:
+        raise ValueError("private-projection-canary")
+
+    def unexpected_write(*args: object, **kwargs: object) -> None:
+        pytest.fail("Unverified scope must not reach publication")
+
+    monkeypatch.setattr(run_publication_module, "_prepare_structural_scope", fail_projection)
+    monkeypatch.setattr(run_publication_module, "_publish_result", unexpected_write)
+    result = run_publication_module._finalize_run_publication(
+        outcome, generated_at=outcome.finished_at
+    )
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert result.message is not None
+    assert "reconciliation: unknown" in result.message
+    assert "planned: unknown; finalized: unknown; executed: unknown" in result.message
+    assert "pass=unknown, fail=unknown" in result.message
+    assert "Run result not written" in result.message
+    assert [record.code for record in result.diagnostics] == [
+        "RC_RUNTIME_RUN_INTERNAL_ERROR"
+        if terminal_only
+        else "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED"
+    ]
+    assert "private-projection-canary" not in repr(result.to_dict())
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before

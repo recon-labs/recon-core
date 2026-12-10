@@ -56,6 +56,8 @@ captures:
       - tests/services/test_evidence_policy_integration.py::test_untrusted_configuration_preserves_existing_outputs
       - tests/services/test_evidence_policy_integration.py::test_public_invocation_does_not_use_private_policy_override
       - tests/services/test_run_result_publication.py::test_public_native_run_publishes_matching_outcome
+      - tests/services/test_run_result_publication.py::test_terminal_only_retains_structural_counts_without_writes
+      - tests/services/test_run_result_publication.py::test_structural_projection_failure_does_not_publish_unverified_counts
       - tests/services/test_run_result_publication.py::test_required_publication_failure_preserves_primary_exit_precedence
       - tests/services/test_run_result_publication.py::test_publication_cleanup_uncertainty_is_reported_without_private_error
     carryover_gates:
