@@ -3,11 +3,19 @@
 import json
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle
+from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
+from recon_core.artifacts.run_result_writer import _ResultDestination
+from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.evidence._failure_csv import _failure_csv_chunks
 from recon_core.evidence._html_report import _ReportDetail
+from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _SummaryUnit
+from recon_core.evidence._retention import _retain_check_detail, _SealedEvidence
 from recon_core.services import _run_result_projection as projection
 from recon_core.services.results import ExitCategory
 from tests.services.test_run_result_projection import (
@@ -222,4 +230,220 @@ def test_v2_rejects_unowned_or_invalid_disabled_facts(variant):
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection._prepare_v2_run_envelope(
             outcome, generated_at=_TIMESTAMP, details=details, report_status=report_status
+        )
+
+
+def _bundle(root: Path, invocation_id: str) -> _EvidenceBundle:
+    directory = root / "evidence" / invocation_id
+    directory.mkdir(parents=True, exist_ok=True)
+    root_identity = _inspect_artifact_directory(root)
+    parent_identity = _inspect_artifact_directory(directory.parent)
+    directory_identity = _inspect_artifact_directory(directory)
+    assert root_identity is not None and parent_identity is not None
+    assert directory_identity is not None
+    return _EvidenceBundle(
+        root, invocation_id, root_identity, parent_identity, directory_identity
+    )
+
+
+def _written_fixture(tmp_path: Path, mode: str = "both"):
+    # Synthetic owner receipts over actual filesystem entries, not a
+    # production publication claim. The CSV uses the canonical encoder.
+    checks = (_planned("first"), _planned("second"))
+    actual = tuple(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)
+    outcome = _outcome(_plan(*checks), _result(*actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy(
+        {
+            "report": "disabled" if mode == "csv" else "optional",
+            "failure-details": "disabled" if mode == "report" else "required",
+            "data-classes": ["counts", "differences"],
+            "limits": {"rows-per-check": 2},
+        }
+    )
+    target = _bundle(tmp_path / "private-target", outcome.run_id)
+    report = _bundle(tmp_path / "private-reports", outcome.run_id)
+    records = ()
+    receipts = ()
+    details = {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in (1, 2)}
+    if mode != "report":
+        records = tuple(
+            _retain_check_detail(
+                invocation_id=outcome.run_id,
+                check_ref=ref,
+                check_type="row_count_diff",
+                key_count=0,
+                detail=_FailureDetail(1, (_SummaryUnit(8, 7, 1),), _EvidenceCoverage.COMPLETE),
+                policy=policy,
+                rows=2,
+                available_bytes=policy.limits.bytes_per_check,
+            )
+            for ref in (1, 2)
+        )
+        sealed = _SealedEvidence(outcome.run_id, policy, records)
+        collected = []
+        for record in records:
+            path = target.directory / f"check-{record.check_ref}.csv"
+            path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
+            identity = _inspect_regular_artifact(path)
+            assert identity is not None
+            collected.append(
+                _CsvReceipt(target, record.check_ref, identity, record.encoded_bytes, 1)
+            )
+        receipts = tuple(collected)
+        details = {ref: _ReportDetail("written", "complete", 1) for ref in (1, 2)}
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=_SealedEvidence(outcome.run_id, policy, records),
+        result_destination=_ResultDestination(target.root, target.root_identity),
+        configured_report_root=report.root if mode != "csv" else None,
+    )
+    report_receipt = None
+    if mode != "csv":
+        path = report.directory / "report.html"
+        payload = b"<!doctype html><title>Synthetic report receipt</title>"
+        path.write_bytes(payload)
+        identity = _inspect_regular_artifact(path)
+        assert identity is not None
+        receipt_type = getattr(projection, "_ReportReceipt", None)
+        assert receipt_type is not None, "The report receipt boundary is not implemented."
+        report_receipt = receipt_type(report, identity, len(payload))
+    return outcome, details, receipts, report_receipt
+
+
+def _written_candidate(outcome, details, receipts, report_receipt):
+    return projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=details,
+        report_status="written" if report_receipt is not None else "disabled",
+        csv_receipts=receipts,
+        report_receipt=report_receipt,
+    )
+
+
+@pytest.mark.parametrize("mode", ("both", "csv", "report"))
+def test_v2_written_references_and_enabled_policy(tmp_path: Path, mode: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path, mode)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    invocation = outcome.run_id
+    report_ref = {
+        "artifact_type": "html_report",
+        "artifact_version": 1,
+        "root": "report",
+        "path": f"evidence/{invocation}/report.html",
+        "invocation_id": invocation,
+        "check_ref": None,
+    }
+    csv_refs = [
+        {
+            "artifact_type": "failure_details",
+            "artifact_version": 1,
+            "root": "target",
+            "path": f"evidence/{invocation}/check-{ref}.csv",
+            "invocation_id": invocation,
+            "check_ref": ref,
+        }
+        for ref in (1, 2)
+    ] if mode != "report" else []
+    assert candidate["artifact_refs"][1:] == (
+        ([report_ref] if mode != "csv" else []) + csv_refs
+    )
+    evidence = candidate["evidence"]
+    assert evidence["report_ref"] == (report_ref if mode != "csv" else None)
+    assert evidence["report_policy"] == ("disabled" if mode == "csv" else "optional")
+    assert evidence["failure_details_policy"] == ("disabled" if mode == "report" else "required")
+    assert evidence["data_classes"] == ([] if mode == "report" else ["counts", "differences"])
+    assert evidence["limits"] == (
+        None if mode == "report" else {
+            "rows_per_check": 2,
+            "rows_per_run": 1000,
+            "bytes_per_check": 1048576,
+            "bytes_per_run": 8388608,
+            "value_bytes": 4096,
+        }
+    )
+    assert evidence["detail_status_counts"] == {
+        **_COUNTS, ("disabled" if mode == "report" else "written"): 2
+    }
+    for index, check in enumerate(candidate["contract_results"][0]["check_results"]):
+        assert check["status"] == "fail"
+        assert check["artifact_refs"] == (csv_refs[index:index + 1])
+        assert check["evidence"]["artifact_ref"] == (csv_refs[index] if csv_refs else None)
+    assert candidate["command"] == {
+        "exit_category": "check_failure", "exit_code": 1, "diagnostics": []
+    }
+    assert "private-" not in json.dumps(candidate, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ("missing", "duplicate", "reordered", "wrong_count", "wrong_bytes", "wrong_version",
+     "wrong_root", "foreign_invocation", "deleted_csv", "deleted_report", "wrong_report_root",
+     "wrong_report_version", "wrong_report_bytes", "wrong_coverage", "wrong_ledger"),
+)
+def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
+    if variant == "missing":
+        receipts = receipts[:1]
+    elif variant == "duplicate":
+        receipts = (receipts[0], receipts[0])
+    elif variant == "reordered":
+        receipts = receipts[::-1]
+    elif variant == "wrong_count":
+        receipts = (replace(receipts[0], exported_records=2), receipts[1])
+    elif variant == "wrong_bytes":
+        receipts = (replace(receipts[0], encoded_bytes=1), receipts[1])
+    elif variant == "wrong_version":
+        receipts = (replace(receipts[0], artifact_version=True), receipts[1])
+    elif variant == "wrong_root":
+        other = _bundle(tmp_path / "foreign-target", outcome.run_id)
+        receipts = (replace(receipts[0], bundle=other), receipts[1])
+    elif variant == "foreign_invocation":
+        receipts = (
+            replace(receipts[0], bundle=replace(receipts[0].bundle, invocation_id="run-" + "f" * 32)),
+            receipts[1],
+        )
+    elif variant == "deleted_csv":
+        receipts[0].path.unlink()
+    elif variant == "deleted_report":
+        report_receipt.path.unlink()
+    elif variant == "wrong_report_root":
+        outcome = replace(outcome, configured_report_root=tmp_path / "foreign-report")
+    elif variant == "wrong_report_version":
+        report_receipt = replace(report_receipt, artifact_version=True)
+    elif variant == "wrong_report_bytes":
+        report_receipt = replace(report_receipt, encoded_bytes=1)
+    elif variant == "wrong_coverage":
+        details[1] = _ReportDetail("written", "truncated", 1)
+    else:
+        outcome = replace(outcome, evidence=None)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _written_candidate(outcome, details, receipts, report_receipt)
+
+
+@pytest.mark.parametrize("variant", ("reordered", "foreign", "missing", "wrong_check_ref", "wrong_root"))
+def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    if variant == "reordered":
+        candidate["artifact_refs"][2:] = candidate["artifact_refs"][2:][::-1]
+    elif variant == "foreign":
+        candidate["artifact_refs"][2]["invocation_id"] = "run-" + "f" * 32
+    elif variant == "missing":
+        candidate["artifact_refs"].pop()
+    elif variant == "wrong_check_ref":
+        candidate["contract_results"][0]["check_results"][0]["evidence"]["artifact_ref"] = (
+            candidate["artifact_refs"][3]
+        )
+    else:
+        candidate["artifact_refs"][1]["root"] = "target"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._validate_v2_run_envelope(
+            candidate,
+            outcome=outcome,
+            details=details,
+            report_status="written",
+            csv_receipts=receipts,
+            report_receipt=report_receipt,
         )
