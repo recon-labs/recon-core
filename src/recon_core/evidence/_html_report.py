@@ -517,7 +517,8 @@ def _report_metadata_shape(view: _ReportView) -> None:
         or type(view.invocation_status) is not str
         or view.invocation_status not in ("completed", "failed")
         or type(view.primary_exit) is not str
-        or view.primary_exit not in (
+        or view.primary_exit
+        not in (
             "success",
             "check_failure",
             "validation_error",
