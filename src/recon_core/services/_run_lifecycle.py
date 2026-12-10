@@ -293,6 +293,7 @@ class _InvocationOutcome:
     timeout_seconds: int | None = None
     result_destination: _ResultDestination | None = field(default=None, repr=False)
     evidence: _SealedEvidence | None = field(default=None, repr=False)
+    evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -389,6 +390,7 @@ class _RunInvocation:
             timeout_seconds=self.timeout_seconds,
             result_destination=self.result_destination,
             evidence=evidence,
+            evidence_policy=self.evidence_policy,
         )
 
 
