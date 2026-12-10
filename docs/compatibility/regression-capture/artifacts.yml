@@ -144,6 +144,8 @@ captures:
       - tests/evidence/test_html_report.py::test_report_written_requires_receipt
       - tests/evidence/test_html_report.py::test_report_receipt_verification_scans_bundle_in_batches
       - tests/evidence/test_html_report.py::test_report_rejects_malformed_reference_categories
+      - tests/services/test_evidence_projection.py::test_v2_rejects_unverified_written_receipts
+      - tests/services/test_evidence_projection.py::test_v2_rejects_mutated_written_references
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
