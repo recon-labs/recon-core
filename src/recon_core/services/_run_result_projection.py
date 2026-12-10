@@ -1,6 +1,7 @@
 """Private allowlisted run-result projection; never serialize execution models."""
 
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import UnionType
 from typing import (
@@ -78,7 +79,7 @@ from recon_core.services._run_lifecycle import (
     _PlannedContract,
     _RunStage,
 )
-from recon_core.services.results import ExitCategory, exit_code_for
+from recon_core.services.results import ExitCategory, exit_code_for, ServiceResult
 
 _RUN_RESULTS_TYPE: Final = "run_results"
 _RUN_RESULTS_VERSION: Final = 1
@@ -410,6 +411,132 @@ def _written_omissions(record: _RetainedCheckEvidence) -> tuple[str, ...]:
     return tuple(item for item in _REPORT_OMISSIONS if item in omissions)
 
 
+@dataclass(frozen=True, slots=True)
+class _EvidenceCommandFacts:
+    """Command-owner result bound to the exact sealed invocation and writer outcomes."""
+
+    outcome: _InvocationOutcome = field(repr=False)
+    detail_statuses: tuple[tuple[int, str], ...]
+    report_status: str
+    result: ServiceResult
+
+
+def _project_evidence_command(
+    outcome: _InvocationOutcome,
+    details: dict[int, _ReportDetail],
+    report_status: str,
+    command: _EvidenceCommandFacts | None,
+) -> _V2CommandProjection:
+    statuses = tuple(sorted((ref, detail.status) for ref, detail in details.items()))
+    failures = sum(status in ("unavailable", "failed") for _, status in statuses) + int(
+        report_status in ("unavailable", "failed")
+    )
+    if command is None:
+        _require_snapshot(failures == 0)
+        result = ServiceResult(outcome.service_result.exit_category)
+    else:
+        _require_snapshot(
+            type(command) is _EvidenceCommandFacts
+            and command.outcome is outcome
+            and command.detail_statuses == statuses
+            and command.report_status == report_status
+            and type(command.result) is ServiceResult
+            and command.result.message is None
+            and type(command.result.exit_category) is ExitCategory
+            and type(command.result.diagnostics) is tuple
+            and len(command.result.diagnostics) == failures
+            and all(
+                type(diag) is Diagnostic
+                and diag._run_public is not None
+                and diag._run_public == diag
+                for diag in command.result.diagnostics
+            )
+        )
+        result = command.result
+    projected: dict[str, object] = {
+        "exit_category": result.exit_category.value,
+        "exit_code": exit_code_for(result.exit_category),
+        "diagnostics": [diag.to_dict() for diag in result.diagnostics],
+    }
+    _require_snapshot(_matches_snapshot_type(projected, _V2CommandProjection, {}))
+    return cast(_V2CommandProjection, projected)
+
+
+def _trusted_evidence_records(
+    outcome: _InvocationOutcome,
+    primary: _PreparedRunEnvelope,
+    policy: _EvidencePolicy,
+) -> dict[int, _RetainedCheckEvidence]:
+    """A missing or untrusted handoff cannot authorize any writer attempt."""
+    sealed = outcome.evidence
+    if (
+        policy.failure_details is _EvidenceRequirement.DISABLED
+        or type(sealed) is not _SealedEvidence
+        or sealed.invocation_id != outcome.run_id
+        or sealed.policy != policy
+    ):
+        return {}
+    applicable = {
+        check["check_ref"]: check["check_type"]
+        for contract in primary["contract_results"] or ()
+        for check in contract["check_results"]
+        if check["executed"] and check["status"] == "fail"
+    }
+    if not applicable:
+        return {}
+    try:
+        _prepare_failure_csv_batch(sealed)
+    except ValueError:
+        return {}
+    if any(applicable.get(record.check_ref) != record.check_type for record in sealed.records):
+        return {}
+    return {record.check_ref: record for record in sealed.records}
+
+
+def _expected_detail(
+    check: _ProjectedCheck,
+    policy: _EvidencePolicy,
+    record: _RetainedCheckEvidence | None,
+    failed: bool,
+) -> _ReportDetail:
+    """Resolve status from comparison applicability, sealed records and writer facts."""
+    if policy.failure_details is _EvidenceRequirement.DISABLED:
+        return _ReportDetail("disabled", "not_applicable", 0)
+    if not check["executed"] or check["status"] != "fail":
+        return _ReportDetail(
+            "skipped",
+            "not_applicable",
+            0,
+            "not_failed" if check["executed"] else "not_executed",
+        )
+    if record is None or not record.detail.units:
+        reason = "acquisition_unavailable"
+        omissions = {"unknown"}
+        if record is not None:
+            if record.reason is _RetentionReason.BUDGET_LIMITED:
+                reason = "budget_limited"
+            elif record.reason is _RetentionReason.INVALID_DETAIL:
+                reason = "invalid_detail"
+            omissions.update(_written_omissions(record))
+        return _ReportDetail(
+            "unavailable",
+            "unknown",
+            None,
+            reason,
+            tuple(item for item in _REPORT_OMISSIONS if item in omissions),
+        )
+    if failed:
+        return _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    return _ReportDetail(
+        "written",
+        record.detail.coverage.value,
+        len(record.detail.units),
+        "budget_limited" if record.reason is _RetentionReason.BUDGET_LIMITED else None,
+        _written_omissions(record),
+        type(record.detail.total_units) is int,
+    )
+
+
 def _prepare_v2_run_envelope(
     outcome: _InvocationOutcome,
     *,
@@ -418,38 +545,35 @@ def _prepare_v2_run_envelope(
     report_status: str,
     csv_receipts: tuple[_CsvReceipt, ...] = (),
     report_receipt: _ReportReceipt | None = None,
+    failed_csv_refs: tuple[int, ...] = (),
+    command: _EvidenceCommandFacts | None = None,
 ) -> _PreparedV2RunEnvelope:
     """Prepare a private candidate, not proof of a durable snapshot commit.
 
-    This slice supports successful or disabled evidence and non-applicable
-    checks. Failed/unavailable outcomes and command truth follow in B13.
+    The finalizer supplies actual writer outcomes and its bound command facts.
+    The candidate is never a replacement for the required JSON commit event.
     """
     policy = outcome.evidence_policy
     _require_snapshot(
         type(policy) is _EvidencePolicy
         and policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
         and type(report_status) is str
-        and report_status
-        == ("disabled" if policy.report is _EvidenceRequirement.DISABLED else "written")
+        and (
+            report_status == "disabled"
+            if policy.report is _EvidenceRequirement.DISABLED
+            else report_status in ("written", "unavailable", "failed")
+        )
         and (report_receipt is not None) == (report_status == "written")
         and type(details) is dict
         and all(type(ref) is int for ref in details)
+        and type(failed_csv_refs) is tuple
+        and all(type(ref) is int and ref > 0 for ref in failed_csv_refs)
+        and tuple(sorted(set(failed_csv_refs))) == failed_csv_refs
     )
     assert policy is not None
     primary = _prepare_run_envelope(outcome, generated_at=generated_at)
-    records = {}
-    if policy.failure_details is not _EvidenceRequirement.DISABLED:
-        sealed = outcome.evidence
-        _require_snapshot(
-            type(sealed) is _SealedEvidence
-            and sealed.invocation_id == outcome.run_id
-            and sealed.policy == policy
-        )
-        assert sealed is not None
-        try:
-            records = {record.check_ref: record for record in _prepare_failure_csv_batch(sealed)}
-        except ValueError:
-            raise ValueError("Invalid run result snapshot.") from None
+    records = _trusted_evidence_records(outcome, primary, policy)
+    failed_refs = set(failed_csv_refs)
     contracts: list[dict[str, object]] | None = None
     expected_refs: set[int] = set()
     written: dict[int, int] = {}
@@ -467,30 +591,19 @@ def _prepare_v2_run_envelope(
                 if detail is None:
                     raise ValueError("Invalid run result snapshot.")
                 _report_detail_shape(detail)
-                expected_status = (
-                    "disabled"
-                    if policy.failure_details is _EvidenceRequirement.DISABLED
-                    else "written"
-                    if check["executed"] and check["status"] == "fail"
-                    else "skipped"
+                record = records.get(ref)
+                expected = _expected_detail(check, policy, record, ref in failed_refs)
+                _require_snapshot(
+                    detail.status == expected.status
+                    and detail.coverage == expected.coverage
+                    and detail.exported_records == expected.exported_records
+                    and detail.reason == expected.reason
+                    and detail.omissions == expected.omissions
+                    and (detail.total_known is None or detail.total_known == expected.total_known)
+                    and (ref not in failed_refs or detail.status == "failed")
                 )
-                _require_snapshot(detail.status == expected_status)
                 csv_ref: _V2ArtifactReference | None = None
                 if detail.status == "written":
-                    record = records.get(ref)
-                    _require_snapshot(
-                        record is not None
-                        and record.check_type == check["check_type"]
-                        and detail.exported_records == len(record.detail.units)
-                        and detail.coverage == record.detail.coverage.value
-                        and detail.reason
-                        == (
-                            "budget_limited"
-                            if record.reason is _RetentionReason.BUDGET_LIMITED
-                            else None
-                        )
-                        and detail.omissions == _written_omissions(record)
-                    )
                     assert record is not None and detail.exported_records is not None
                     written[ref] = detail.exported_records
                     encoded_bytes[ref] = record.encoded_bytes
@@ -503,10 +616,6 @@ def _prepare_v2_run_envelope(
                         "check_ref": ref,
                     }
                     csv_refs.append(csv_ref)
-                elif detail.status == "skipped":
-                    _require_snapshot(
-                        detail.reason == ("not_failed" if check["executed"] else "not_executed")
-                    )
                 status_counts[detail.status] += 1
                 checks.append(
                     {
@@ -523,7 +632,12 @@ def _prepare_v2_run_envelope(
                     }
                 )
             contracts.append({**contract, "check_results": checks})
-    _require_snapshot(set(details) == expected_refs and set(records) == set(written))
+    _require_snapshot(
+        set(details) == expected_refs
+        and failed_refs <= expected_refs
+        and {ref for ref, record in records.items() if record.detail.units}
+        == set(written) | failed_refs
+    )
     try:
         _verify_snapshot_receipts(
             outcome.run_id,
@@ -592,11 +706,7 @@ def _prepare_v2_run_envelope(
             "data_classes": classes,
             "limits": limits,
         },
-        "command": {
-            "exit_category": primary["invocation"]["exit_category"],
-            "exit_code": primary["invocation"]["exit_code"],
-            "diagnostics": [],
-        },
+        "command": _project_evidence_command(outcome, details, report_status, command),
     }
     _require_snapshot(_matches_snapshot_type(candidate, _PreparedV2RunEnvelope, {}))
     return cast(_PreparedV2RunEnvelope, candidate)
@@ -610,6 +720,8 @@ def _validate_v2_run_envelope(
     report_status: str,
     csv_receipts: tuple[_CsvReceipt, ...] = (),
     report_receipt: _ReportReceipt | None = None,
+    failed_csv_refs: tuple[int, ...] = (),
+    command: _EvidenceCommandFacts | None = None,
 ) -> None:
     """Require exact shape and owner truth, not merely matching JSON types."""
     _require_snapshot(_matches_snapshot_type(candidate, _PreparedV2RunEnvelope, {}))
@@ -620,6 +732,8 @@ def _validate_v2_run_envelope(
         report_status=report_status,
         csv_receipts=csv_receipts,
         report_receipt=report_receipt,
+        failed_csv_refs=failed_csv_refs,
+        command=command,
     )
     _require_snapshot(candidate == expected)
 
