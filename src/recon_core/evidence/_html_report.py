@@ -507,6 +507,49 @@ def _check_details(
     yield "</div></details>"
 
 
+def _report_metadata_shape(view: _ReportView) -> None:
+    """Validate presentation categories and shape, without recomputing owner outcomes."""
+    if (
+        (view.project_name is not None and type(view.project_name) is not str)
+        or type(view.finished_at) is not str
+        or type(view.diagnostics) is not tuple
+        or any(type(record) is not str for record in view.diagnostics)
+        or type(view.invocation_status) is not str
+        or view.invocation_status not in ("completed", "failed")
+        or type(view.primary_exit) is not str
+        or view.primary_exit not in (
+            "success",
+            "check_failure",
+            "validation_error",
+            "runtime_error",
+            "configuration_error",
+        )
+        or type(view.scope_kind) is not str
+        or view.scope_kind not in ("whole_compiled", "unknown")
+        or (view.scope_complete is not None and type(view.scope_complete) is not bool)
+        or type(view.policy_mode) is not str
+        or view.policy_mode != "local_artifacts"
+        or type(view.report_policy) is not str
+        or view.report_policy not in ("optional", "required")
+        or type(view.detail_policy) is not str
+        or view.detail_policy not in ("disabled", "optional", "required")
+    ):
+        raise ValueError("Invalid report metadata.")
+    if view.summary is not None:
+        if type(view.summary) is not tuple or any(
+            type(pair) is not tuple
+            or len(pair) != 2
+            or type(pair[0]) is not str
+            or type(pair[1]) is not int
+            or pair[1] < 0
+            for pair in view.summary
+        ):
+            raise ValueError("Invalid report summary.")
+        keys = tuple(key for key, _ in view.summary)
+        if len(keys) != len(_STATUSES) - 1 or set(keys) != set(_STATUSES) - {"no_checks"}:
+            raise ValueError("Invalid report summary.")
+
+
 def _report_indexes(
     view: _ReportView,
 ) -> tuple[dict[int, _ReportCheck], frozenset[int], dict[int, str]]:
@@ -521,6 +564,7 @@ def _report_indexes(
         or view.elapsed_ns < 0
     ):
         raise ValueError("Invalid report structure.")
+    _report_metadata_shape(view)
     by_ref: dict[int, _ReportCheck] = {}
     expected_attention: list[int] = []
     for contract_ref, contract in enumerate(view.contracts, 1):
@@ -552,9 +596,8 @@ def _report_indexes(
             by_ref[check.ref] = check
             if check.status in ("fail", "warn", "error", "blocked", "not_executable"):
                 expected_attention.append(check.ref)
-    if (
-        any(type(ref) is not int for ref in view.attention_refs)
-        or view.attention_refs != tuple(expected_attention)
+    if any(type(ref) is not int for ref in view.attention_refs) or view.attention_refs != tuple(
+        expected_attention
     ):
         raise ValueError("Invalid report attention index.")
     for check in by_ref.values():
@@ -756,7 +799,13 @@ def _report_byte_allowance(view: _ReportView) -> int:
 
 def _html_fragments(view: _ReportView) -> Iterator[str]:
     for template in _report_templates(view):
-        yield template.render() if isinstance(template, _Fragment) else template
+        if isinstance(template, _Fragment):
+            fragment = template.render()
+            if len(fragment.encode("utf-8")) > template.allowance():
+                raise ValueError("Report fragment allowance exceeded.")
+            yield fragment
+        else:
+            yield template
 
 
 def _report_fragments(view: _ReportView) -> Iterator[bytes]:

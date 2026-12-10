@@ -460,21 +460,18 @@ def test_report_rejects_malformed_reference_categories(
 
 def _large_report_view(count: int) -> _ReportView:
     checks = tuple(
-        _planned(f"check_{ref}_" + "long_identifier_" * 40)
-        for ref in range(1, count + 1)
+        _planned(f"check_{ref}_" + "long_identifier_" * 40) for ref in range(1, count + 1)
     )
     # Use actual canonical planned check IDs, not a fabricated string grammar.
     checks = tuple(
-        replace(check, prerequisites=tuple(item.check_id for item in checks[max(0, i - 3):i]))
+        replace(check, prerequisites=tuple(item.check_id for item in checks[max(0, i - 3) : i]))
         for i, check in enumerate(checks)
     )
     outcome = _outcome(
         _plan(*checks),
         _result(*(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)),
     )
-    outcome = replace(
-        outcome, evidence_policy=_parse_evidence_policy({"report": "optional"})
-    )
+    outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))
     return projection._prepare_report_view(
         outcome,
         projection._prepare_structural_scope(outcome),
@@ -544,7 +541,9 @@ def test_report_fragment_byte_bound(count: int, monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.regression_capture("local-evidence-report-structure")
-@pytest.mark.parametrize("fault", ("duplicate_check", "duplicate_attention", "foreign_edge", "bad_utf8"))
+@pytest.mark.parametrize(
+    "fault", ("duplicate_check", "duplicate_attention", "foreign_edge", "bad_utf8")
+)
 def test_report_rejects_malformed_structure(fault: str) -> None:
     view = _large_report_view(2)
     contract = view.contracts[0]
@@ -556,9 +555,11 @@ def test_report_rejects_malformed_structure(fault: str) -> None:
     elif fault == "foreign_edge":
         view = replace(
             view,
-            contracts=(replace(
-                contract, checks=(replace(check, prerequisites=(999,)), contract.checks[1])
-            ),),
+            contracts=(
+                replace(
+                    contract, checks=(replace(check, prerequisites=(999,)), contract.checks[1])
+                ),
+            ),
         )
     else:
         view = replace(view, project_name="private-canary-\ud800")
