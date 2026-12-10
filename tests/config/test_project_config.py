@@ -587,6 +587,7 @@ def test_scoped_resource_policy_rejects_duplicate_mode_key(tmp_path: Path) -> No
     assert not result.succeeded
     assert result.diagnostics[0].code == "RC_CONFIG_INVALID_PROJECT_YAML"
 
+
 @pytest.mark.parametrize(
     "settings",
     [
@@ -608,7 +609,10 @@ def test_project_evidence_policy_contract(tmp_path: Path, settings: str) -> None
     assert policy.mode.value == "local_artifacts"
     assert policy.report.value == policy.failure_details.value == "disabled"
     assert tuple(item.value for item in policy.data_classes) == (
-        "keys", "counts", "aggregates", "differences",
+        "keys",
+        "counts",
+        "aggregates",
+        "differences",
     )
     assert (
         policy.limits.rows_per_check,
@@ -623,9 +627,7 @@ def test_project_evidence_policy_contract(tmp_path: Path, settings: str) -> None
 @pytest.mark.parametrize("report", ["disabled", "optional", "required"])
 @pytest.mark.parametrize("details", ["disabled", "optional", "required"])
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
-def test_project_evidence_writer_requirements(
-    tmp_path: Path, report: str, details: str
-) -> None:
+def test_project_evidence_writer_requirements(tmp_path: Path, report: str, details: str) -> None:
     result = load_project_config(
         write_project_config(
             tmp_path,
@@ -651,7 +653,8 @@ def test_project_evidence_class_subsets(tmp_path: Path, mask: int) -> None:
     result = load_project_config(
         write_project_config(
             tmp_path,
-            f"name: recon\nevidence: {{failure-details: {requirement}, data-classes: [{authored}]}}\n",
+            f"name: recon\nevidence: {{failure-details: {requirement}, "
+            f"data-classes: [{authored}]}}\n",
         )
     )
     assert result.succeeded
@@ -663,9 +666,7 @@ def test_project_evidence_class_subsets(tmp_path: Path, mask: int) -> None:
 
 @pytest.mark.parametrize("limit", [1, 2**63 - 1], ids=["minimum", "maximum"])
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
-def test_project_evidence_terminal_only_and_limit_boundaries(
-    tmp_path: Path, limit: int
-) -> None:
+def test_project_evidence_terminal_only_and_limit_boundaries(tmp_path: Path, limit: int) -> None:
     result = load_project_config(
         write_project_config(
             tmp_path,
@@ -698,7 +699,9 @@ def test_project_evidence_terminal_only_and_limit_boundaries(
         pytest.param("true", "Evidence settings must be a mapping.", id="boolean"),
         pytest.param("PRIVATE_CANARY", "Evidence settings must be a mapping.", id="scalar"),
         pytest.param("{PRIVATE_CANARY: 1}", "Unknown or invalid evidence setting.", id="unknown"),
-        pytest.param("{permissions: private}", "Unknown or invalid evidence setting.", id="permissions"),
+        pytest.param(
+            "{permissions: private}", "Unknown or invalid evidence setting.", id="permissions"
+        ),
         pytest.param("{sink: remote}", "Unknown or invalid evidence setting.", id="sink"),
         pytest.param("{mode: table_sink}", "Invalid evidence setting value.", id="mode"),
         pytest.param("{report: true}", "Invalid evidence setting value.", id="report-bool"),
@@ -724,8 +727,12 @@ def test_project_evidence_terminal_only_and_limit_boundaries(
         pytest.param(
             "{data-classes: [keys, keys]}", "Duplicate evidence data class.", id="duplicate-class"
         ),
-        pytest.param("{data-classes: keys}", "Evidence data classes must be a list.", id="class-scalar"),
-        pytest.param("{data-classes: null}", "Evidence data classes must be a list.", id="class-null"),
+        pytest.param(
+            "{data-classes: keys}", "Evidence data classes must be a list.", id="class-scalar"
+        ),
+        pytest.param(
+            "{data-classes: null}", "Evidence data classes must be a list.", id="class-null"
+        ),
         pytest.param(
             "{data-classes: [PRIVATE_CANARY]}", "Invalid evidence setting value.", id="class-enum"
         ),
@@ -782,22 +789,15 @@ def test_project_evidence_policy_rejects_invalid_limits(
     [
         pytest.param("evidence: {}\nevidence: {}\n", id="top-level"),
         pytest.param("evidence: {report: disabled, report: required}\n", id="nested"),
-        pytest.param(
-            "evidence: {limits: {rows-per-run: 1, rows-per-run: 2}}\n", id="limit"
-        ),
-        pytest.param(
-            "evidence: {<<: {report: optional}, report: required}\n", id="merged"
-        ),
+        pytest.param("evidence: {limits: {rows-per-run: 1, rows-per-run: 2}}\n", id="limit"),
+        pytest.param("evidence: {<<: {report: optional}, report: required}\n", id="merged"),
     ],
 )
 @pytest.mark.regression_capture("private-evidence-policy-and-encoding")
-def test_project_evidence_policy_rejects_duplicate_yaml(
-    tmp_path: Path, settings: str
-) -> None:
+def test_project_evidence_policy_rejects_duplicate_yaml(tmp_path: Path, settings: str) -> None:
     result = load_project_config(write_project_config(tmp_path, "name: recon\n" + settings))
     assert not result.succeeded
     assert result.config is None
     assert len(result.diagnostics) == 1
     assert result.diagnostics[0].code == "RC_CONFIG_INVALID_PROJECT_YAML"
     assert result.diagnostics[0].message == "Invalid YAML in project config: duplicate YAML key."
-
