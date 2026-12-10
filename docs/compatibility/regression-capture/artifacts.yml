@@ -99,3 +99,61 @@ captures:
       allowances must remain enforced. Charge uncertain transport fully and
       exact complete CSV records including their header once. Preserve the
       comparison path even when evidence cannot be retained.
+
+  - id: local-evidence-report-structure
+    title: Generated HTML preserves the shared structural and evidence outcomes
+    area: artifacts
+    bug_class: evidence
+    owner_surface: evidence
+    severity: P2
+    current_tests:
+      - tests/evidence/test_html_report.py::test_report_preserves_trusted_scope_and_outcomes
+      - tests/evidence/test_html_report.py::test_report_distinguishes_evidence_and_comparison_outcomes
+      - tests/evidence/test_html_report.py::test_report_distinguishes_total_knowledge_and_field_omissions
+      - tests/services/test_evidence_acquisition.py::test_attention_and_check_details_share_owner_facts
+      - tests/evidence/test_html_report.py::test_report_matches_approved_structure
+      - tests/evidence/test_html_report.py::test_report_is_offline_and_uses_only_projection
+      - tests/evidence/test_html_report.py::test_report_fragment_byte_bound
+      - tests/evidence/test_html_report.py::test_report_rejects_malformed_structure
+      - tests/evidence/test_html_report.py::test_report_rejects_fragment_faults_within_total_allowance
+      - tests/evidence/test_html_report.py::test_report_rejects_malformed_view_fields
+      - tests/evidence/test_html_report.py::test_report_has_accessible_semantic_structure
+    carryover_gates:
+      - gate: artifact_publication_carryover
+        status: deferred
+        expected_suite: local_evidence_report
+        rationale: Actual renderer, verified receipt integration and browser approval remain required through B2-B4.
+    requirement_refs:
+      - docs/planning/milestone-9-report-design.md: H2-H8 and RH01-RH04
+      - docs/planning/milestone-9-2-prework.md: B06-B11
+    notes: >
+      The report uses the shared structural projection and distinct evidence
+      facts; unknown scope is never a pass or a fabricated empty result.
+      No future JSON or final command claim. Actual verified receipt and
+      rendered browser conformance remain mandatory.
+
+  - id: local-evidence-receipt-and-namespace-lifecycle
+    title: Report navigation requires matching verified local evidence receipts
+    area: artifacts
+    bug_class: evidence
+    owner_surface: artifact_lifecycle
+    severity: P2
+    current_tests:
+      - tests/evidence/test_html_report.py::test_report_renders_only_safe_verified_links
+      - tests/evidence/test_html_report.py::test_report_rejects_unverified_receipts
+      - tests/evidence/test_html_report.py::test_report_written_requires_receipt
+      - tests/evidence/test_html_report.py::test_report_receipt_verification_scans_bundle_in_batches
+      - tests/evidence/test_html_report.py::test_report_rejects_malformed_reference_categories
+    carryover_gates:
+      - gate: artifact_publication_carryover
+        status: deferred
+        expected_suite: local_evidence_receipt_lifecycle
+        rationale: B09 reference proof, B3 exclusive writer receipt and batch revalidation, and platform matrix remain mandatory.
+    requirement_refs:
+      - docs/planning/milestone-9-2-prework.md: Reference, namespace and receipt candidate
+      - docs/planning/milestone-9-report-design.md: RH05
+    notes: >
+      A written reference requires the actual matching file and bundle identity.
+      Only same-bundle and verified default siblings permit generated links;
+      custom destinations receive generated target-relative text. A prepared
+      report or synthetic fixture is not a durable writer commit receipt.

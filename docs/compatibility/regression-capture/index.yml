@@ -26,6 +26,21 @@ capture_files:
     description: Parser, compiler, contract YAML, check-pack, typed-plan, and validation-default behavior.
 path_surface_routing:
   exact:
+    - path: src/recon_core/artifacts/_evidence_publication.py
+      surfaces:
+        - artifact_lifecycle
+        - evidence
+        - source_target_privacy
+    - path: src/recon_core/evidence/_html_report.py
+      surfaces:
+        - artifact_lifecycle
+        - evidence
+        - source_target_privacy
+    - path: tests/evidence/test_html_report.py
+      surfaces:
+        - artifact_lifecycle
+        - evidence
+        - source_target_privacy
     - path: src/recon_core/evidence/_failure_csv.py
       surfaces:
         - artifact_lifecycle

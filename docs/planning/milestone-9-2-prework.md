@@ -2509,3 +2509,17 @@ attention, expanded details, evidence navigation and failure/blocked
 states. Stop for explicit maintainer approval before design lock or
 dependent integration. No HTML approval yet. No PR, main merge, tag
 or release.
+
+## B2 B11 maintainer approval and design lock - 2026-12-10
+
+The mandatory actual-browser design checkpoint is approved explicitly
+by the maintainer. Approved revision 22932c971fa66f8bc428c94a6a149e5198f431f6, renderer blob 8afe3ab61b05a370988ed9ad2d43f4ef400d1d78;
+browser run 48614426777, job 149395252211. See
+[the approved report design and durable change control](milestone-9-report-design.md#maintainer-approved-implemented-design---2026-12-10)
+for evidence, presentation invariants, future approval rules and
+remaining integration obligations. No pixel freeze, no new approval
+system, no new runtime dependency. The original reference fixture
+and all prior capture records and assertions remain unchanged.
+B2 cumulative integration validation is required on the exact approved
+product blobs; B3 production publication and B4 full conformance
+including repeated actual browser proof remain pending.
