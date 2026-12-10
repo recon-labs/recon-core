@@ -714,3 +714,362 @@ review pending. Review-fix: source/contract audit and H6 wording
 correction; macOS evidence and cumulative P3/P5 design review pending.
 Not implementation-ready. No product source, test, fixture or
 permanent workflow changes.
+
+
+## P3 focused checkpoint: v2, outcome truth, report and reference design
+
+2026-12-10. P3 remains in progress; implementation not approved.
+The following is a source-informed candidate refinement of the approved
+ADR 0029, Q1-Q11, permission amendment and H1-H12, not a new output
+format, policy or feature. Preserve the exact earlier M9.1 acceptance.
+Review against actual owner contracts and remaining native feasibility
+before P3 closure and P4 test/capture routing.
+
+### Closed v2 shape and authority
+
+Keep every v1 field and nested meaning, including the existing
+`_ScopeProjection`, invocation, execution, diagnostics, prerequisite
+and native-resource validation. The new candidate has exactly these
+top-level keys: artifact_type, artifact_version, recon_version,
+generated_at, invocation_id, invocation, project_name, scope,
+reconciliation_status, summary, contract_results, diagnostics, execution,
+publication, artifact_refs, sink_refs, evidence, command. Contract keys
+are unchanged: contract_ref, contract_id, contract_name, status,
+check_results, diagnostics. Check keys are check_ref, check_id, name,
+check_type, status, severity, executed, reason_code, prerequisite_refs,
+blocked_by_refs, missing_prerequisite_count, diagnostics, execution,
+artifact_refs, sink_refs, evidence. Preserve every existing nested v1
+shape except the deliberately changed artifact_refs lists. In particular
+`invocation.exit_category/exit_code` and primary diagnostics still describe
+the sealed primary result, not the final command after writer failures.
+
+| New or changed object / key | Exact proposed shape and value rule |
+| --- | --- |
+| artifact_version | integer 2 (not bool, string, floating 2.0); no v1 compatibility duplicate |
+| artifact_refs | list of the exact typed references below; run order self, report if written, CSVs by check ordinal; check only its written CSV or empty; sink_refs always empty |
+| evidence.report_policy, failure_details_policy | disabled / optional / required; actual resolved immutable config, not inferred from file presence |
+| evidence.report_status | disabled / skipped / unavailable / written / failed; a report receipt required for written |
+| evidence.report_ref | typed html_report ref when written, otherwise null |
+| evidence.detail_status_counts | object with exactly disabled, skipped, unavailable, written, failed nonnegative integer counts; each trusted check counted once, sum equals finalized record count; all zero for owner-proven empty scope, null for unknown/untrusted scope |
+| evidence.data_classes | array of unique canonical enabled class strings in keys, counts, aggregates, differences order; empty when detail writer disabled, actual resolved allowed classes otherwise |
+| evidence.limits | null when detail disabled; otherwise exact object rows_per_check, rows_per_run, bytes_per_check, bytes_per_run, value_bytes, each positive strict integer <= existing M9.1 bound |
+| check.evidence.status | same closed writer status enum, independent of original check.status |
+| check.evidence.coverage | complete / truncated / unknown / not_applicable; refers to committed failure units, never full-data equivalence or proof of every field |
+| check.evidence.exported_records | positive strict integer matching actual complete committed CSV records for written; 0 for known disabled/skipped; null for unavailable/failed, no guessed count from a discarded stage |
+| check.evidence.omissions | unique canonical subsequence of policy, width, unsupported, budget, unknown; only actual owner-proven omission facts, not inferred from mere truncation or null data |
+| check.evidence.reason_code | closed safe reason or null as specified below; separate from comparison reason_code |
+| check.evidence.artifact_ref | matching failure_details ref iff written, otherwise null |
+| command | exactly exit_category, exit_code, diagnostics; final category/code and list of owner-authored publication-only DiagnosticDict objects; primary diagnostics not copied into this list |
+| publication | existing v1 exact mode=local_artifacts, required=true, status=written, artifact_type=run_results, path=run_results.json; valid as a committed snapshot, not an in-memory receipt |
+
+All keys required, no additional keys at any level, strict Python
+types at candidate boundary, no NaN/Infinity, no arbitrary model dump
+or public raw exception. Maintain the existing exact scope validation
+and compare candidate facts against the owner-attested sealed invocation
+and actual writer receipt ledger. Type/schema validity alone is not
+proof that a file was written or a diagnostic is safe. Reuse existing
+strict validation infrastructure; no runtime JSON-schema dependency
+or new general-purpose reader. Consumers must branch on artifact_version,
+reject unsupported versions and preserve null versus known zero; v1
+retains its documented prior contract.
+
+Typed ref exactly artifact_type, artifact_version, root, path,
+invocation_id, check_ref. The only valid combinations are:
+- run_results / 2 / target / run_results.json / canonical same run ID /
+  null;
+- html_report / 1 / report / evidence/<same-run-id>/report.html /
+  canonical same run ID / null;
+- failure_details / 1 / target / evidence/<same-run-id>/check-<ordinal>.csv /
+  canonical same run ID / positive check ordinal.
+Path generated from validated facts only, canonical forward slashes,
+no authored path segment, leading slash, drive, scheme, alternate
+spelling, escaped traversal, query or fragment. The check ordinal must
+match the projected executed FAIL record and its verified receipt.
+Reject duplicate, omitted, reordered, unrelated, mismatched version
+or invocation refs. Ref lists, status counts and per-check artifact_ref
+must reconcile exactly; no sink claims, absolute paths or encoded
+filesystem identities in JSON.
+
+### Status, reason and final command truth table
+
+Proposed check-level mapping within the accepted policy. Resolve once
+over trusted projected checks and actual retained/committed facts,
+not by rescanning or interpreting raw values.
+
+| Condition (precedence from top to bottom) | Status / coverage / exported_records / reason_code |
+| --- | --- |
+| Detail policy disabled | disabled / not_applicable / 0 / null |
+| Trusted check did not execute (including blocked, stopped before execution, skipped, not executable, execution error without verified result) | skipped / not_applicable / 0 / not_executed |
+| Trusted executed check not FAIL (pass, warn, error) | skipped / not_applicable / 0 / not_failed |
+| Executed FAIL, missing/untrusted handoff or empty retained record | unavailable / unknown / null / acquisition_unavailable, budget_limited or invalid_detail according to actual retained reason; absent reason uses acquisition_unavailable |
+| Executed FAIL, retained units but verified writer/preflight/serialization failure | failed / unknown / null / publication_failed; invalid or malformed evidence at candidate boundary must not yield a receipt |
+| Executed FAIL, exact verified committed nonempty CSV | written / retained complete, truncated or unknown / actual positive count / budget_limited only for explicit owner-proven limitation, else null |
+
+This finite reason set is proposed for the new evidence object only:
+not_executed, not_failed, acquisition_unavailable, budget_limited,
+invalid_detail, publication_failed, or null. Do not infer an exact
+reason from absence of a capture. Preserve M9.1 retention reasons
+`UNAVAILABLE/BUDGET_LIMITED/INVALID_DETAIL` and coverage. Actual
+field omissions in committed rows/total are derived from the existing
+typed omission sentinels, never from raw strings that happen to
+contain the same words; count budget only when the retention/acquisition
+owner established a budget omission. For unavailable evidence without
+attested omission details use unknown; for failed writes do not
+represent retained values/coverage as committed (omissions unknown
+unless otherwise owner-proven). Disabled/skipped omissions empty.
+Written may be complete with field omissions; known truncated coverage
+does not by itself establish an exact total or a budget reason.
+Carry safe reason metadata only where the owner already proves it;
+do not invent a new query or broaden acquisition to classify omissions.
+
+Unknown/untrusted run scope has no projected check records, no per-check
+evidence statuses or refs, null counts; do not manufacture a failing
+check or an unavailable detail event. Known empty scope has zero counts
+and no CSV. Confirmed earlier retained records in a trustworthy
+interrupted run follow existing M9.1 seal/stop rules; do not invent
+late acquisition or drop valid earlier evidence just because the
+invocation later stopped. No evidence from unconfirmed cleanup.
+If a trusted executed failure lacks detail because of stop/release or
+capture uncertainty, it is unavailable rather than a fabricated CSV.
+
+Resolve report independently: disabled if disabled; written only on
+actual verified receipt; failed for destination/render/write fault;
+unavailable when requested but safe report view cannot be constructed;
+skipped only when no publication lifecycle is available (e.g. failed
+required snapshot preflight, terminal-only/no policy), never masquerade
+as success. In normal local lifecycle with valid config and verified
+required snapshot destination, enabled structural report is useful for
+early error, known-empty and unknown comparison scope, including safe
+diagnostics and no invented check records. Do not require a failed
+check for HTML. No report or CSV write after invalid config, no
+durable preparation in terminal-only. Optional/required destination
+fault does not cancel trustworthy primary comparison. The required
+JSON preflight retains existing runtime failure behavior before native
+work. Validate enabled output destinations and namespace conflict plan
+before creating optional artifact files; store safe per-writer
+preflight failure facts, then apply requiredness at the one finalizer.
+Do not touch disabled destinations or create an empty CSV bundle.
+
+| Sealed primary category | Optional unavailable/failed only | Any required applicable unavailable/failed or required JSON write failure |
+| --- | --- | --- |
+| success (0) | success (0), warning | runtime_error (3) |
+| check_failure (1) | check_failure (1), warning | runtime_error (3) |
+| runtime_error (3) | runtime_error (3), warning | runtime_error (3) |
+| validation_error (2) | validation_error (2), warning | validation_error (2) |
+| configuration_error (4) | configuration_error (4), warning | configuration_error (4) |
+
+No failed/unavailable writer means preserve original category. Skipped,
+disabled, successfully committed truncated or partially field-omitted
+CSV are not writer failures. Primary warnings and native errors remain
+primary diagnostics, never reclassified into writer warnings. Existing
+configuration/validation precedence remains. A required snapshot
+preflight/commit failure is not downgradable by optional evidence
+policy. No new authoritative snapshot when JSON commit has not occurred;
+terminal reports actual outcome. Keep exact existing
+RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED, RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED,
+RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN semantics. Candidate evidence
+publication diagnostic families distinguish report unavailable/failed,
+detail unavailable/failed (one per applicable check, stable ordinal
+only), and cleanup uncertainty. Use fixed messages/hints with safe
+owner-authored DiagnosticDict fields, null path/line/column; severity
+warning for optional, error for required; cleanup uncertainty describes
+the relevant writer's requiredness without inventing a successful
+cleanup. Confirm exact names and existing diagnostic/capture routing
+in P4; no raw exceptions, configured paths, values, names from
+untrusted input, native query, or diagnostic code taken from data.
+Canonical diagnostic order: detail attempts in plan order, report
+outcome, then required JSON/cleanup diagnostics in terminal only if
+JSON failed. Finalize primary and publication categories once; JSON
+candidate includes only facts established before its commit and
+terminal adds any final commit failure. No second comparison or
+post-publication HTML rewrite.
+
+### Shared structural report and bounded rendering
+
+Use the existing validated structural scope projection independent of
+snapshot destination; terminal-only and failed JSON preparation must
+not lose owner-proven status counts. Extend one private structural
+view with safe publication facts, not a new result model/aggregator.
+HTML sees the same primary facts and verified CSV receipts before
+its own write and before final JSON, never a future success claim.
+H1-H12 hierarchy and RH01-RH11 remain authoritative. No report-only
+public raw value, policy payload, or arbitrary CheckResult.message,
+identity/tolerance/nulls/normalization object dump. Render fixed
+explanations from verified status/type/reason and safe diagnostic
+views. The actual current _PlannedCheck stores identity/order and
+capabilities only; H5 effective policy/identity explanations need
+owner-proven categorical facts from existing admitted plan/execution
+owners, not inference from check type or declared config. Unknown
+or unapplied facts displayed as such, no numeric comparison values
+in structural output. Verify exact provenance of H5 facts for all
+nine families before P3 closure; no silent weakening of H5.
+
+Use one bounded deterministic sequence of report fragments over the
+already validated view. Define C as actual trusted check count,
+K as contract count, E as total referenced prerequisite/blocker
+edges, D as safe diagnostic occurrences in the rendered view,
+F as actual verified CSV refs (<= C). Render static page skeleton
+once; each contract once, each check once in the all-checks table
+and once in native details; at most one attention row per check,
+one evidence row per committed ref; each dependency and diagnostic
+only in fixed template locations. Index by ordinal once, no
+per-check full-list scan, repeated arbitrary payload, duplicate
+comparison or unbounded recursion. Unknown scope renders the same
+fixed sections with no fabricated records.
+
+For each fixed fragment template, count its literal UTF-8 bytes
+times the known occurrence count; for each allowed dynamic text or
+quoted attribute slot, charge at most six times the UTF-8 byte
+length of the actual approved string for each permitted occurrence
+(standard escaping of ampersand, angle brackets and quotes).
+Generated ASCII ordinals, status labels and hrefs are charged by
+their exact byte lengths or the same conservative escape bound.
+The finite sum of literal and dynamic allowances is a
+projection-derived output bound, not a new comparison or authored
+metadata limit. No arbitrary cap on check count or user-visible
+identifiers; do not silently truncate check records to fit a
+report. Bound metadata use by the existing projected graph and
+fixed occurrence counts; no additional raw value store. Use
+incremental fragment writing and checked cumulative actual UTF-8
+bytes, no whole-document string duplication; fail the report
+safely on invalid encoding, arithmetic or bound/IO failure.
+P4 must expand the actual renderer fragment/counter test and
+exercise large plans, long identifiers, Unicode, injection and
+escaping expansion. Exact constant/template accounting will be
+verified against actual renderer, not pretend current fixture size
+is a universal cap. Runtime browser and template engine dependencies
+not justified. Preserve actual-browser exit review and visual
+baseline, with native accessible details, text status and tables.
+
+### Reference, namespace and receipt candidate
+
+Reuse existing no-follow component inspection, known directory
+identities, single-link regular entries and alternate-case checks.
+Do not normalize away an uninspected redirect with resolve();
+inspect original path components and actual existing ancestors
+before comparing identities, creating directories or constructing
+references. Use resolved configured roots, not the spelling of
+authored strings or inferred mount/cloud type. Track existing
+root/evidence-parent and exclusively created invocation-directory
+identities; revalidate at creation, stage verification, commit and
+cleanup. No ACL policy checks or mutations on persistent output.
+An ordinary OS denied operation is a writer failure, not an
+invitation to change permissions.
+
+Same verified root and evidence-parent identity share the single
+owned invocation directory. Distinct safe/nested roots use
+separate invocation directories. Build both enabled destination
+plans before optional writes; reject actual collision of a root,
+evidence parent, reserved JSON leaf, invocation namespace or
+planned leaf with another reserved file/directory. Never create
+a configured root/evidence parent inside another invocation-owned
+reserved directory (including prior bundles) or adopt an existing
+run directory. Detect casefold collisions and redirects on every
+generated reserved component. Distinguish an allowed ordinary
+nested configured root from a reserved namespace conflict; no
+blanket rejection of absolute/external/custom or shared roots.
+Exact preflight ordering for conflict involving mandatory target
+and optional report must preserve existing v1 target behavior
+and never mutate a prior bundle; review this conflict case before
+P3 closure. Disabled destinations remain untouched.
+
+Use exclusively created same-directory stages with deployment
+permissions, verify handle/path regular identity before writing,
+actual bounded bytes/flush/close, then check namespace and absent
+reserved evidence leaf before commit and verify final evidence
+identity. Candidate receipts private to the artifact owner:
+invocation, type/root/ordinal, generated relative path, actual
+verified directory/file identities, byte/record facts and commit
+result; never persist filesystem IDs or permissions. No renderer
+opening arbitrary paths. Finalizer accepts only matching verified
+receipts; revalidate CSVs before report link generation and all
+evidence receipts before JSON commit. If a previously committed
+leaf or its directory loses proof after report rendering, do not
+publish a JSON candidate asserting a coherent batch: fail the
+required snapshot safely, retain uncertainty and clean only
+verified unpublished entries. No backfill/rewrite of an already
+published HTML. Prior bundles and another run's snapshot never
+deleted by this invocation's cleanup; no recursive removal.
+An observed foreign replacement is not owned. Existing cooperative
+stat/rename/replace ordering is not an atomic hostile-race guard.
+JSON successful replace is the authoritative commit event;
+a subsequent concurrent replacement by another run is not proof
+the first commit failed. Do not add a post-replace current-path
+identity requirement that would falsely fail successful overlapping
+JSON writes. Existing M8.3 replacement order semantics preserved.
+
+HTML href generation is deliberately not arbitrary filesystem
+relative-path generation. Only after a verified receipt and
+report destination establish (a) same actual invocation directory,
+or (b) actual known default sibling target/reports roots under
+the same verified project directory, with matching generated
+invocation bundle paths and no redirects:
+- same directory: check-<ordinal>.csv;
+- known default siblings: ../../../target/evidence/<run-id>/check-<ordinal>.csv.
+Use canonical ASCII generated segments and validate the resolved
+destination matches the receipt's actual identity. Do not output
+authored path text or a general relpath, absolute file URL, scheme,
+network path, backslash, encoded traversal, query or fragment.
+Other custom/distinct/cross-drive roots, including names with
+spaces/Unicode, use text "target: evidence/<run-id>/check-<ordinal>.csv"
+and configured-root guidance. A safe verified link remains conditional
+on files not being subsequently moved/deleted by the operator.
+No link when no written verified receipt; fixed current JSON is
+never invocation-specific history. Internal anchors use generated
+unique ordinals and fixed section names, not authored names.
+Context-escape text and attributes; href grammar and receipt
+verification separate from escaping.
+
+### Actual feasibility and external research
+
+The original revised-permission run 48513338587 (exact workflow
+f34437416972fb44f05f1b37d51001ee960e843a) finished 5/6: macOS
+15.8.2 arm64/Python 3.11.9 job 149036935627 passed 197 assertions,
+including ordinary umask, inherited directory/file ACL equivalence
+to the ordinary control, exact CSV/HTML/JSON bytes and identity,
+parent permissions unchanged, same-directory replacement and
+case/hardlink refusal. 779 overlapping assertions across five
+successful lanes. macOS 26 job 149036935091 concluded cancelled
+without a test result; specific cancellation cause not proven.
+Requested retry of only that job (successful API response).
+Latest attempt shows macOS 26 job 149050316363 queued; other
+five conclusions successful (prior log-verified proof retained,
+not counted again). No full six-lane claim. Keep temporary audit
+branch workflow until exact remaining result and cleanup verified.
+
+Separate local synthetic standard-library experiment, Linux
+6.18.64/Python 3.13.5: 21 assertions passed. URI joining checks
+for default siblings, same directory and default siblings under
+a synthetic Windows-style file URL with encoded spaces/Unicode;
+each relative href has no scheme/netloc and resolves to expected
+URI. HTML escaping round trip and <=6x UTF-8 expansion checked
+for empty, 100k-character identifier, quote/ampersand/bracket,
+Unicode, script-like text and line-control strings. This is
+arithmetic/URI primitive evidence, not actual report, browser,
+filesystem receipt or Windows/macOS conformance. It supports
+the proposed fixed grammar and source-derived bound; no new
+runtime dependency.
+
+Adaptive research in progress: reviewed closed object/required/null
+schema practice, JSON strict serialization, HTML escaping and
+native disclosure accessibility, pure versus actual filesystem
+paths and relative URI rules. Adopt relevant principles within
+existing owners, avoid generic schema dependency, arbitrary URL
+resolver or frontend framework. Source-specific evidence and
+dispositions retained privately. No new security/permission-
+management decision identified; approved permission boundary
+applied, core path/integrity checks unchanged.
+
+Remaining before P3 closure: final macOS 26 result and verified
+temporary workflow cleanup; exact H5 owner metadata provenance;
+conflict preflight ordering, outcome edge-case review and exact
+diagnostic names/routing; validate candidate against all accepted
+contracts and P4 mapping. P4 expands full capture/BDD/gates and
+actual test obligations; P5 cumulative research/design review
+and explicit approval remain mandatory. Do not claim readiness.
+Split Decision: Follow Existing Split. Anti-pattern check: reviewed
+candidate avoids duplicate outcome authority, unsafe URL construction,
+permission management, arbitrary comparison cap and renderer-native
+coupling; H5 provenance and conflict review pending. Review-fix:
+source and contract refinement, no implementation code changed;
+cumulative P3 review remains open.
