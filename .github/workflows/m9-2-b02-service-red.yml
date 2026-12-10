@@ -1,0 +1,21 @@
+name: M9.2 B02 service RED
+on:
+  push:
+    branches: [audit/m9-2-b02-service-red-20261210]
+permissions:
+  contents: read
+jobs:
+  service-red:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install exact tested source and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: B02 test-first public service policy
+        run: pytest -q tests/services/test_evidence_policy_integration.py
