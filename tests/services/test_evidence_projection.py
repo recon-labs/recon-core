@@ -540,9 +540,7 @@ def test_v2_written_omissions_match_typed_retained_values(tmp_path: Path) -> Non
 
 
 def _failure_candidate(outcome, details, report_status, *, failed_csv_refs=(), csv_receipts=()):
-    resolve = getattr(publication, "_resolve_evidence_command", None)
-    assert callable(resolve), "Publication command owner is not implemented."
-    command = resolve(outcome, details, report_status=report_status)
+    command = publication._resolve_evidence_command(outcome, details, report_status=report_status)
     return projection._prepare_v2_run_envelope(
         outcome,
         generated_at=_TIMESTAMP,
@@ -580,7 +578,11 @@ def test_evidence_status_and_reason_truth_table(
         actual = replace(actual, status=CheckStatus.WARN)
     elif case == "blocked":
         actual = replace(
-            actual, status=CheckStatus.BLOCKED, executed=False, reason_code=CheckReason.PREREQUISITE_MISSING
+            actual,
+            status=CheckStatus.BLOCKED,
+            executed=False,
+            blocked_by=("check.shop.orders.prerequisite",),
+            reason_code=CheckReason.PREREQUISITE_MISSING,
         )
     elif case != "pass":
         actual = replace(actual, status=CheckStatus.FAIL)
@@ -720,6 +722,7 @@ def test_v2_report_failure_preserves_primary_and_command_precedence(
 def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
     outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
     details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    receipts[1].path.unlink()
     candidate = _failure_candidate(
         outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts[:1]
     )
