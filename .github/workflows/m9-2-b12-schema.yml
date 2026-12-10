@@ -1,0 +1,28 @@
+name: M9.2 B12 enabled evidence validation
+on:
+  push:
+    branches: [audit/m9-2-b12-schema-20261210]
+permissions:
+  contents: read
+jobs:
+  b12:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: B12 projection and receipt validation
+        run: pytest -q tests/services/test_evidence_projection.py tests/services/test_run_result_projection.py tests/evidence/test_html_report.py
+      - name: Formatting lint and typing
+        if: always()
+        run: |
+          status=0
+          ruff format --diff src/recon_core/services/_run_result_projection.py src/recon_core/artifacts/_evidence_publication.py tests/services/test_evidence_projection.py || status=1
+          ruff check --fix --diff src/recon_core/services/_run_result_projection.py src/recon_core/artifacts/_evidence_publication.py tests/services/test_evidence_projection.py || status=1
+          mypy src || status=1
+          exit "$status"
