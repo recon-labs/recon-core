@@ -175,12 +175,10 @@ def _verify_snapshot_receipts(
         _validate_csv_receipt_order(csv_receipts, written)
         if set(encoded_bytes) != set(written):
             raise _invalid_receipt()
-        if csv_receipts or report_receipt is not None:
-            if type(destination) is not _ResultDestination:
-                raise _invalid_receipt()
-            destination.verify()
+        if type(destination) is not _ResultDestination:
+            raise _invalid_receipt()
+        destination.verify()
         if csv_receipts:
-            assert destination is not None
             target = csv_receipts[0].bundle
             if (
                 type(target) is not _EvidenceBundle
@@ -211,9 +209,7 @@ def _verify_snapshot_receipts(
             report_receipt._verify_file()
             _matching_artifact_entries(report_receipt.path)
             report.verify(invocation_id)
-        if csv_receipts or report_receipt is not None:
-            assert destination is not None
-            destination.verify()
+        destination.verify()
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         raise _invalid_receipt() from None
 
