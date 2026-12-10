@@ -190,9 +190,25 @@ Exclusive invocation-owned directories under existing configured roots,
 canonical run ID and check ordinal. Same verified root shares ownership;
 distinct/overlapping roots require identity/collision proof. No adopting
 existing namespace, arbitrary overwrite, global lock or foreign cleanup.
-Validate actual destination, protect new directories/files, stage bounded
-content and verify identity, commit files; final JSON commit is the sole
-authoritative pointer. If evidence publication succeeds then JSON fails,
+Validate actual destination and namespace/entry identity, exclusively
+stage bounded authorized content in the destination and verify identity,
+then commit files; final JSON commit is the sole authoritative pointer.
+Under the approved revised ADR 0029 contract, M9.2 persistent artifacts
+use ordinary deployment-managed creation permissions (effective umask,
+ACL inheritance, filesystem rules); no forced owner-only access, permission
+mode setting, deployment detection, ACL copying, process-global umask
+change or permission management. Internal scratch protections are unchanged.
+Publication stages must contain only already authorized output; they may
+be readable under the destination's policy before commit and after abrupt
+exit. They are not committed references. Do not create private output
+stages and assume rename will restore destination permission inheritance.
+Keep a single publication authority, use standard exclusive same-directory
+staging and preserve all path, ownership, collision, integrity and cleanup
+checks. P3 must prove the exact mechanism and absence of unintended
+permission changes, including run-result v2; v1 released behavior remains
+unchanged. Document operator responsibility and the trusted cooperative
+filesystem boundary; no guarantee of confidentiality or hostile concurrent
+writer isolation. If evidence publication succeeds then JSON fails,
 clean only invocation-owned verified unpublished entries when safe;
 otherwise report cleanup uncertainty. Abrupt exit may leave unreferenced
 owned files; never present them as current. Prior opted-in immutable
@@ -212,7 +228,7 @@ locator. Do not link fixed current JSON as invocation-specific history.
 | A4 | existing bound runner/lifecycle/service, immutable bounded private handoff and safe diagnostics | no writer side effects, raw exception payload, altered stop/cleanup/status; separate private records from public CheckResult | tests/services/test_evidence_acquisition.py |
 | B1 | service config wiring and artifact destination preflight | no filesystem decisions in engine/formatters, no unsafe default output, no public incomplete config | tests/services/test_evidence_policy_integration.py |
 | B2 | format-specific CSV and HTML pure renderers over validated private/public views | no native/query dependencies, raw HTML/URL interpolation, duplicate comparison/policy, UI framework; shared escaping/reference contracts | tests/evidence/test_failure_csv.py, tests/evidence/test_html_report.py |
-| B3 | artifact owner for owned batch paths, identity/permissions, staging; service projection for v2 refs and validation | no writer-owned status calculation or generic file deletion, no duplicate publication path | tests/artifacts/test_evidence_publication.py, tests/services/test_evidence_projection.py |
+| B3 | artifact owner for owned batch paths, identity, destination-managed output creation and staging; service projection for v2 refs and validation | no writer-owned status calculation or generic file deletion, no duplicate publication path | tests/artifacts/test_evidence_publication.py, tests/services/test_evidence_projection.py |
 | B4 | existing run finalizer, service, CLI terminal reporting | no retroactive stop mutation, hidden exit or separate aggregate truth, no partial feature merge | tests/services/test_run_evidence.py, tests/cli/test_run_evidence.py |
 
 File names above are planned tests, not existing tests or validation.
@@ -235,7 +251,7 @@ implementation phase. Do not create a parallel test registry.
 | R6 / A4 | cancellation before/during acquisition, deadline, native return/release uncertainty, cleanup faults, no unsafe retries/late evidence; primary comparison/stop precedence | tests/services/test_evidence_acquisition.py::test_stop_cleanup_and_private_handoff |
 | R8/R9/T9 / A4/B4 | owner facts, no invented count or scope, actionable safe warning/required error; no raw diagnostic/SQL/path/value, no implied full result or hidden optimization | tests/services/test_evidence_acquisition.py::test_unavailable_evidence_preserves_primary_outcome_and_privacy; tests/cli/test_run_evidence.py::test_cli_distinguishes_comparison_and_publication |
 | R10/T10 / A3/B4 | supported four pins and platform matrix, synthetic independent truth for all nine families, scale/skew/width under representative resource envelopes, malformed/negative and unsupported cases; captured existing regressions | tests/adapters/test_duckdb_evidence_acquisition.py::test_pinned_native_evidence_conformance |
-| Gate 5E / B3 | missing roots, same/different/overlapping roots, safe path and redirects, symlink/hardlink/reparse/case collision, exclusive file permission, injected faults before/during/after file and JSON commit, concurrent runs and abrupt exit, owned cleanup/uncertain residue | tests/artifacts/test_evidence_publication.py::test_owned_batch_publication_and_failure_cleanup |
+| Gate 5E / B3 | missing roots, same/different/overlapping roots, safe path and redirects, symlink/hardlink/reparse/case collision, exclusive file creation, ordinary destination permissions and no ACL/umask mutation, group/shared and restrictive root cases, existing private scratch regression preservation, injected faults before/during/after file and JSON commit, concurrent runs and abrupt exit, owned cleanup/uncertain residue | tests/artifacts/test_evidence_publication.py::test_owned_batch_publication_and_failure_cleanup |
 | Gate 1/5 / B3 | version 2 closed schema, preserved v1 meanings, malformed types/unknown keys/foreign refs, duplicate/reordered/missing refs, publication and final command precedence, untrusted result suppression | tests/services/test_evidence_projection.py::test_v2_closed_schema_and_reference_truth |
 | Gate 3F2/6 / B2 | RH01-RH11, typed CSV round trip all supported domains, formula/Unicode/control/quote canaries, class-by-class privacy, HTML structure/links/usability and fixture | report contract RH nodes; tests/evidence/test_failure_csv.py::test_failure_detail_encoding_and_policy |
 | End-to-end / B4 | all check outcomes plus no checks/early invalid input, no new artifacts default aside from v2 result, report-only/details-only/both, optional/required writer faults, terminal-only leaves prior snapshot, future sink-only refusal, matching invocation and exit | tests/services/test_run_evidence.py::test_run_modes_references_and_exit; tests/cli/test_run_evidence.py::test_run_evidence_cli_contract |
@@ -272,7 +288,8 @@ terminal-only, write no current durable artifacts and preserve prior files.
 Before starting each implementation sub-milestone, use its focused
 prework, exact limits and type/transport proof, gates, capture ledgers,
 source ownership, acceptance and reference contract. Record the required
-maintainer authorization; accepted report and Q1-Q11 are not reopened. M9.1 passes private
+maintainer authorization; accepted report and Q1-Q11 remain authoritative
+as amended by the explicitly approved persistent-output permission decision. M9.1 passes private
 acquisition/policy and all existing comparison regressions without new
 files or schema behavior. M9.2 passes actual config, v2, CSV/report
 publication, CLI and full native/standard matrix with exact revisions and

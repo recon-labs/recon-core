@@ -182,6 +182,16 @@ intermediate probe outputs are sensitive or policy-controlled until a later
 strategy proves safer handling. They can reveal information about source or
 target key sets even when they do not contain raw rows.
 
+Published evidence must not be confused with private execution scratch.
+The approved local evidence contract uses the configured destination's
+ordinary filesystem permissions for published M9.2 output, with no
+Recon-managed access policy. Before enabling sensitive failure details,
+operators must protect the output destination and subsequent copies.
+Authorization to export a data class is not a guarantee that every reader
+of a destination is authorized. Existing protected internal storage,
+safe path and ownership checks, and bounded, explicit export remain required.
+See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md).
+
 ## Failure row limits
 
 If failure rows exceed configured limits, evidence should clearly say results were truncated.

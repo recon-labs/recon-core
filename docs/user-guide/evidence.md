@@ -120,6 +120,15 @@ failure details unless exact confirmation is required and performed.
 Serialized summaries and intermediate probe outputs are sensitive or
 policy-controlled until a later strategy proves safer handling.
 
+For the planned local evidence feature, published files (and in-progress
+output stages) will follow the existing permissions of the configured
+filesystem. Recon will not manage user/group access or detect a deployment's
+security policy. Protect output directories before enabling sensitive CSV,
+review contents before sharing, and manage access to any transferred files
+in the destination system. Protected internal scratch and safe publication
+are separate concerns. This is planned behavior, not a currently available
+permission setting or a remote sink integration.
+
 ## Full versus sampled evidence
 
 Reports must say whether a check ran on:

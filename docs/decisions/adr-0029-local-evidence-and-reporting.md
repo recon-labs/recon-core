@@ -7,7 +7,10 @@ resource and transport feasibility and its detailed acceptance map are
 recorded in [M9.1 prework](../planning/milestone-9-1-prework.md).
 Actual implementation conformance and scoped authorization remain required;
 M9.2 has its own focused prework. Current released behavior is unchanged
-until the corresponding implementation is validated.
+until the corresponding implementation is validated. The persistent-output
+permission policy was revised on 2026-12-10 with explicit approval; the
+revised contract below supersedes the earlier owner-only publication
+requirement without changing the private internal scratch contract.
 
 ## Context
 
@@ -72,9 +75,22 @@ Local output roots are the configured target-path and report-path.
 Failure CSV files use target-path/evidence/<invocation-id>/check-<ordinal>.csv.
 HTML uses report-path/evidence/<invocation-id>/report.html. Use the existing
 canonical run ID format and validated check ordinals. Do not form filenames
-from raw authored check names. Create private exclusive owned directories
-and files, verify identity and access protection, and write only bounded
-validated content. The authoritative run-results JSON references committed
+from raw authored check names. Create exclusive invocation-owned directories
+and files, verify path and actual object identity, and write only bounded
+validated content. Published M9.2 artifacts use the deployment's ordinary
+filesystem creation permissions, including inherited ACLs and umask where
+applicable. Recon does not impose owner-only access, rewrite ACLs, change
+ownership or process umask, detect deployment security policy, or expose a
+permission-mode setting. The operator must configure an appropriately
+protected output directory before enabling sensitive CSV export and control
+subsequent sharing. No guarantee of confidentiality from output permissions
+or of isolation from authorized or privileged external actors. Internal
+temporary/scratch storage remains protected under its existing contract;
+publication stages containing only authorized output are part of the
+configured destination, not a private scratch or a committed reference.
+Preserve the existing cooperative filesystem integrity boundary; refuse
+unverified paths, redirects, collisions and unsafe object identity, without
+admitting an external file or disabling existing guards. The authoritative run-results JSON references committed
 same-invocation files only and is published last. No claim of multi-file
 atomicity or power-loss durability. On failures clean only verified owned
 entries; unknown residue is not current evidence. Earlier opted-in bundles
@@ -118,5 +134,7 @@ outputs merely to make a changed implementation pass.
 
 No new check families, type widening, selector/sampling execution,
 external stores, result tables, state, advanced export formats, global
-locks, raw full-row export, or dashboard infrastructure. No release or
+locks, raw full-row export, dashboard infrastructure, or deployment permission
+management. Direct external storage access/authorization remains a future
+separate contract. No release or
 implementation-completion claim follows from this decision.

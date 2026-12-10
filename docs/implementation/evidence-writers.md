@@ -89,9 +89,22 @@ Under configured report-path:
 evidence/<invocation-id>/report.html
 ```
 
-Paths use only validated invocation IDs and ordinals. Create exclusive,
-private invocation-owned entries; reject redirects, collisions and unsafe
-identities. Files are immutable after verified publication. Commit evidence
+Paths use only validated invocation IDs and ordinals. Create exclusive
+invocation-owned entries; reject redirects, collisions and unsafe
+identities. Recon never modifies earlier committed evidence bundles.
+This is not an OS-enforced immutability guarantee against external actors.
+Published M9.2 artifacts use ordinary creation permissions of the configured
+destination (including applicable umask/inherited ACLs), not a Recon-owned
+permission policy. No permission setting or environment auto-detection.
+Do not modify existing permissions, force owner-only modes, or loosen an
+environment's restrictions. Internal scratch remains protected; an
+output staging entry is authorized export content under destination
+permissions and is not current evidence until its invocation commits.
+The operator must protect the configured roots, including any in-progress
+or unreferenced residue, before enabling sensitive details. A successful
+write proves publication, not who may read the bytes. Use a trusted
+cooperative filesystem and authorized external sharing; do not infer
+remote access or upload from local success. Commit evidence
 before the authoritative JSON reference. Distinct configured roots can
 fail independently; do not imply a transaction across files. No external
 sink, source database mutation, history index or automatic deletion of

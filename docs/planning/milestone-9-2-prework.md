@@ -17,7 +17,8 @@ independent public releases or further milestones. The accepted
 [writer contract](../implementation/evidence-writers.md),
 [report contract and RH01-RH11](milestone-9-report-design.md) and
 [M9.1 acceptance](milestone-9-1-prework.md#implementation-conformance-and-acceptance)
-govern. Q1-Q11 and H1-H12 remain accepted, not reopened.
+govern. Q1-Q11 and H1-H12 remain accepted except the explicitly approved
+persistent-output permission amendment described below.
 The next milestone sequence remains M9.5 then M10.
 
 Non-goals: new comparison semantics, type widening, source/target
@@ -36,14 +37,15 @@ Existing supported comparison and local publication safety remain intact.
 | `evidence/_retention.py`, `evidence/_encoding.py` | Reuse exact canonical header, field and row encoding. The retained record has check ordinal, type, detail and encoded byte count, but no explicit key count; prove validated column shape at the existing retention owner and carry it privately if needed. Never infer authoritative key arity from untrusted row values or invent a second serializer. Recheck exact byte count and complete record budget; no header-only CSV. |
 | `services/_run_result_projection.py` | Existing closed v1 shape and owner-fact validation are the baseline. Factor shared structural projection for report/JSON/terminal, not three aggregators. Extend v2 references/command/evidence fields and exact truth validation against the accepted delta; preserve v1 field meanings, not duplicate v1 output. |
 | `artifacts/_paths.py`, `artifacts/run_result_writer.py` | Existing no-redirect, single-link, case-collision, identity, staging and atomic replacement primitives. Extend only for verified invocation-owned evidence; no adoption, arbitrary overwrite or global cleanup. Keep authoritative JSON commit last. |
-| `adapters/_resource_scratch.py`, `adapters/_windows_scratch_security.py`, `adapters/_darwin_scratch_security.py` | Existing private native filesystem identity and ACL mechanisms are candidates for narrowly shared filesystem protection, not an adapter dependency in report/writer code. Scratch cleanup and persistent evidence lifecycles are distinct. Verify actual persistent file privacy before writing values and after commit; fail closed when not proven. |
+| `adapters/_resource_scratch.py`, `adapters/_windows_scratch_security.py`, `adapters/_darwin_scratch_security.py` | Private native scratch protections remain unchanged. Do not import scratch ACL enforcement into the persistent writer; reuse only appropriate identity/path primitives if needed, without adapter coupling. Verify actual identity and exclusive creation; persistent output permissions follow the deployment. |
 | `services/_run_publication.py`, `services/results.py`, `cli/main.py` | One finalizer owns comparison versus publication/command outcomes. Current status counts are populated only when JSON is prepared; terminal-only needs truthful structural counts independent of file writes. Preserve existing config/validation precedence, never backfill HTML with a future JSON or final command claim. |
 
 The current v1 writer establishes safe reserved-path identity and atomic
-JSON replace but does not establish the stronger owner-only ACL guarantee
-needed for sensitive persistent CSV. Do not use chmod alone on Windows
-or mode bits alone on macOS, do not reuse recursive scratch cleanup for
-persistent bundles, and do not assume successful replace proves privacy.
+JSON replace. Its temporary-file creation mode must not inadvertently
+become the v2 persistent-output permission policy. Preserve released v1
+behavior, private scratch protections and existing filesystem integrity
+checks; do not reuse recursive scratch cleanup for persistent bundles.
+Successful replace proves publication, not confidentiality.
 No source change has been made in this prework checkpoint.
 
 ## Decisions carried forward
@@ -60,7 +62,7 @@ No source change has been made in this prework checkpoint.
   Config and other artifact versions remain unchanged. No raw values
   outside explicitly authorized CSV classes; HTML is structural.
 - Use canonical invocation/ordinal filenames under configured roots,
-  exclusive protected bundle ownership, actual written receipts and
+  exclusive invocation bundle ownership, actual written receipts and
   safe relative references or root-relative text. JSON commits last;
   never promise a multi-file transaction. Preserve previous bundles.
 - Optional unavailable/failed output warns; required unavailable/failed
@@ -94,8 +96,8 @@ advancing. Planned tests are targets, not executed proof.
 | Step | Objective / expected evidence | Stop condition |
 | --- | --- | --- |
 | P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
-| P2 (representative feasibility complete) | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
-| P3 | Resolve the targeted deployment/permission qualification reopening below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
+| P2 (earlier private-output feasibility complete; revised permission proof pending) | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
+| P3 | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
@@ -105,7 +107,7 @@ advancing. Planned tests are targets, not executed proof.
 | --- | --- |
 | B1 | Strict configuration parser integration, invalid/duplicate/null/bool/out-of-range inputs, default/empty/terminal/report-only/detail-only/both, no output invalidation before invalid config; preserve no-query default and private evidence handoff. Planned `tests/services/test_evidence_policy_integration.py` plus config owner tests. |
 | B2 | Canonical CSV round-trip, policy/width/unsupported/unknown omissions, exact row/byte/header boundaries, all nine families, no formula-leading cells or arbitrary object conversion. HTML RH01-RH08/RH10-RH11, shared truthful structural projection, no script/external resources, actual approved fixture, safe text/links, bounded rendering. Planned `tests/evidence/test_failure_csv.py`, `tests/evidence/test_html_report.py`. |
-| B3 | Verified root identities, private exclusive directories/files, same/distinct/overlapping/cross-volume roots, redirects/link/case collision, actual permission and identity proof, staged writes and ownership-only cleanup, foreign/duplicate refs, wrong invocation, malformed v2 candidate, atomic JSON-last, old bundle preservation. Planned `tests/artifacts/test_evidence_publication.py`, `tests/services/test_evidence_projection.py`. |
+| B3 | Verified root identities, exclusive directories/files with destination-managed permissions, same/distinct/overlapping/cross-volume roots, redirects/link/case collision, actual destination permission behavior, unchanged private scratch protections and identity proof, staged writes and ownership-only cleanup, foreign/duplicate refs, wrong invocation, malformed v2 candidate, atomic JSON-last, old bundle preservation. Planned `tests/artifacts/test_evidence_publication.py`, `tests/services/test_evidence_projection.py`. |
 | B4 | Real RunService/CLI config-to-acquisition-to-output, all statuses and early/empty/unknown scopes, disabled/terminal-only zero new writes, optional/required failures, JSON commit failure, truthful terminal counts and exit category, no post-seal native work; full standard/native matrix and actual browser review. Planned `tests/services/test_run_evidence.py`, `tests/cli/test_run_evidence.py`. |
 
 Apply R1/R4/R7 to bounded output, independent budgets and cumulative
@@ -144,6 +146,11 @@ review and required proof outstanding. No implementation or test changes,
 no implementation approval, no merge or release.
 
 ## P2 adaptive research and persistent publication feasibility checkpoint
+
+Historical evidence for the earlier owner-only output candidate. Its policy
+and related positive/refusal criteria are superseded by the approved
+2026-12-10 revision below. Integrity and primitive observations remain
+valid within their tested scope; not proof of revised permission behavior.
 
 2026-12-10. Research status: in-progress. Prior M9 native floating-point
 evaluation and CSV safety research was rechecked for current relevance.
@@ -343,6 +350,10 @@ six selected lanes green; cumulative design review remains P5.
 
 ## P2 targeted reopening: deployment portability and evidence access
 
+Historical reassessment, superseded in its owner-only recommendation by
+the approved revision below. Keep the evidence and alternatives, not the
+rejected policy.
+
 2026-12-10. Maintainer requested investigation of legitimate production
 orchestration, container, shared-volume and cloud-storage workflows and
 whether the proposed private filesystem policy introduces needless
@@ -468,3 +479,83 @@ dependency or permission manager. Review-fix: targeted design
 reassessment and synthetic Linux test complete; exact qualification
 and cumulative design review remain pending. No implementation code,
 tests, ADR or public feature changes in this checkpoint.
+
+## Approved persistent-output permission policy amendment - 2026-12-10
+
+The maintainer explicitly approved the simpler permission-agnostic approach:
+protect internal temporary/scratch storage; let final M9.2 published
+artifacts follow the deployment's existing filesystem permissions; sensitive
+details remain explicit opt-in; filesystem integrity always enforced.
+This supersedes the prior owner-only persistent-output requirement and
+the prior recommendation to retain that requirement with external copying.
+No new permission configuration or deployment detection. ADR 0029,
+the evidence writer contract, umbrella implementation design and research
+prework now reflect this amendment. All other Q1-Q11, H1-H12, RH01-RH11,
+M9.1 semantics and earlier protected scratch requirements remain intact.
+Approval is for the product direction, not implementation authorization.
+
+Recon's responsibility is to authorize and bound content, publish only
+verified invocation-owned files, never adopt/overwrite foreign entries,
+preserve prior bundles and commit truthful JSON last. The operator chooses
+and protects configured roots, including output staging/residue, and
+controls authorized access and transfer. No claim that a file is
+confidential because it was successfully published, or that output access
+is confined to the executing user. No per-platform access-policy engine,
+encryption manager, permissions switch, chmod/chown/ACL rewriting,
+ACL copying or process umask modification. Preserve ordinary restrictive
+settings as well as legitimate shared settings. Permission denied,
+unavailable operations, redirects, identity loss, case/hardlink collisions
+and unsafe cleanup remain actual failures with existing requiredness and
+safe diagnostics. Do not weaken the cooperative filesystem integrity
+contract or claim safety against hostile concurrent writers.
+
+Important technical distinction for P3: internal scratch is not intended
+for export and stays private. A same-directory staging entry containing
+only already authorized, bounded output is part of output publication;
+the deployment's permissions apply from creation, and its bytes may
+be visible before the authoritative JSON commit. Staging is not a
+commit or a secrecy boundary. An internal temporary file with private
+mode cannot simply be renamed and assumed to inherit the final path's
+permissions. Investigate exclusive ordinary output creation in the
+verified destination, flush/close/identity checks, and same-directory
+rename/replace; use existing finalization ownership, no redundant full
+artifact copy, ACL manager or cross-volume fallback. Exact stage and
+v2 JSON changes still need conformance proof and final preflight approval.
+Current released v1 writer behavior stays unchanged.
+
+Initial representative local experiment on Linux 6.18.64 x86_64,
+Python 3.13.5, temporary synthetic fixture (supervisor UID 0;
+no real data, no Core source or test changes) passed 12 assertions.
+Ordinary mkdir and exclusive open(0666) under umask 027 produced 0750
+directory and 0640 stage/final file, same inode and bytes after rename.
+A private mkstemp file remained 0600 after rename. Under 077, ordinary
+creation yielded 0700/0600 without widening. Existing-file exclusive
+creation refused and retained content. Umask changes were confined to
+the isolated experiment process and restored. These are primitive
+observations, not actual independent-user, ACL, cross-platform or
+product conformance proof. The earlier 6/6 private-output probes do not
+prove the revised permission behavior.
+
+Remaining P3 proof: actual Linux/macOS/Windows normal and restrictive
+destination creation behavior, group-readable/setgid and inherited ACL
+fixtures where supported, unchanged pre-existing directory permissions
+and environment policy, expected failures, identity and receipt truth,
+no shared-root/cross-volume fallback, no additional export when disabled.
+Map all variants in P4 to B3/B4, RH05/RH09, Gate 5E/6, relevant R/P
+families and carryover capture records; preserve existing scratch tests
+and final 19-job matrix. User-facing docs must explain that enabling CSV
+allows sensitive contents into the destination and that the operator
+controls access including uncommitted residue and external copies.
+Direct external stores/integrations remain future work.
+
+Adaptive research in progress: earlier deployment research and newly
+checked conventional output vs internal temporary-file behavior support
+the revised boundary; source details in companion. Permanent
+security/permission-management scope approval rule applies at all
+preflight steps: stop for explicit maintainer confirmation before
+locking any new decision that expands Recon into security or permission
+management; report the check even when no such question is outstanding.
+This specific revision is approved; the remaining routine implementation
+design/proof is not a new security policy. Stop if an unresolved material
+security-management decision arises. No source/test/CI implementation or
+release approval follows from this amendment.

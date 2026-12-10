@@ -332,7 +332,9 @@ remain unreferenced after abrupt exit; never treat existence as current.
 Do not remove another invocation's files or sweep unknown residue.
 Retention and path-root policy require maintainer decision below.
 
-E5. Reuse narrowly scoped existing filesystem primitives for verified
+E5. Historical representative feasibility (the owner-only persistent-output
+policy below was superseded by the approved 2026-12-10 ADR 0029 revision;
+private scratch protection remains applicable to internal storage). Reuse narrowly scoped existing filesystem primitives for verified
 directory/file identity, redirect rejection and private access protections.
 POSIX 0700/0600, Darwin no granting ACL, protected Windows DACL and file
 verification were feasible. Extract only appropriate generic primitives
@@ -341,6 +343,9 @@ evidence writer. The probe did not prove race-free no-clobber directory
 rename, hostile filesystem security, or complete cross-root batch failure
 handling. Use exclusive directory ownership and refuse unverified entries;
 test actual failure/overlap/permissions in the approved product design.
+M9.2 must instead prove destination-managed permissions for publication
+stages/final output and preserve identity, exclusive ownership, protected
+internal scratch and safe failure behavior. No persistent ACL management.
 
 E6. Context-specific safe HTML escaping and reversible tagged CSV cells
 are the candidate encoding boundary. Quoting alone does not prevent
@@ -357,7 +362,7 @@ and loaded-plan completeness. Do not add a new sample/selector mode.
 | --- | --- | --- |
 | Q1 | M9 split | M9.1 private acquisition/policy, M9.2 local publication/finalization, then existing mandatory M9.5 and M10. |
 | Q2 | Default outputs | Preserve M8.3: local result JSON on by default, HTML and failure CSV explicitly enabled. No extra scan or sensitive file by default. |
-| Q3 | Sensitive export | Explicit separate allowlist for keys/group identities, counts, aggregate values and differences. Export only supported typed failure-unit fields to protected CSV; structural HTML/JSON/CLI remain value-free. No full rows, relation names, SQL, credentials, raw exceptions or profile values in M9. |
+| Q3 | Sensitive export | Explicit separate allowlist for keys/group identities, counts, aggregate values and differences. Export only supported typed failure-unit fields to explicitly authorized CSV in operator-protected destinations; structural HTML/JSON/CLI remain value-free. No full rows, relation names, SQL, credentials, raw exceptions or profile values in M9. |
 | Q4 | Requiredness | Explicit optional/required/disabled writer policy; optional failures warn, required failures produce runtime error subject to existing validation/configuration precedence. Distinct primary comparison and command outcome; disabled is not failure. Budget/truncation per approved contract is not itself writer failure. |
 | Q5 | Terminal-only | Explicit opt-in supported now: no durable run-result or evidence files, no default change. Do not touch prior local snapshots in terminal-only mode; terminal states that no current snapshot was written. Future sink-only/table modes remain unsupported. |
 | Q6 | Retention | Explicitly allow immutable per-invocation local evidence bundles when enabled; current JSON references only its invocation. Document manual cleanup and disk growth, no automatic foreign-file sweep, history database or retention service. Prior evidence is never current merely because it exists. |
@@ -418,7 +423,8 @@ See [HTML report and evidence design contract](milestone-9-report-design.md)
 for proposed detailed report design, reference safety, conformance matrix,
 BDD and approval/change-control rules. That document is a design candidate
 requiring final review; exact report appearance and test nodes are not
-implemented or locked yet. The existing Q1-Q11 product direction is approved.
+implemented or locked yet. The existing Q1-Q11 product direction is approved, with the 2026-12-10
+persistent-output permission amendment in ADR 0029 and focused M9.2 prework.
 Retain all previous native findings and outstanding proof requirements.
 
 ## Accepted report contract and resource calibration (2026-12-02)

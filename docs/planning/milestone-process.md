@@ -43,6 +43,50 @@ If this prework is missing, stale, or inconsistent, do the pre-milestone
 alignment work before coding. Low-risk classification does not remove this
 requirement.
 
+## Mandatory security and permission-management scope approval
+
+Recon is a reconciliation framework, not a security, access-control or
+permission-management platform. Preserve necessary reconciliation safety,
+explicit export authorization, privacy/data minimization, safe diagnostics,
+credential handling, resource isolation, and integrity of owned operations.
+These safeguards do not authorize taking over a deployment's security policy.
+
+At every milestone, sub-milestone, equivalent roadmap work item and future
+gate preflight, independently check whether a proposed feature, requirement,
+default, restriction, external research finding or design change would
+introduce or expand security/permission-management responsibilities beyond
+Recon's established core obligations. Examples are imposing access policies
+on persistent user artifacts, configuring users/groups/ACLs/IAM, access
+classification or enforcement engines, automatic deployment/security-policy
+detection, managing encryption keys or credentials beyond existing use
+boundaries, or a new security policy service. Examples are not exhaustive.
+Assess necessity, simpler alternatives, privacy and integrity effects,
+deployment compatibility, operating overhead, and responsibility ownership.
+
+If such a decision is identified, or its boundary is materially uncertain,
+stop the affected design decision and dependent work before locking scope,
+defaults, constraints, acceptance requirements or implementation. Present the
+specific issue, alternatives (including environment-managed or no new policy),
+tradeoffs and recommendation to the maintainer and obtain explicit confirmation.
+Do not silently adopt, reject, defer or label it a routine engineering
+decision to avoid asking. Read-only research and authorized independent
+feasibility may continue without committing to the disputed design. A generic
+continuation instruction, existing related approval or later final
+implementation approval is not a substitute for this decision-specific
+confirmation. Record the exact approved decision, scope and authority in
+the existing prework and private companion before advancing. Material changes
+or newly discovered security/permission-management decisions require a new
+stop and confirmation.
+
+Every intermediate and final preflight report must explicitly state this
+boundary check, any decision awaiting confirmation and its impact, or
+that no such decision is outstanding. All other material maintainer-reserved
+decisions follow the existing stop/approval protocol; routine engineering
+choices within approved scope still require evidence and review. The mandatory
+final preflight report and explicit implementation approval remain separate.
+This rule does not waive existing privacy/security guarantees, allow unsafe
+writes, or reopen unrelated accepted controls.
+
 ## Mandatory final preflight report and implementation approval
 
 Every milestone, implementation-bearing sub-milestone and equivalent
@@ -75,6 +119,8 @@ Cover all of the following, grouping related points where useful:
 - Out of scope: what will deliberately not be built.
 - Tests and gates: what will be tested and proven, including exit review.
 - Impact: architecture, compatibility, privacy, security and resources.
+- Security/permission-management boundary: actual check, decision-specific
+  confirmation status, any remaining maintainer decision or none.
 - Split Decision and semantic anti-pattern/review-fix status.
 - Open questions: whether every material decision is resolved, the count
   and details of any remaining questions, options and recommendations.
@@ -104,6 +150,10 @@ approval, stop, report the change and its consequences, review the revised
 prework and obtain renewed approval before implementing the changed design.
 Existing validation-only feasibility authorization and separate Git, PR,
 merge and release permissions remain unchanged.
+
+The [security and permission-management scope approval](#mandatory-security-and-permission-management-scope-approval)
+check is continuous; do not wait for the final preflight report to raise
+an identified reserved decision.
 
 ## Mandatory execution resource safety checkpoint
 
