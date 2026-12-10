@@ -565,3 +565,50 @@ def test_report_rejects_malformed_structure(fault: str) -> None:
     with pytest.raises(ValueError) as exc:
         b"".join(_report_fragments(view))
     assert "private-canary" not in str(exc.value)
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.parametrize("fault", ("missing_fragment", "single_fragment_overrun"))
+def test_report_rejects_fragment_faults_within_total_allowance(
+    fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _large_report_view(64)
+    if fault == "missing_fragment":
+        original = report_module._html_fragments
+
+        def missing(candidate: _ReportView) -> Iterator[str]:
+            yield from (fragment for i, fragment in enumerate(original(candidate)) if i != 1)
+
+        monkeypatch.setattr(report_module, "_html_fragments", missing)
+    else:
+        render = report_module._Fragment.render
+        changed = False
+
+        def overrun(fragment: report_module._Fragment) -> str:
+            nonlocal changed
+            if not changed:
+                changed = True
+                return "x" * (fragment.allowance() + 1)
+            return render(fragment)
+
+        monkeypatch.setattr(report_module._Fragment, "render", overrun)
+    with pytest.raises(ValueError, match="report"):
+        b"".join(_report_fragments(view))
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.parametrize("fault", ("diagnostics", "summary", "policy", "project"))
+def test_report_rejects_malformed_view_fields(fault: str) -> None:
+    view = _large_report_view(2)
+    if fault == "diagnostics":
+        candidate = replace(view, diagnostics="private-canary")
+    elif fault == "summary":
+        assert view.summary is not None
+        candidate = replace(view, summary=(*view.summary, ("pass", 1)))
+    elif fault == "policy":
+        candidate = replace(view, report_policy="private-canary")
+    else:
+        candidate = replace(view, project_name=False)
+    with pytest.raises(ValueError) as exc:
+        b"".join(_report_fragments(candidate))
+    assert "private-canary" not in str(exc.value)

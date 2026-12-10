@@ -115,6 +115,8 @@ captures:
       - tests/evidence/test_html_report.py::test_report_is_offline_and_uses_only_projection
       - tests/evidence/test_html_report.py::test_report_fragment_byte_bound
       - tests/evidence/test_html_report.py::test_report_rejects_malformed_structure
+      - tests/evidence/test_html_report.py::test_report_rejects_fragment_faults_within_total_allowance
+      - tests/evidence/test_html_report.py::test_report_rejects_malformed_view_fields
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
