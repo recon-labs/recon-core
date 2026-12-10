@@ -2523,3 +2523,42 @@ and all prior capture records and assertions remain unchanged.
 B2 cumulative integration validation is required on the exact approved
 product blobs; B3 production publication and B4 full conformance
 including repeated actual browser proof remain pending.
+
+
+## B2 approved renderer cumulative validation and integration - 2026-12-10
+
+Explicit maintainer approval recorded in the report design contract.
+Cumulative candidate c82069b4e2d62bf499e55875a4c1baa1a9ad23fe,
+[run 48616625601](https://github.com/recon-labs/recon-core/actions/runs/48616625601),
+job 149403203476: 1127 passed, 1 skipped, 12 warnings, 138.33s
+across evidence/artifacts/services/CLI; six Python files formatted,
+lint clean, mypy 131 source files clean, capture validation and 73
+capture-script tests passed, advisory clear. Nine implementation,
+test and capture blobs match actual approved renderer revision
+22932c971fa66f8bc428c94a6a149e5198f431f6. Exact eleven non-workflow
+candidate blobs including two approval/planning documents and changed
+path inventory verified before leased feature integration
+757e53c8ec41d448a7c99e2100c72b6efb2668cd, tree 223feb1f3aa3829c97314494eb24145301c744d8.
+No change to approved renderer design or behavior. No temporary
+workflow, browser script or screenshot files integrated. Five audit
+tips cleaned with removal-only commits, retaining review history:
+B07/B08 a88e969e00cc521d75fa279b4229d95203b2922f,
+B09 6ba5a3b1d67cb06d11b32586901ae85b93091e7a,
+B10 a44781b969673e0ed4507c19ade3ad85ea65f2bd,
+B11 632fcc66e7c0742fd7017f1783f3510581c27c17,
+approved cumulative 8ada8b760a6e686ef688ef05a7bed0b43d5347de
+(same clean product tree). All 81 records, 136 gate assignments,
+551 test references retained. B2 cumulative scoped review-fix
+complete; no remaining actionable finding in reviewed scope.
+One skipped test and full platform coverage remain for B4.
+No new material decision, runtime dependency, security/permission
+management or pixel-freeze governance. Split Decision: Follow Existing
+Split. Local checkout unavailable; approved CI fallback.
+
+Next B3 B12-B18: exact v2 snapshot and owner truth, status/requiredness
+mapping, verified namespace and destination lifecycle, inherited
+permissions, exclusive staged writers, receipt revalidation, JSON-last
+commit, abrupt/overlapping invocation proof. B4 repeats actual
+integrated browser review and full acceptance/platform/capture proof.
+The design approval does not approve later material design changes or
+waive production publication gates. No main merge, tag or release.
