@@ -48,8 +48,11 @@ total_failure_units (typed integer or explicit omission). The family
 fields follow in the order shown above, key_1 through key_N, occurrences,
 category, source, target and difference as applicable. Metadata values
 are canonical invocation IDs, positive decimal ordinals, fixed version and
-check type, not arbitrary authored text. No file is published with zero
-useful detail records. CSV data cells are tagged, reversible values:
+check type, not arbitrary authored text. The grouped failure category is
+also fixed untagged metadata: source_only, target_only, null_mismatch or
+outside_tolerance; valid is not a failure category. No file is published
+with zero useful detail records. Sensitive CSV data cells are tagged,
+reversible values:
 text: followed by JSON string; int: followed by exact signed base-10
 integer; decimal: followed by exact finite fixed-point decimal (scale
 preserved); float: followed by a finite round-trip native float decimal

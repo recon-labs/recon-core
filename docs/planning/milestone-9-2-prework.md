@@ -108,7 +108,7 @@ advancing. Planned tests are targets, not executed proof.
 | B1 | Strict configuration parser integration, invalid/duplicate/null/bool/out-of-range inputs, default/empty/terminal/report-only/detail-only/both, no output invalidation before invalid config; preserve no-query default and private evidence handoff. Planned `tests/services/test_evidence_policy_integration.py` plus config owner tests. |
 | B2 | Canonical CSV round-trip, policy/width/unsupported/unknown omissions, exact row/byte/header boundaries, all nine families, no formula-leading cells or arbitrary object conversion. HTML RH01-RH08/RH10-RH11, shared truthful structural projection, no script/external resources, actual approved fixture, safe text/links, bounded rendering. Planned `tests/evidence/test_failure_csv.py`, `tests/evidence/test_html_report.py`. |
 | B3 | Verified root identities, exclusive directories/files with destination-managed permissions, same/distinct/overlapping/cross-volume roots, redirects/link/case collision, actual destination permission behavior, unchanged private scratch protections and identity proof, staged writes and ownership-only cleanup, foreign/duplicate refs, wrong invocation, malformed v2 candidate, atomic JSON-last, old bundle preservation. Planned `tests/artifacts/test_evidence_publication.py`, `tests/services/test_evidence_projection.py`. |
-| B4 | Real RunService/CLI config-to-acquisition-to-output, all statuses and early/empty/unknown scopes, disabled/terminal-only zero new writes, optional/required failures, JSON commit failure, truthful terminal counts and exit category, no post-seal native work; full standard/native matrix and actual browser review. Planned `tests/services/test_run_evidence.py`, `tests/cli/test_run_evidence.py`. |
+| B4 | Real RunService/CLI config-to-acquisition-to-output, all statuses and early/empty/unknown scopes, disabled/terminal-only zero new writes, optional/required failures, JSON commit failure, truthful terminal counts and exit category, no post-seal native work; full standard/native matrix and actual browser review. Planned `tests/services/test_run_evidence.py`, `tests/cli/test_main.py` (detailed B01-B22 mapping below). |
 
 Apply R1/R4/R7 to bounded output, independent budgets and cumulative
 accounting; R2/R3/R5 to preserved native admission plus actual filesystem
@@ -1898,3 +1898,96 @@ no implementation code/tests/CI/ledger status edits. No test pass
 claimed for planned cases. Proceed to P5 final preflight review
 only; do not start test-first implementation without separate
 explicit approval.
+
+
+## P5 cumulative review-fix checkpoint
+
+2026-12-10. Revalidated the actual accepted source, Q1-Q11, ADR0022/
+0028/0029, H1-H12/RH01-RH11, prior feasibility logs, capture inventory
+and Gate 3F2/5/5E/6/4L/4P/4Q. Compared the tested M9.1 revision
+ac50dae37e6cc1c2fcbecccd13d62fb2b20e3b62 to the P4 closure using
+untruncated recursive trees: only 11 Markdown paths changed or added,
+414 to 415 blobs. All source, tests, capture records, CI and reference
+fixtures were identical before the present correction. Prior actual
+19-job M9.1 success remains baseline proof. Re-read the six actual
+revised permission probe logs: 148 + 148 + 143 + 143 + 197 + 197 = 976
+overlapping assertions, exact OS/Python versions verified. The original
+and alternative macOS workflow step bodies are identical; only the
+matrix label changed. Audit branch restored tree verified. No M9.2
+implementation pass, actual browser conformance or production deployment
+claim follows. Earlier synthetic local observations are retained as
+historical limited proof, not rerun here.
+
+### Corrections from first cumulative review
+
+- Align the synthetic grouped check-9.csv category with the accepted
+  M9.1 encoder: fixed untagged outside_tolerance, not a tagged text
+  value. Only those two category cells change; actual raw keys and
+  numeric fields retain the exact existing tags, totals and order.
+  The other allowed categories are source_only, target_only and
+  null_mismatch. The valid category is not a failure unit. Metadata
+  is fixed/validated, not raw authored text. No encoding-version,
+  visual HTML, comparison semantics or approved privacy policy change.
+  B03/B04/RH10 must compare generated actual bytes to the canonical
+  independent fixture oracle and reject untagged raw data values.
+- H6 warning means diagnostic severity/presentation of optional
+  unavailable/failed evidence, not a sixth writer status. The exact
+  five-state closed enum and coverage enum are authoritative; preserve
+  accessible visible warning and actionable reason.
+- Active B1-B4 umbrella test anchors now align with B01-B22 and the
+  existing CLI test module. M9.1 historical planned A rows are not
+  actual test names; its acceptance mapping remains authoritative.
+  Compiled Gate 1 remains unchanged; Gate 5/5E governs the v2 snapshot.
+- Before any eligible evidence file, validate the one shared
+  structural projection against the sealed outcome using the existing
+  semantic/provenance validation. A correctly suppressed unknown
+  scope is valid and may support a structural report; no CSV from
+  unknown scope. An unexpected structural validation fault is
+  required snapshot failure, with no new evidence file or unsafe
+  rendering, no mutation of the primary outcome. No independent
+  projection from unvalidated raw data. Retain actual optional/required
+  per-writer diagnostics where their independent outcome is established.
+- Full-batch preflight distinction for Gate 5E: a missing/unavailable/
+  malformed retained detail is classified at the service/retention
+  boundary before constructing the writer batch (unavailable/
+  invalid_detail where appropriate). A malformed direct writer
+  request or a structurally invalid entry in a proposed eligible
+  batch must fail that entire affected batch before any file is
+  written, even if the invalid entry is later in order. Do not admit
+  a malformed subset or re-truncate to make a writer succeed.
+  Independently valid writer groups may continue only per the
+  approved Q4/Q11 independent requiredness and namespace rules.
+  Add explicit B04/B12-B14/B16/B20 negative variants for empty/
+  malformed direct requests, late malformed entry and invalid
+  projection, preserving old/foreign output; no header-only file.
+- If required JSON commit fails or final receipt proof is lost, there
+  is no authoritative current evidence bundle. Terminal must distinguish
+  the attempted publication outcome from committed current evidence:
+  no current snapshot, evidence batch not committed (when applicable),
+  actual safe failure and confirmed/uncertain owned cleanup facts.
+  Never advertise a current ref or committed exported count for a
+  removed/unverified file; no retroactive comparison mutation or
+  HTML rewrite. An individual successful local write is not the
+  same as a committed invocation. Revalidate exact final v2 candidate
+  and verified receipts before JSON replacement. B17/B20/B21 cover
+  both successful local writes followed by failed JSON and uncertain
+  cleanup. Preserve successful replacement event semantics under overlap.
+
+The corrected scope is unchanged: explicit opt-in CSV, structural
+HTML/JSON/terminal, ordinary destination permissions, private scratch
+protection, existing comparison and one finalizer; no new security
+or permission-management decision requiring confirmation. The synthetic
+CSV correction is necessary contract alignment, not a change to the
+approved design. External research is in progress through final
+post-correction review: primary documentation and standards revalidated
+for bounded detail/same evaluation, versioned strict output, exact
+encoding, offline/accessibility/escaping, local identity and permission
+inheritance, deployment handoff and remote limitations, safe diagnostics,
+fault/selection testing. Retain existing future owners and all
+material dispositions in the companion. No new dependency or feature.
+Split Decision: Already Split / Follow Existing Split.
+Anti-pattern check: first cumulative review found the above contract
+alignment gaps; corrected within existing owners. Review-fix:
+first review and corrections complete; fresh post-correction cumulative
+readback and final readiness report remain required. Implementation
+and implementation tests are not approved or started.
