@@ -7,6 +7,8 @@ import pytest
 
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.evidence._html_report import _ReportDetail, _report_fragments
+from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services import _run_result_projection as projection
 from tests.services.test_run_result_projection import (
     _outcome,
@@ -38,9 +40,9 @@ class _ReportParser(HTMLParser):
         self.text.append(data)
 
 
-def _render(outcome, details):
-    from recon_core.evidence._html_report import _report_fragments
-
+def _render(
+    outcome: _InvocationOutcome, details: dict[int, _ReportDetail]
+) -> tuple[str, _ReportParser]:
     scope = projection._prepare_structural_scope(outcome)
     view = projection._prepare_report_view(outcome, scope, details)
     html = b"".join(_report_fragments(view)).decode("utf-8")
@@ -52,8 +54,6 @@ def _render(outcome, details):
 @pytest.mark.regression_capture("local-evidence-report-structure")
 @pytest.mark.parametrize("scope_kind", ("known_empty", "unknown", "complete"))
 def test_report_preserves_trusted_scope_and_outcomes(scope_kind: str) -> None:
-    from recon_core.evidence._html_report import _ReportDetail
-
     check = _planned("first")
     if scope_kind == "known_empty":
         outcome = _outcome(None, None, known_empty=True)
@@ -95,10 +95,12 @@ def test_report_preserves_trusted_scope_and_outcomes(scope_kind: str) -> None:
     ),
 )
 def test_report_distinguishes_evidence_and_comparison_outcomes(
-    status: str, coverage: str, exported: int | None, reason: str | None, expected: str,
+    status: str,
+    coverage: str,
+    exported: int | None,
+    reason: str | None,
+    expected: str,
 ) -> None:
-    from recon_core.evidence._html_report import _ReportDetail
-
     check = _planned("first")
     actual = _passed(check)
     if status not in ("disabled", "skipped"):
@@ -107,7 +109,10 @@ def test_report_distinguishes_evidence_and_comparison_outcomes(
     outcome = replace(
         outcome,
         evidence_policy=_parse_evidence_policy(
-            {"report": "optional", "failure-details": "disabled" if status == "disabled" else "optional"}
+            {
+                "report": "optional",
+                "failure-details": "disabled" if status == "disabled" else "optional",
+            }
         ),
     )
     # Synthetic projected evidence facts only. Actual receipt validation belongs to B09/B3.
@@ -125,8 +130,6 @@ def test_report_distinguishes_evidence_and_comparison_outcomes(
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
 def test_report_does_not_leak_private_values() -> None:
-    from recon_core.evidence._html_report import _ReportDetail
-
     check = _planned("first")
     outcome = _outcome(_plan(check), _result(_passed(check)))
     outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))

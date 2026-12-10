@@ -46,6 +46,12 @@ from recon_core.config._local_resource_policy import (
     _SettingScope,
 )
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict, DiagnosticSeverity
+from recon_core.evidence._html_report import (
+    _ReportCheck,
+    _ReportContract,
+    _ReportDetail,
+    _ReportView,
+)
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _CleanupStatus,
@@ -418,6 +424,213 @@ def _project_comparison_facts(outcome: _InvocationOutcome) -> dict[int, _Compari
         ):
             projected[ordinal] = facts
     return projected
+
+
+_REPORT_NULL_RULES = {
+    "all_admitted_rows": "All admitted rows counted.",
+    "null_identity_source": "Null grain identity components on the source side.",
+    "null_identity_target": "Null grain identity components on the target side.",
+    "duplicate_non_null_source": "Duplicate non-null source grain groups.",
+    "duplicate_non_null_target": "Duplicate non-null target grain groups.",
+    "non_null_source_exists_in_target": "Non-null source identities checked for target existence.",
+    "non_null_target_exists_in_source": "Non-null target identities checked for source existence.",
+    "group_presence_and_null_classification": "Group presence and NULL classification.",
+    "scalar_both_null_equal_one_null_mismatch": "Both NULL is equal; one NULL is a mismatch.",
+}
+_REPORT_TOLERANCE = {
+    "exact": "Exact comparison; no tolerance applied.",
+    "absolute_explicit": "Resolved explicit absolute tolerance.",
+    "absolute_default": "Default zero absolute tolerance.",
+}
+_REPORT_OMISSIONS = ("policy", "width", "unsupported", "budget", "unknown")
+
+
+def _report_detail_shape(detail: _ReportDetail) -> None:
+    """Validate renderer facts without deciding whether a receipt exists."""
+    _require_snapshot(
+        type(detail) is _ReportDetail
+        and type(detail.status) is str
+        and type(detail.coverage) is str
+        and (detail.reason is None or type(detail.reason) is str)
+        and (detail.total_known is None or type(detail.total_known) is bool)
+        and type(detail.omissions) is tuple
+        and all(type(item) is str for item in detail.omissions)
+        and detail.omissions == tuple(item for item in _REPORT_OMISSIONS if item in detail.omissions)
+    )
+    if detail.status in ("disabled", "skipped"):
+        _require_snapshot(
+            detail.coverage == "not_applicable"
+            and type(detail.exported_records) is int
+            and detail.exported_records == 0
+            and not detail.omissions
+            and detail.total_known is None
+            and (
+                detail.reason is None if detail.status == "disabled"
+                else detail.reason in ("not_executed", "not_failed")
+            )
+        )
+    elif detail.status == "written":
+        _require_snapshot(
+            detail.coverage in ("complete", "truncated", "unknown")
+            and type(detail.exported_records) is int
+            and detail.exported_records > 0
+            and detail.reason in (None, "budget_limited")
+        )
+    else:
+        _require_snapshot(
+            detail.status in ("unavailable", "failed")
+            and detail.coverage == "unknown"
+            and detail.exported_records is None
+            and detail.total_known is None
+            and (
+                detail.reason == "publication_failed" if detail.status == "failed"
+                else detail.reason in ("acquisition_unavailable", "budget_limited", "invalid_detail")
+            )
+        )
+
+
+def _report_diagnostic_text(records: list[DiagnosticDict]) -> tuple[str, ...]:
+    return tuple(
+        f'{record["severity"].capitalize()} · {record["code"]}: {record["message"]}'
+        + (f' {record["hint"]}' if record["hint"] is not None else "")
+        for record in records
+    )
+
+
+def _report_comparison(
+    check: _ProjectedCheck, facts: _ComparisonFacts | None
+) -> tuple[str, ...]:
+    if not check["executed"]:
+        return ("Comparison not executed; effective policy not applied.",)
+    if facts is None:
+        return ("Comparison facts not confirmed; effective policy unknown.",)
+    return (
+        "Identity: verified grain; CDC not applied."
+        if facts.identity_kind == "grain" else "Identity: no row identity; CDC not applied.",
+        _REPORT_NULL_RULES.get(facts.null_rule, "NULL rule unknown."),
+        _REPORT_TOLERANCE.get(facts.tolerance_mode or "", "Tolerance not applicable."),
+        *(
+            ("Numeric tolerance evaluated.",) if facts.numeric_tolerance_evaluated is True
+            else ("Numeric tolerance not evaluated on this branch.",)
+            if facts.numeric_tolerance_evaluated is False else ()
+        ),
+        "Grouping applied." if facts.grouping_applied else "Grouping not applied.",
+        "Full admitted scope compared." if facts.full_admitted_scope else "Scope unknown.",
+        "Sampling applied." if facts.sampling_applied else "No sampling applied.",
+        "Window applied." if facts.window_applied else "No incremental window applied.",
+        "Normalization applied." if facts.normalization_applied else "No normalization applied.",
+    )
+
+
+def _report_explanation(check: _ProjectedCheck) -> str:
+    if check["reason_code"] is not None:
+        return check["reason_code"].replace("_", " ").capitalize() + "."
+    return {
+        "pass": "Check passed.",
+        "fail": "Check reported a reconciliation mismatch.",
+        "warn": "Check returned a warning.",
+        "error": "Check returned an error.",
+        "skipped": "Check was skipped.",
+        "blocked": "Check was blocked.",
+        "not_executable": "Check could not execute.",
+    }[check["status"]]
+
+
+def _prepare_report_view(
+    outcome: _InvocationOutcome,
+    scope: _ScopeProjection,
+    details: dict[int, _ReportDetail],
+) -> _ReportView:
+    """Extend the shared scope with renderer-only categorical facts.
+
+    The caller supplies finalized evidence facts, not retained values. The
+    publication owner must establish and revalidate actual receipts before
+    supplying written facts. No public writer calls this seam yet.
+    """
+    _validate_invocation_metadata(outcome, outcome.finished_at)
+    _require_snapshot(_matches_snapshot_type(scope, _ScopeProjection, {}))
+    _validate_structural_scope(scope, outcome)
+    policy = outcome.evidence_policy
+    if type(policy) is not _EvidencePolicy or policy.report is _EvidenceRequirement.DISABLED:
+        raise ValueError("Report policy unavailable or disabled.")
+    facts = _project_comparison_facts(outcome)
+    contracts: list[_ReportContract] = []
+    expected_refs: set[int] = set()
+    for contract in scope["contract_results"] or ():
+        checks: list[_ReportCheck] = []
+        for check in contract["check_results"]:
+            ref = check["check_ref"]
+            expected_refs.add(ref)
+            if ref not in details:
+                raise ValueError("Report evidence facts unavailable.")
+            detail = details[ref]
+            _report_detail_shape(detail)
+            _require_snapshot(
+                (detail.status == "disabled")
+                is (policy.failure_details is _EvidenceRequirement.DISABLED)
+            )
+            if detail.status not in ("disabled", "skipped"):
+                _require_snapshot(check["executed"] is True and check["status"] == "fail")
+            if detail.status == "skipped":
+                _require_snapshot(
+                    (detail.reason == "not_executed" and not check["executed"])
+                    or (detail.reason == "not_failed" and check["executed"]
+                        and check["status"] != "fail")
+                )
+            checks.append(
+                _ReportCheck(
+                    ref=ref,
+                    name=check["name"] or f"Check {ref}",
+                    check_id=check["check_id"],
+                    family=check["check_type"],
+                    status=check["status"],
+                    executed=check["executed"],
+                    explanation=_report_explanation(check),
+                    comparison=_report_comparison(check, facts.get(ref)),
+                    prerequisites=tuple(check["prerequisite_refs"]),
+                    blockers=tuple(check["blocked_by_refs"]),
+                    missing_prerequisites=check["missing_prerequisite_count"],
+                    diagnostics=_report_diagnostic_text(check["diagnostics"]),
+                    detail=detail,
+                )
+            )
+        contracts.append(
+            _ReportContract(
+                ref=contract["contract_ref"],
+                name=contract["contract_name"] or f'Contract {contract["contract_ref"]}',
+                status=contract["status"],
+                checks=tuple(checks),
+                diagnostics=_report_diagnostic_text(contract["diagnostics"]),
+            )
+        )
+    _require_snapshot(
+        type(details) is dict
+        and all(type(ref) is int for ref in details)
+        and set(details) == expected_refs
+    )
+    counts = scope["summary"]
+    return _ReportView(
+        invocation_id=outcome.run_id,
+        project_name=scope["project_name"],
+        finished_at=outcome.finished_at,
+        elapsed_ns=outcome.elapsed_ns,
+        invocation_status=outcome.status.value,
+        primary_exit=outcome.service_result.exit_category.value,
+        primary_code=exit_code_for(outcome.service_result.exit_category),
+        scope_kind=scope["scope"]["kind"],
+        scope_complete=scope["scope"]["complete"],
+        reconciliation=scope["reconciliation_status"],
+        planned=scope["scope"]["planned_check_count"],
+        finalized=scope["scope"]["finalized_check_count"],
+        executed=scope["scope"]["executed_check_count"],
+        summary=tuple(counts.items()) if counts is not None else None,
+        policy_mode=policy.mode.value,
+        report_policy=policy.report.value,
+        detail_policy=policy.failure_details.value,
+        contracts=tuple(contracts),
+        attention_refs=_attention_check_refs(scope),
+        diagnostics=_report_diagnostic_text(scope["diagnostics"]),
+    )
 
 
 def _canonical_name(value: str | None) -> str | None:
