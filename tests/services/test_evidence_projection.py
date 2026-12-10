@@ -10,13 +10,19 @@ import pytest
 from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
 from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
 from recon_core.artifacts.run_result_writer import _ResultDestination
-from recon_core.check_engine.models import CheckStatus
+from recon_core.check_engine.models import CheckReason, CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._failure_csv import _failure_csv_chunks
 from recon_core.evidence._html_report import _ReportDetail
 from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _SummaryUnit
-from recon_core.evidence._retention import _retain_check_detail, _SealedEvidence
+from recon_core.evidence._retention import (
+    _retain_check_detail,
+    _RetainedCheckEvidence,
+    _RetentionReason,
+    _SealedEvidence,
+)
+from recon_core.services import _run_publication as publication
 from recon_core.services import _run_result_projection as projection
 from recon_core.services.results import ExitCategory
 from tests.services.test_run_result_projection import (
@@ -531,3 +537,200 @@ def test_v2_written_omissions_match_typed_retained_values(tmp_path: Path) -> Non
     details[1] = _ReportDetail("written", "complete", 1)
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         _written_candidate(outcome, details, receipts, report_receipt)
+
+
+def _failure_candidate(outcome, details, report_status, *, failed_csv_refs=(), csv_receipts=()):
+    resolve = getattr(publication, "_resolve_evidence_command", None)
+    assert callable(resolve), "Publication command owner is not implemented."
+    command = resolve(outcome, details, report_status=report_status)
+    return projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=details,
+        report_status=report_status,
+        failed_csv_refs=failed_csv_refs,
+        csv_receipts=csv_receipts,
+        command=command,
+    )
+
+
+@pytest.mark.parametrize(
+    ("requirement", "case", "status", "reason", "omissions", "exported"),
+    (
+        ("disabled", "missing", "disabled", None, (), 0),
+        ("optional", "pass", "skipped", "not_failed", (), 0),
+        ("required", "warn", "skipped", "not_failed", (), 0),
+        ("required", "blocked", "skipped", "not_executed", (), 0),
+        ("optional", "missing", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("required", "untrusted", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("optional", "empty", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("required", "budget", "unavailable", "budget_limited", ("budget", "unknown"), None),
+        ("optional", "invalid", "unavailable", "invalid_detail", ("unknown",), None),
+        ("required", "malformed", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("optional", "writer_failed", "failed", "publication_failed", ("unknown",), None),
+        ("required", "writer_failed", "failed", "publication_failed", ("unknown",), None),
+    ),
+)
+def test_evidence_status_and_reason_truth_table(
+    tmp_path, requirement, case, status, reason, omissions, exported
+):
+    check = _planned("first")
+    actual = _passed(check)
+    if case == "warn":
+        actual = replace(actual, status=CheckStatus.WARN)
+    elif case == "blocked":
+        actual = replace(
+            actual, status=CheckStatus.BLOCKED, executed=False, reason_code=CheckReason.PREREQUISITE_MISSING
+        )
+    elif case != "pass":
+        actual = replace(actual, status=CheckStatus.FAIL)
+    category = ExitCategory.CHECK_FAILURE if actual.status is CheckStatus.FAIL else ExitCategory.SUCCESS
+    outcome = _outcome(_plan(check), _result(actual), category=category)
+    policy = _parse_evidence_policy({"failure-details": requirement})
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    sealed = None
+    if case in ("empty", "budget", "invalid"):
+        retention_reason = {
+            "empty": _RetentionReason.UNAVAILABLE,
+            "budget": _RetentionReason.BUDGET_LIMITED,
+            "invalid": _RetentionReason.INVALID_DETAIL,
+        }[case]
+        record = _RetainedCheckEvidence(
+            1,
+            "row_count_diff",
+            _FailureDetail(_OmittedValue.UNKNOWN, (), _EvidenceCoverage.UNKNOWN),
+            0,
+            retention_reason,
+            invocation_id=outcome.run_id,
+        )
+        sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    elif case in ("writer_failed", "malformed", "untrusted"):
+        record = _retain_check_detail(
+            invocation_id=outcome.run_id,
+            check_ref=1,
+            check_type="row_count_diff",
+            key_count=0,
+            detail=_FailureDetail(1, (_SummaryUnit(8, 7, 1),), _EvidenceCoverage.COMPLETE),
+            policy=policy,
+            rows=1,
+            available_bytes=policy.limits.bytes_per_check,
+        )
+        if case == "malformed":
+            record = replace(record, encoded_bytes=1)
+        sealed = _SealedEvidence(
+            "run-" + "f" * 32 if case == "untrusted" else outcome.run_id,
+            policy,
+            (record,),
+        )
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=sealed,
+        result_destination=_ResultDestination(target.root, target.root_identity),
+    )
+    coverage = "not_applicable" if status in ("disabled", "skipped") else "unknown"
+    details = {1: _ReportDetail(status, coverage, exported, reason, omissions)}
+    candidate = _failure_candidate(
+        outcome, details, "disabled", failed_csv_refs=(1,) if case == "writer_failed" else ()
+    )
+    record = candidate["contract_results"][0]["check_results"][0]
+    assert record["status"] == actual.status.value
+    assert record["evidence"] == {
+        "status": status,
+        "coverage": coverage,
+        "exported_records": exported,
+        "omissions": list(omissions),
+        "reason_code": reason,
+        "artifact_ref": None,
+    }
+    assert record["artifact_refs"] == []
+    assert len(candidate["artifact_refs"]) == 1
+    assert candidate["evidence"]["detail_status_counts"] == {**_COUNTS, status: 1}
+    assert candidate["invocation"]["exit_category"] == category.value
+    failed = status in ("unavailable", "failed")
+    assert candidate["command"]["exit_code"] == (
+        3 if failed and requirement == "required" else candidate["invocation"]["exit_code"]
+    )
+    assert len(candidate["command"]["diagnostics"]) == int(failed)
+    if failed:
+        diagnostic = candidate["command"]["diagnostics"][0]
+        assert diagnostic["severity"] == ("error" if requirement == "required" else "warning")
+        assert diagnostic["resource_name"] == "check-1"
+        assert diagnostic["code"] == (
+            "RC_EVIDENCE_DETAIL_UNAVAILABLE"
+            if status == "unavailable"
+            else "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED"
+        )
+        assert diagnostic["path"] is None
+    assert candidate["diagnostics"] == []
+
+
+@pytest.mark.parametrize("category", tuple(ExitCategory))
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("report_status", ("unavailable", "failed"))
+@pytest.mark.parametrize("scope_kind", ("empty", "unknown"))
+def test_v2_report_failure_preserves_primary_and_command_precedence(
+    tmp_path, category, requirement, report_status, scope_kind
+):
+    outcome = _outcome(None, None, known_empty=scope_kind == "empty", category=category)
+    policy = _parse_evidence_policy({"report": requirement, "failure-details": "optional"})
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        result_destination=_ResultDestination(target.root, target.root_identity),
+        configured_report_root=tmp_path / "private-report-root",
+    )
+    candidate = _failure_candidate(outcome, {}, report_status)
+    assert candidate["invocation"]["exit_category"] == category.value
+    expected = (
+        "runtime_error"
+        if requirement == "required" and category in (ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE)
+        else category.value
+    )
+    codes = {"success": 0, "check_failure": 1, "validation_error": 2, "runtime_error": 3,
+             "configuration_error": 4}
+    assert candidate["command"]["exit_category"] == expected
+    assert candidate["command"]["exit_code"] == codes[expected]
+    assert candidate["command"]["diagnostics"] == [
+        {
+            "code": "RC_EVIDENCE_REPORT_UNAVAILABLE" if report_status == "unavailable"
+                    else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+            "severity": "warning" if requirement == "optional" else "error",
+            "message": "Requested report could not be prepared from verified outcome facts."
+                       if report_status == "unavailable" else "Report publication failed.",
+            "resource_type": "html_report",
+            "resource_name": None,
+            "path": None,
+            "line": None,
+            "column": None,
+            "hint": "Inspect the invocation diagnostics locally." if report_status == "unavailable"
+                    else "Inspect the configured report destination and available storage locally.",
+        }
+    ]
+    assert candidate["evidence"]["report_status"] == report_status
+    assert candidate["evidence"]["report_ref"] is None
+    assert candidate["evidence"]["detail_status_counts"] == (
+        _COUNTS if scope_kind == "empty" else None
+    )
+    assert len(candidate["artifact_refs"]) == 1
+    assert "private-" not in json.dumps(candidate, allow_nan=False)
+
+
+def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
+    outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
+    details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    candidate = _failure_candidate(
+        outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts[:1]
+    )
+    assert candidate["evidence"]["detail_status_counts"] == {**_COUNTS, "written": 1, "failed": 1}
+    assert [ref["check_ref"] for ref in candidate["artifact_refs"]] == [None, 1]
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["command"]["exit_code"] == 3
+    assert candidate["command"]["diagnostics"][0]["resource_name"] == "check-2"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(outcome, details, "disabled", csv_receipts=receipts[:1])
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(
+            outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts
+        )
