@@ -9,6 +9,7 @@ from typing import (
     Never,
     TypedDict,
     Union,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -145,7 +146,7 @@ class _CheckExecutionProjection(TypedDict):
     native_controls: _NativeControlsProjection | None
 
 
-class _ProjectedCheck(TypedDict):
+class _ProjectedCheckFields(TypedDict):
     check_ref: int
     check_id: str | None
     name: str | None
@@ -159,26 +160,35 @@ class _ProjectedCheck(TypedDict):
     missing_prerequisite_count: int
     diagnostics: list[DiagnosticDict]
     execution: _CheckExecutionProjection
-    artifact_refs: list[Never]
     sink_refs: list[Never]
 
 
-class _ProjectedContract(TypedDict):
+class _ProjectedCheck(_ProjectedCheckFields):
+    artifact_refs: list[Never]
+
+
+class _ProjectedContractFields(TypedDict):
     contract_ref: int
     contract_id: str | None
     contract_name: str | None
     status: str
-    check_results: list[_ProjectedCheck]
     diagnostics: list[DiagnosticDict]
 
 
-class _ScopeProjection(TypedDict):
+class _ProjectedContract(_ProjectedContractFields):
+    check_results: list[_ProjectedCheck]
+
+
+class _ScopeFields(TypedDict):
     project_name: str | None
     scope: _PublicScope
     reconciliation_status: str | None
     summary: dict[str, int] | None
-    contract_results: list[_ProjectedContract] | None
     diagnostics: list[DiagnosticDict]
+
+
+class _ScopeProjection(_ScopeFields):
+    contract_results: list[_ProjectedContract] | None
 
 
 class _InvocationProjection(TypedDict):
@@ -218,19 +228,104 @@ class _InvocationExecutionProjection(TypedDict):
     physical_enforcement_proven: Literal[False]
 
 
-class _PreparedRunEnvelope(_ScopeProjection):
-    """Private snapshot candidate; not a publication receipt."""
-
+class _RunEnvelopeFields(TypedDict):
     artifact_type: Literal["run_results"]
-    artifact_version: Literal[1]
     recon_version: str
     generated_at: str
     invocation_id: str
     invocation: _InvocationProjection
     execution: _InvocationExecutionProjection
     publication: _PublicationProjection
-    artifact_refs: list[_RunArtifactReference]
     sink_refs: list[Never]
+
+
+class _PreparedRunEnvelope(_ScopeProjection, _RunEnvelopeFields):
+    """Private snapshot candidate; not a publication receipt."""
+
+    artifact_version: Literal[1]
+    artifact_refs: list[_RunArtifactReference]
+
+
+class _V2ArtifactReference(TypedDict):
+    artifact_type: Literal["run_results", "html_report", "failure_details"]
+    artifact_version: Literal[1, 2]
+    root: Literal["target", "report"]
+    path: str
+    invocation_id: str
+    check_ref: int | None
+
+
+_EvidenceStatus = Literal["disabled", "skipped", "unavailable", "written", "failed"]
+_EvidencePolicyValue = Literal["disabled", "optional", "required"]
+
+
+class _V2DetailProjection(TypedDict):
+    status: _EvidenceStatus
+    coverage: Literal["complete", "truncated", "unknown", "not_applicable"]
+    exported_records: int | None
+    omissions: list[Literal["policy", "width", "unsupported", "budget", "unknown"]]
+    reason_code: Literal[
+        "not_executed",
+        "not_failed",
+        "acquisition_unavailable",
+        "budget_limited",
+        "invalid_detail",
+        "publication_failed",
+    ] | None
+    artifact_ref: _V2ArtifactReference | None
+
+
+class _V2Check(_ProjectedCheckFields):
+    artifact_refs: list[_V2ArtifactReference]
+    evidence: _V2DetailProjection
+
+
+class _V2Contract(_ProjectedContractFields):
+    check_results: list[_V2Check]
+
+
+class _V2DetailCounts(TypedDict):
+    disabled: int
+    skipped: int
+    unavailable: int
+    written: int
+    failed: int
+
+
+class _V2Limits(TypedDict):
+    rows_per_check: int
+    rows_per_run: int
+    bytes_per_check: int
+    bytes_per_run: int
+    value_bytes: int
+
+
+class _V2EvidenceProjection(TypedDict):
+    report_policy: _EvidencePolicyValue
+    failure_details_policy: _EvidencePolicyValue
+    report_status: _EvidenceStatus
+    report_ref: _V2ArtifactReference | None
+    detail_status_counts: _V2DetailCounts | None
+    data_classes: list[Literal["keys", "counts", "aggregates", "differences"]]
+    limits: _V2Limits | None
+
+
+class _V2CommandProjection(TypedDict):
+    exit_category: Literal[
+        "success", "check_failure", "validation_error", "runtime_error", "configuration_error"
+    ]
+    exit_code: int
+    diagnostics: list[DiagnosticDict]
+
+
+class _PreparedV2RunEnvelope(_ScopeFields, _RunEnvelopeFields):
+    """Closed v2 candidate, separate from proof of durable publication."""
+
+    artifact_version: Literal[2]
+    contract_results: list[_V2Contract] | None
+    artifact_refs: list[_V2ArtifactReference]
+    evidence: _V2EvidenceProjection
+    command: _V2CommandProjection
 
 
 def _prepare_run_envelope(
@@ -279,6 +374,118 @@ def _prepare_run_envelope(
     }
     _validate_run_envelope(candidate, outcome=outcome)
     return candidate
+
+
+def _prepare_v2_run_envelope(
+    outcome: _InvocationOutcome,
+    *,
+    generated_at: str,
+    details: dict[int, _ReportDetail],
+    report_status: str,
+) -> _PreparedV2RunEnvelope:
+    """Prepare the private v2 candidate from the sealed primary projection.
+
+    This initial boundary handles disabled evidence only. Enabled publication
+    facts require the receipt and command owners before this seam can replace
+    the existing live v1 path.
+    """
+    policy = outcome.evidence_policy
+    _require_snapshot(
+        type(policy) is _EvidencePolicy
+        and policy.report is _EvidenceRequirement.DISABLED
+        and policy.failure_details is _EvidenceRequirement.DISABLED
+        and type(report_status) is str
+        and report_status == "disabled"
+        and type(details) is dict
+        and all(type(ref) is int for ref in details)
+    )
+    primary = _prepare_run_envelope(outcome, generated_at=generated_at)
+    contracts: list[dict[str, object]] | None = None
+    expected_refs: set[int] = set()
+    if primary["contract_results"] is not None:
+        contracts = []
+        for contract in primary["contract_results"]:
+            checks: list[dict[str, object]] = []
+            for check in contract["check_results"]:
+                ref = check["check_ref"]
+                expected_refs.add(ref)
+                detail = details.get(ref)
+                if detail is None:
+                    raise ValueError("Invalid run result snapshot.")
+                _report_detail_shape(detail)
+                _require_snapshot(detail.status == "disabled")
+                checks.append(
+                    {
+                        **check,
+                        "evidence": {
+                            "status": "disabled",
+                            "coverage": "not_applicable",
+                            "exported_records": 0,
+                            "omissions": [],
+                            "reason_code": None,
+                            "artifact_ref": None,
+                        },
+                    }
+                )
+            contracts.append({**contract, "check_results": checks})
+    _require_snapshot(set(details) == expected_refs)
+    counts: _V2DetailCounts | None = None
+    if primary["summary"] is not None:
+        counts = {
+            "disabled": len(expected_refs),
+            "skipped": 0,
+            "unavailable": 0,
+            "written": 0,
+            "failed": 0,
+        }
+    reference: _V2ArtifactReference = {
+        "artifact_type": "run_results",
+        "artifact_version": 2,
+        "root": "target",
+        "path": _RUN_RESULTS_FILENAME,
+        "invocation_id": outcome.run_id,
+        "check_ref": None,
+    }
+    candidate: dict[str, object] = {
+        **primary,
+        "artifact_version": 2,
+        "contract_results": contracts,
+        "artifact_refs": [reference],
+        "evidence": {
+            "report_policy": "disabled",
+            "failure_details_policy": "disabled",
+            "report_status": "disabled",
+            "report_ref": None,
+            "detail_status_counts": counts,
+            "data_classes": [],
+            "limits": None,
+        },
+        "command": {
+            "exit_category": primary["invocation"]["exit_category"],
+            "exit_code": primary["invocation"]["exit_code"],
+            "diagnostics": [],
+        },
+    }
+    _require_snapshot(_matches_snapshot_type(candidate, _PreparedV2RunEnvelope, {}))
+    return cast(_PreparedV2RunEnvelope, candidate)
+
+
+def _validate_v2_run_envelope(
+    candidate: _PreparedV2RunEnvelope,
+    *,
+    outcome: _InvocationOutcome,
+    details: dict[int, _ReportDetail],
+    report_status: str,
+) -> None:
+    """Require exact shape and owner truth, not merely matching JSON types."""
+    _require_snapshot(_matches_snapshot_type(candidate, _PreparedV2RunEnvelope, {}))
+    expected = _prepare_v2_run_envelope(
+        outcome,
+        generated_at=candidate["generated_at"],
+        details=details,
+        report_status=report_status,
+    )
+    _require_snapshot(candidate == expected)
 
 
 def _observed_count(value: int | None) -> int | None:
@@ -1009,7 +1216,7 @@ def _project_native_controls(facts: _CheckResourceFacts | None) -> _NativeContro
 def _matches_snapshot_type(
     value: object, annotation: object, records: dict[object, dict[str, object]]
 ) -> bool:
-    """Check the closed v1 TypedDict shapes; no arbitrary object serialization."""
+    """Check the closed snapshot TypedDict shapes; no arbitrary object serialization."""
     if annotation is int:
         return type(value) is int and value >= 0
     if annotation is str or annotation is bool or annotation is type(None):
