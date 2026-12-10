@@ -25,8 +25,11 @@ from recon_core.adapters._project_binding import (
     _NativeControlFact,
 )
 from recon_core.artifacts._evidence_publication import (
+    _CsvReceipt,
+    _ReportReceipt,
     _ReportReceiptContext,
     _verified_report_references,
+    _verify_snapshot_receipts,
 )
 from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME
 from recon_core.check_engine.models import (
@@ -51,12 +54,14 @@ from recon_core.config._local_resource_policy import (
     _SettingScope,
 )
 from recon_core.diagnostics.models import Diagnostic, DiagnosticDict, DiagnosticSeverity
+from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
 from recon_core.evidence._html_report import (
     _ReportCheck,
     _ReportContract,
     _ReportDetail,
     _ReportView,
 )
+from recon_core.evidence._retention import _SealedEvidence
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _CleanupStatus,
@@ -385,27 +390,44 @@ def _prepare_v2_run_envelope(
     generated_at: str,
     details: dict[int, _ReportDetail],
     report_status: str,
+    csv_receipts: tuple[_CsvReceipt, ...] = (),
+    report_receipt: _ReportReceipt | None = None,
 ) -> _PreparedV2RunEnvelope:
-    """Prepare the private v2 candidate from the sealed primary projection.
+    """Prepare a private candidate, not proof of a durable snapshot commit.
 
-    This initial boundary handles disabled evidence only. Enabled publication
-    facts require the receipt and command owners before this seam can replace
-    the existing live v1 path.
+    This slice supports successful or disabled evidence and non-applicable
+    checks. Failed/unavailable outcomes and command truth follow in B13.
     """
     policy = outcome.evidence_policy
     _require_snapshot(
         type(policy) is _EvidencePolicy
         and policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
-        and policy.report is _EvidenceRequirement.DISABLED
-        and policy.failure_details is _EvidenceRequirement.DISABLED
         and type(report_status) is str
-        and report_status == "disabled"
+        and report_status == (
+            "disabled" if policy.report is _EvidenceRequirement.DISABLED else "written"
+        )
+        and (report_receipt is not None) == (report_status == "written")
         and type(details) is dict
         and all(type(ref) is int for ref in details)
     )
+    assert policy is not None
     primary = _prepare_run_envelope(outcome, generated_at=generated_at)
+    records = {}
+    if policy.failure_details is not _EvidenceRequirement.DISABLED:
+        sealed = outcome.evidence
+        _require_snapshot(
+            type(sealed) is _SealedEvidence
+            and sealed.invocation_id == outcome.run_id
+            and sealed.policy == policy
+        )
+        assert sealed is not None
+        records = {record.check_ref: record for record in _prepare_failure_csv_batch(sealed)}
     contracts: list[dict[str, object]] | None = None
     expected_refs: set[int] = set()
+    written: dict[int, int] = {}
+    encoded_bytes: dict[int, int] = {}
+    csv_refs: list[_V2ArtifactReference] = []
+    status_counts: Counter[str] = Counter()
     if primary["contract_results"] is not None:
         contracts = []
         for contract in primary["contract_results"]:
@@ -417,30 +439,78 @@ def _prepare_v2_run_envelope(
                 if detail is None:
                     raise ValueError("Invalid run result snapshot.")
                 _report_detail_shape(detail)
-                _require_snapshot(detail.status == "disabled")
+                expected_status = (
+                    "disabled"
+                    if policy.failure_details is _EvidenceRequirement.DISABLED
+                    else "written"
+                    if check["executed"] and check["status"] == "fail"
+                    else "skipped"
+                )
+                _require_snapshot(detail.status == expected_status)
+                csv_ref: _V2ArtifactReference | None = None
+                if detail.status == "written":
+                    record = records.get(ref)
+                    _require_snapshot(
+                        record is not None
+                        and record.check_type == check["check_type"]
+                        and detail.exported_records == len(record.detail.units)
+                        and detail.coverage == record.detail.coverage.value
+                    )
+                    assert record is not None and detail.exported_records is not None
+                    written[ref] = detail.exported_records
+                    encoded_bytes[ref] = record.encoded_bytes
+                    csv_ref = {
+                        "artifact_type": "failure_details",
+                        "artifact_version": 1,
+                        "root": "target",
+                        "path": f"evidence/{outcome.run_id}/check-{ref}.csv",
+                        "invocation_id": outcome.run_id,
+                        "check_ref": ref,
+                    }
+                    csv_refs.append(csv_ref)
+                elif detail.status == "skipped":
+                    _require_snapshot(
+                        detail.reason == (
+                            "not_failed" if check["executed"] else "not_executed"
+                        )
+                    )
+                status_counts[detail.status] += 1
                 checks.append(
                     {
                         **check,
+                        "artifact_refs": [csv_ref] if csv_ref is not None else [],
                         "evidence": {
-                            "status": "disabled",
-                            "coverage": "not_applicable",
-                            "exported_records": 0,
-                            "omissions": [],
-                            "reason_code": None,
-                            "artifact_ref": None,
+                            "status": detail.status,
+                            "coverage": detail.coverage,
+                            "exported_records": detail.exported_records,
+                            "omissions": list(detail.omissions),
+                            "reason_code": detail.reason,
+                            "artifact_ref": csv_ref,
                         },
                     }
                 )
             contracts.append({**contract, "check_results": checks})
-    _require_snapshot(set(details) == expected_refs)
+    _require_snapshot(set(details) == expected_refs and set(records) == set(written))
+    try:
+        _verify_snapshot_receipts(
+            outcome.run_id,
+            outcome.result_destination,
+            outcome.configured_report_root,
+            written,
+            encoded_bytes,
+            csv_receipts,
+            report_receipt,
+        )
+    except ValueError:
+        raise ValueError("Invalid run result snapshot.") from None
     counts: _V2DetailCounts | None = None
     if primary["summary"] is not None:
         counts = {
-            "disabled": len(expected_refs),
-            "skipped": 0,
-            "unavailable": 0,
-            "written": 0,
-            "failed": 0,
+            "disabled": status_counts["disabled"],
+            "skipped": status_counts["skipped"],
+            "unavailable": status_counts["unavailable"],
+            "written": status_counts["written"],
+            "failed": status_counts["failed"],
         }
     reference: _V2ArtifactReference = {
         "artifact_type": "run_results",
@@ -450,19 +520,44 @@ def _prepare_v2_run_envelope(
         "invocation_id": outcome.run_id,
         "check_ref": None,
     }
+    report_ref: _V2ArtifactReference | None = None
+    if report_receipt is not None:
+        report_ref = {
+            "artifact_type": "html_report",
+            "artifact_version": 1,
+            "root": "report",
+            "path": f"evidence/{outcome.run_id}/report.html",
+            "invocation_id": outcome.run_id,
+            "check_ref": None,
+        }
+    refs = [reference]
+    if report_ref is not None:
+        refs.append(report_ref)
+    refs.extend(csv_refs)
+    limits: _V2Limits | None = None
+    classes: list[str] = []
+    if policy.failure_details is not _EvidenceRequirement.DISABLED:
+        limits = {
+            "rows_per_check": policy.limits.rows_per_check,
+            "rows_per_run": policy.limits.rows_per_run,
+            "bytes_per_check": policy.limits.bytes_per_check,
+            "bytes_per_run": policy.limits.bytes_per_run,
+            "value_bytes": policy.limits.value_bytes,
+        }
+        classes = [item.value for item in policy.data_classes]
     candidate: dict[str, object] = {
         **primary,
         "artifact_version": 2,
         "contract_results": contracts,
-        "artifact_refs": [reference],
+        "artifact_refs": refs,
         "evidence": {
-            "report_policy": "disabled",
-            "failure_details_policy": "disabled",
-            "report_status": "disabled",
-            "report_ref": None,
+            "report_policy": policy.report.value,
+            "failure_details_policy": policy.failure_details.value,
+            "report_status": report_status,
+            "report_ref": report_ref,
             "detail_status_counts": counts,
-            "data_classes": [],
-            "limits": None,
+            "data_classes": classes,
+            "limits": limits,
         },
         "command": {
             "exit_category": primary["invocation"]["exit_category"],
@@ -480,6 +575,8 @@ def _validate_v2_run_envelope(
     outcome: _InvocationOutcome,
     details: dict[int, _ReportDetail],
     report_status: str,
+    csv_receipts: tuple[_CsvReceipt, ...] = (),
+    report_receipt: _ReportReceipt | None = None,
 ) -> None:
     """Require exact shape and owner truth, not merely matching JSON types."""
     _require_snapshot(_matches_snapshot_type(candidate, _PreparedV2RunEnvelope, {}))
@@ -488,6 +585,8 @@ def _validate_v2_run_envelope(
         generated_at=candidate["generated_at"],
         details=details,
         report_status=report_status,
+        csv_receipts=csv_receipts,
+        report_receipt=report_receipt,
     )
     _require_snapshot(candidate == expected)
 
