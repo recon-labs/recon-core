@@ -1378,3 +1378,296 @@ Split Decision: Follow Existing Split. Anti-pattern check: clear
 within refined design; actual implementation conformance remains
 open. Review-fix: P3 source-informed design refinement and
 representative feasibility complete; P4/P5 reviews remain.
+
+
+## P4 acceptance and regression routing checkpoint
+
+2026-12-10. P4 in progress. P3 detailed candidate and revised six-lane
+feasibility recorded above; P5 cumulative review and explicit
+implementation authorization remain required. The following is a
+test-first acceptance plan, not executed implementation tests.
+Do not write product code or implementation tests until final approval.
+
+### Existing capture inventory and dispositions
+
+Read the six actual capture ledgers at the pinned P3 closure revision
+`28bec4e724e0db7d3741ca12c30fa5df6d0831d2`. All 79 unique records,
+506 current_tests references (484 distinct node strings), and 134
+gate assignments are retained. All referenced test module paths exist
+in the untruncated repository tree. This is an inventory/path audit,
+not fresh pytest collection or marker validation. Existing gate statuses:
+46 covered, 88 deferred, zero pending. Preserve the exact nodes,
+marker IDs, statuses and future rationales. No deferred future feature
+becomes covered merely by running local M9.2 tests. At implementation
+exit compare actual before/after ledger records and execute capture
+validation, orphan/marker and branch-wide advisory checks; do not
+silently remove an assertion or reference.
+
+| Ledger | Rows | Test references |
+| --- | ---: | ---: |
+| adapter-runtime | 38 | 234 |
+| check-engine | 23 | 142 |
+| diagnostics-privacy | 6 | 59 |
+| artifacts | 3 | 29 |
+| cli | 2 | 9 |
+| parser-compiler | 7 | 33 |
+| Total | 79 | 506 |
+
+Each row below is routed to its owning preservation checkpoint(s).
+G1-G8 are local acceptance group labels, not new public gates.
+Exact node names and gate dispositions remain authoritative in
+[the existing capture ledgers](../compatibility/regression-capture/index.yml).
+Every row is mandatory baseline preservation, including indirect
+and deferred future-owner cases. The groups define the added oracle
+where this slice touches the existing invariant; they do not replace
+any baseline tests or authorize a gate status change.
+
+| Group | Required preservation and focused extension |
+| --- | --- |
+| G1 Config/compile/diagnostics | Strict unique-key YAML, safe config diagnostics, existing compile/loader precedence and legacy defaults. Validate the actual evidence setting only in the owning project loader; no new compile behavior or schema. |
+| G2 Check admission and scope | All existing typed shapes, grain/key prerequisite, connection, capability, relation, scan and tolerance decisions; same comparison/status/exit before writer effects. No new query, fallback or admission path. |
+| G3 Acquisition and encoding | A01-A12 private semantic/native/retention/ownership tests, exact original numeric/key failure oracle, one grouped classification, no widened transport or unauthorized classes; CSV byte/shape ledger and H5 owner proof. |
+| G4 Native lifecycle/resources | Existing read-only binding, resource controls, cancellation, native release, scratch security and uncertainty preserved; no persistent writer dependency on scratch ACLs, no retired worker mechanism revived. |
+| G5 Snapshot and scope lifecycle | Existing v1 semantic fixtures, trusted scope/counts/timing/primary exit, reserved target behavior, atomic replacement and ownership-only cleanup; explicit v2 delta and no foreign refs. |
+| G6 Privacy and diagnostics | Existing raw-secret/value canaries and owner-attested diagnostic redaction preserved across CLI, JSON, HTML, CSV classes and logs; new publication codes and receipt metadata isolated from primary. |
+| G7 CLI | Existing command/option/timeout behavior and safe output preserved; terminal summary and final command category reflect actual publication, not altered comparison. |
+| G8 Package/capture guard | Existing export surface, marker/orphan checks, routing metadata and branch-wide advisory retained; add only justified exact path routes and concrete new capture nodes. No fake pending node or new framework. |
+
+| Ledger / capture ID | Existing refs | Gate assignments | Owner / preservation group |
+| --- | ---: | ---: | --- |
+| adapter-runtime / `hidden-bounded-local-fixture-marker-removed` | 3 | 1 | B1/B4 / G2 |
+| adapter-runtime / `duckdb-view-external-scan-guard` | 1 | 1 | B1/B4 / G2 |
+| adapter-runtime / `duckdb-wal-sidecar-scan-guard` | 1 | 1 | B1/B4 / G2 |
+| adapter-runtime / `key-safety-duckdb-relative-path-project-root` | 1 | 1 | B1/B4 / G2 |
+| adapter-runtime / `key-safety-duckdb-identifier-case-metadata` | 3 | 1 | B1/B4 / G2 |
+| adapter-runtime / `key-safety-duckdb-local-database-filename-suffix` | 1 | 1 | B1/B4 / G2 |
+| adapter-runtime / `key-safety-adapter-capability-preflight` | 3 | 1 | B1/B4 / G2 |
+| adapter-runtime / `python-package-import-surface-guard` | 5 | 1 | B1-B4 / G8 |
+| adapter-runtime / `key-safety-duckdb-metadata-open-failure-adapter-diagnostic` | 2 | 2 | B1/B4 / G2 |
+| adapter-runtime / `bounded-scan-docs-no-user-provided-classification` | 1 | 2 | B1/B4 / G2 |
+| adapter-runtime / `duckdb-private-bounded-aggregate-transport` | 8 | 3 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-private-typed-numeric-transport` | 8 | 3 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-private-aggregate-native-domain-guards` | 8 | 2 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-private-bounded-grouped-summary` | 7 | 2 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-private-aggregate-renderer-separation` | 1 | 2 | B2/B4 / G3 |
+| adapter-runtime / `aggregate-native-service-lifecycle` | 6 | 3 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-owned-project-binding` | 20 | 2 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-private-grouped-join-performance` | 13 | 2 | B2/B4 / G3 |
+| adapter-runtime / `local-adaptive-resource-targets` | 26 | 1 | B3/B4 / G4 |
+| adapter-runtime / `local-resource-observation-hierarchy` | 8 | 1 | B3/B4 / G4 |
+| adapter-runtime / `portable-resource-observation-uncertainty` | 6 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-native-resource-control-readback` | 12 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-native-spill-setting-effect` | 1 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-worker-lossless-result-transport` | 6 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-bound-count-result-transport` | 2 | 1 | B2/B4 / G3 |
+| adapter-runtime / `duckdb-worker-control-protocol` | 3 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-worker-process-lifecycle` | 11 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-controlled-owned-session` | 7 | 1 | B3/B4 / G4 |
+| adapter-runtime / `duckdb-worker-bound-session-scope` | 5 | 1 | B3/B4 / G4 |
+| adapter-runtime / `owned-scratch-two-lease-recovery` | 2 | 1 | B3/B4 / G4 |
+| adapter-runtime / `owned-scratch-untrusted-retained` | 4 | 1 | B3/B4 / G4 |
+| adapter-runtime / `owned-scratch-discovery` | 3 | 1 | B3/B4 / G4 |
+| adapter-runtime / `windows-scratch-private-acl` | 11 | 1 | B3/B4 / G4 |
+| adapter-runtime / `scratch-filesystem-scope-evidence` | 2 | 1 | B3/B4 / G4 |
+| adapter-runtime / `scratch-namespace-qualification` | 6 | 1 | B3/B4 / G4 |
+| adapter-runtime / `owned-bounded-key-evidence` | 10 | 2 | B2/B4 / G3 |
+| adapter-runtime / `owned-grouped-evidence-single-evaluation` | 11 | 2 | B2/B4 / G3 |
+| adapter-runtime / `owned-evidence-evaluator-integration` | 6 | 2 | B2/B4 / G3 |
+| check-engine / `key-safety-shape-blocker-precedence` | 2 | 3 | B2/B4 / G2 |
+| check-engine / `duplicate-key-excludes-null-containing-tuples` | 1 | 2 | B2/B4 / G2 |
+| check-engine / `key-safety-empty-grain-keys-shape-blocker` | 2 | 3 | B2/B4 / G2 |
+| check-engine / `key-safety-invalid-relation-diagnostic-precedence` | 2 | 2 | B2/B4 / G2 |
+| check-engine / `key-safety-prerequisites-block-dependent-checks` | 6 | 1 | B2/B4 / G2 |
+| check-engine / `aggregate-admission-typed-plan-boundary` | 6 | 3 | B2/B4 / G2 |
+| check-engine / `aggregate-admission-tolerance-policy` | 14 | 2 | B2/B4 / G2 |
+| check-engine / `aggregate-admission-endpoint-precedence` | 2 | 3 | B2/B4 / G2 |
+| check-engine / `aggregate-core-numeric-comparison` | 7 | 1 | B2/B4 / G3 |
+| check-engine / `aggregate-core-grouped-summary` | 5 | 1 | B2/B4 / G3 |
+| check-engine / `aggregate-core-result-privacy` | 2 | 2 | B2/B4 / G3 |
+| check-engine / `aggregate-runtime-scan-preflight` | 6 | 2 | B2/B4 / G2 |
+| check-engine / `aggregate-runtime-private-routing` | 7 | 2 | B2/B4 / G2 |
+| check-engine / `aggregate-runtime-capability-isolation` | 3 | 2 | B2/B4 / G2 |
+| check-engine / `aggregate-native-service-numeric-semantics` | 5 | 2 | B2/B4 / G2 |
+| check-engine / `aggregate-native-service-group-presence` | 3 | 3 | B2/B4 / G2 |
+| check-engine / `project-binding-check-local-cleanup` | 8 | 3 | B2/B3/B4 / G4 |
+| check-engine / `run-invocation-identity-timing` | 21 | 5 | B2-B4 / G5 |
+| check-engine / `run-loaded-compiled-scope` | 9 | 4 | B2-B4 / G5 |
+| check-engine / `run-aggregate-status-precedence` | 2 | 2 | B2-B4 / G5 |
+| check-engine / `run-preparation-and-diagnostic-identity` | 2 | 4 | B2-B4 / G5 |
+| check-engine / `private-failure-unit-semantics` | 5 | 2 | B2/B4 / G3 |
+| check-engine / `invocation-owned-evidence-handoff` | 22 | 1 | B1/B2/B4 / G3 |
+| diagnostics-privacy / `yaml-diagnostic-redaction` | 3 | 1 | B1/B4 / G1 |
+| diagnostics-privacy / `yaml-profile-and-source-privacy` | 4 | 1 | B1/B4 / G1 |
+| diagnostics-privacy / `aggregate-service-output-privacy` | 4 | 4 | B2-B4 / G6 |
+| diagnostics-privacy / `local-resource-config-strict-validation` | 10 | 2 | B1/B4 / G1 |
+| diagnostics-privacy / `run-result-projection-privacy` | 32 | 2 | B2-B4 / G6 |
+| diagnostics-privacy / `private-evidence-policy-and-encoding` | 6 | 2 | B1/B2/B4 / G3 |
+| artifacts / `compiled-artifact-yaml-loader-diagnostics` | 4 | 1 | B3/B4 / G5 |
+| artifacts / `run-result-publication-lifecycle` | 22 | 1 | B3/B4 / G5 |
+| artifacts / `private-evidence-retention-exhaustion` | 3 | 1 | B2/B3/B4 / G3 |
+| cli / `run-timeout-cli-contract` | 6 | 2 | B4 / G7 |
+| cli / `compile-command-terminal-contract` | 3 | 1 | B4 / G7 |
+| parser-compiler / `yaml-loader-duplicate-key-protection` | 8 | 1 | B1/B4 / G1 |
+| parser-compiler / `compile-diagnostic-render-sql-precedence` | 2 | 1 | B1/B4 / G1 |
+| parser-compiler / `regression-capture-orphan-marker-guard` | 2 | 1 | B1-B4 / G8 |
+| parser-compiler / `regression-capture-decision-advisory-partial-surface-coverage` | 1 | 1 | B1-B4 / G8 |
+| parser-compiler / `regression-capture-decision-advisory-scan-budget-surface` | 1 | 1 | B1-B4 / G8 |
+| parser-compiler / `regression-capture-decision-advisory-metadata-routing` | 16 | 1 | B1-B4 / G8 |
+| parser-compiler / `regression-capture-decision-advisory-branch-wide-mode` | 3 | 1 | B1-B4 / G8 |
+
+### Dimension-expanded acceptance candidate
+
+The nodes below are planned anchors (existing tests remain unchanged
+until authorized test-first work); names are not a claim of collection.
+Extend existing test modules for existing invariants rather than
+duplicating suites. Each new variant uses stable explicit parameter IDs,
+independent expected outcomes and isolated synthetic temporary roots.
+Retain all original A01-A12, v1 and native regression assertions.
+Use actual public service/CLI and real native binding for end-to-end
+cases; injected collaborators exercise negative boundaries, not
+positive proof of native or platform support.
+
+| ID / owning slice | Required variants and independent oracle | Planned test module / node anchor |
+| --- | --- | --- |
+| B01 / B1 | Absent, empty, explicit default, each evidence mode and requirement combination; all class subsets, canonical ordering, exact defaults, min/max accepted integer, invalid null/nonmapping/unknown/duplicates (including merged YAML), bool/float/string/zero/negative/overflow, empty enabled classes, forbidden permission/sink override; actual config loader agrees with private parser; safe error never echoes authored canaries. | tests/config/test_project_config.py::test_project_evidence_policy_contract |
+| B02 / B1/B4 | Default local JSON only, report-only, detail-only, both and terminal-only through actual project context; no extra native calls when disabled, no disabled root inspection, no new durable path/invalidation for terminal-only, invalid config/early stop preserves old output; immutable policy independently sealed when capture unavailable. Compile/parse existing behavior unchanged except accepted project schema. | tests/services/test_evidence_policy_integration.py::test_public_evidence_policy_and_preflight |
+| B03 / B2 | All nine family headers and positional composite keys, trusted arity, exact order/ordinals/encoding version, typed null vs empty/omitted, text formula prefixes/Unicode/quotes/newlines, bool/int/decimal/float signed zero, unsupported/nonfinite/oversize; independent CSV parser and tagged decode oracle, canonical bytes and actual file byte count match retained ledger. No raw keys or column names in header. | tests/evidence/test_failure_csv.py::test_failure_detail_encoding_and_policy |
+| B04 / B2 | Below/exact/over header+record and value width, per-check/run row/byte exhaustion, independent logical/encoded budgets, multiple checks in plan order, no partial/header-only file, malformed arity/record/owner/duplicate/byte mismatch, all omitted units, mixed omitted fields and unknown total; no re-truncation, no extra query, no receipt on mismatch. | tests/evidence/test_failure_csv.py::test_csv_retention_agreement_and_limits |
+| B05 / B2/B4 | Compare actual owner-attested H5 facts for all nine families, explicit vs default zero tolerance, scalar NULL-only and numeric branches, grouped zero-valid/valid numeric groups, grain vs none/CDC not applied, blocked/not executed/invalid/foreign injected result/cleanup failure and diagnostic-only replacement; fixed categorical text only, no raw policy/values or attestation loss/forgery. Report-only works without detail acquisition. | tests/evidence/test_html_report.py::test_attention_and_check_details_share_owner_facts; tests/services/test_run_evidence.py::test_report_uses_confirmed_execution_metadata |
+| B06 / B2 | RH01/RH02 all status combinations, mixed contracts, known empty/unknown/incomplete/foreign/missing/duplicate result, many prerequisite edges and unresolved prerequisites; report counts/status/ordinals/attention and exact structural view agree with JSON/terminal, no invented zero or all-pass. | tests/evidence/test_html_report.py::test_report_preserves_trusted_scope_and_outcomes |
+| B07 / B2 | RH03 disabled/skipped/unavailable/failed/written, complete/truncated/unknown/not_applicable, known/unknown total, field omissions independent of coverage, required/optional and early failure; no final JSON or command success in precommit HTML. | tests/evidence/test_html_report.py::test_report_distinguishes_evidence_and_comparison_outcomes |
+| B08 / B2/B4 | RH04 synthetic independent canaries in row/key/count/aggregate/difference, SQL, relation/column, profile/env, exception/path/diagnostic metadata; per-class allowlist, opt-in and disabled, no raw data/metadata across structural outputs/CLI/logs; exact allowed CSV only, stage/residue contains only already authorized export. | tests/evidence/test_html_report.py::test_report_does_not_leak_private_values; tests/services/test_run_evidence.py::test_public_evidence_privacy_canaries |
+| B09 / B2/B3 | RH05 generated anchors/links only from verified matching receipt; same actual bundle/default siblings link, custom/nested/cross-drive roots text, spaces/Unicode, stale/missing/foreign refs, path/URI/attribute/control injection, bad ordinal or version, redirect and receipt replacement; verify resolved actual destination and DOM href, no arbitrary external/private path. | tests/evidence/test_html_report.py::test_report_renders_only_safe_verified_links |
+| B10 / B2 | RH06/RH08 parse actual generated HTML, stable approved section order and normalized representative DOM, unique IDs, local anchors, no scripts/events/external assets/requests, no duplicate full data view; large plans, long canonical IDs, escape expansion and graph edges; exact fragment occurrence and cumulative UTF-8 bound, failed render on malformed/bound fault not silent truncation. | tests/evidence/test_html_report.py::test_report_is_offline_and_uses_only_projection; test_report_matches_approved_structure; test_report_fragment_byte_bound |
+| B11 / B2/B4 | RH07 semantic landmarks, headings, labels, status text, table scope, native details; actual generated desktop 1280/narrow 390 CSS px browser check, keyboard/focus, contrast, long content, print, empty and error states, no network; normalized structure, no pixel freeze. | tests/evidence/test_html_report.py::test_report_has_accessible_semantic_structure; recorded actual browser review |
+| B12 / B3 | Exact v2 top/nested types and keys, primary v1 field meanings, wrong version/NaN/extra/missing key/wrong bool/int, identity/order/summary/null vs zero, exact limits/classes/status/omission/reason/command fields, typed refs and per-check/run equality, unknown scope no refs; reject foreign or duplicate/missing/reordered receipt; independent literal expected schema and old fixture compatibility. | tests/services/test_evidence_projection.py::test_v2_closed_schema_and_owner_truth |
+| B13 / B3 | Status/reason/count/coverage table, disabled/skipped known zero, unavailable/failed null, written positive count, malformed detail unavailable not attempted, owner-proven budget only, applicable failure vs nonfailed/nonexecuted, known empty vs unknown run, required report for early trusted config errors after valid lifecycle; verify every actual combination without changing primary. | tests/services/test_evidence_projection.py::test_evidence_status_and_reason_truth_table |
+| B14 / B3 | Same actual root/alias and shared bundle, default and custom distinct roots, benign nested/nonexclusive evidence parent, current/prior canonical reserved-bundle conflicts both directions, reserved JSON file collision, root case spelling vs generated case collisions, real existing '..' vs missing-prefix '..', redirect/junction/hardlink and ancestor/identity replacement; full batch preflight before first evidence file, unchanged older bundles, invalid report independent from mandatory target except actual target conflict. | tests/artifacts/test_evidence_publication.py::test_verified_root_and_namespace_conflicts |
+| B15 / B3 | Actual ordinary and restrictive permission inheritance: POSIX umask027/077, group/setgid comparison to ordinary controls, macOS inherited ACL, Windows ordinary/restrictive/shared inherited ACL; assert actual final and stage permissions match control and parent unchanged, no global umask/chmod/chown/ACL policy change; preserve private scratch suites, no privilege-dependent fake pass. | tests/artifacts/test_evidence_publication.py::test_output_uses_destination_permissions |
+| B16 / B3 | Exclusive directory/stage creation, known actual handle/path identity, single-link and final absence check; IO failure at mkdir/open/write/short write/flush/close/verify/rename/replace, one-shot and persistent faults, compound cleanup/identity loss, permission denied and disk-full injection; verify old/foreign files and bytes untouched, failed file unreferenced, uncertainty safe; no retries/copy fallback. | tests/artifacts/test_evidence_publication.py::test_owned_publication_faults_and_cleanup |
+| B17 / B3/B4 | Receipt revalidation before report and JSON; late replaced/missing CSV or bundle, wrong invocation/path/type/count, final JSON failure, report failure with independent successful CSVs and vice versa; same-directory commits across separately mounted roots where actual supported fixture available, EXDEV negative proof, safe text link. Never infer actual cross-drive capability from lexical test. | tests/artifacts/test_evidence_publication.py::test_receipt_revalidation_and_separate_roots; tests/services/test_run_evidence.py::test_json_last_commit_and_evidence_failures |
+| B18 / B3/B4 | Actual subprocess abrupt exit before/after CSV, HTML and JSON replacement; independent concurrent runs using deterministic synchronization points, same target and separate bundle; success/failed overlapping publication and cleanup, actual last-replace result matches one successful invocation, prior bundles preserved; no global lock or hostile-race/power-loss claim. | tests/artifacts/test_evidence_publication.py::test_abrupt_and_overlapping_publication |
+| B19 / B4 | Real native service for all nine families, primary pass/fail/error/warn/blocked/not_executable/skipped, actual configuration and requiredness, report-only/detail-only/both/disabled; comparison oracle and existing native query/attempt counts unchanged except already approved bounded M9.1 acquisition; no post-seal data query, no raw metadata leakage. | tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison |
+| B20 / B4 | Final command table for primary success/check_failure/runtime/validation/configuration and optional/required applicable failures, required JSON preflight/commit/cleanup, no policy on invalid config, known empty/unknown scope, stop before/during/after execution; exact existing primary and publication diagnostic separation, new fixed codes/messages/severity/ordinal/hints, no raw exception. | tests/services/test_run_evidence.py::test_command_precedence_and_publication_diagnostics; tests/cli/test_main.py::test_run_evidence_exit_and_terminal_contract |
+| B21 / B4 | Native resource pressure, cancellation/release/uncertainty, retained prior verified check vs late invalid capture, disabled no extra native query, terminal-only truthful status counts without snapshot, old target/report unchanged, v1 invariant migration only approved v2 delta. | tests/services/test_run_evidence.py::test_stop_resource_and_terminal_only_truth |
+| B22 / B4 | All actual required platform/pin lanes, capture metadata and branch-wide advisory, public package imports and existing tests unchanged, exact source/test/doc tree review, RH11 responsibility audit and actual browser review; no planned node counted as executed, no unexplained required-native skip. | existing CI and native matrix; scripts/check_regression_capture.py and scripts/check_regression_capture_decisions.py; tests/scripts and tests/docs; exit evidence ledger |
+
+Use explicit stable parameter IDs rather than a separate test-runner
+framework. A full cross-product is not necessary where independent
+dimensions have exact pairwise/targeted oracles, but every listed
+positive/negative/fault boundary must have an actual mapped test and
+the primary/requiredness table must be exhaustively covered. Inject
+faults at each owned operation and compound cleanup failure; inspect
+actual remaining filesystem bytes/identity and references independently.
+Actual native/platform tests complement deterministic injections.
+No broad skip, xfail, lowered assertion or permission override to
+make required lanes pass. Any unexecutable required proof is an
+explicit blocker, not a green result.
+
+### Initial implementation responsibility map
+
+Source names below are candidate allowed owners, not authorization to
+create every proposed module. Prefer existing ownership and minimal
+same-scope extraction; choose exact new file names and verify import
+direction during P4 review before P5. Any new path needs capture routing.
+
+| Owner | Allowed / forbidden responsibility |
+| --- | --- |
+| B1 config/project_config.py, existing config/_evidence_policy.py and project context/paths | Integrate strict immutable policy once, safe diagnostic, existing root resolution. No environment policy manager, adapter dependency, extra config version or writer. |
+| B1 services/run.py, _run_lifecycle.py and _evidence_handoff.py | Seal actual policy/destination facts, trusted retained records and private test seam; preserve stop, scope, release and acquisition. No second scheduler, renderer query, raw output or late acquisition. |
+| B2 check_engine/result_metadata.py, execution.py, key_safety.py, aggregate.py; models.py and services/_bound_runner.py | Categorical result attestation at existing validated comparison owner; preserve only known diagnostic replacements and confirmed result identity. No raw policy/data, public constructor/API change, extra query or comparison reevaluation. |
+| B2 evidence/_retention.py and _encoding.py, narrow pure CSV formatter if necessary | Reuse canonical shape/encoding and bounded ledger; validated arity, one record stream, byte agreement. No policy duplication, native access, path IO, comparison inference or unbounded duplicate payload. |
+| B2/B3 services/_run_result_projection.py, pure report formatter under evidence/ | One trusted structural view, report-only categorical facts, exact v2 shape/semantic validation. Formatter uses approved view and fixed link facts only, no arbitrary model dump, filesystem opening, native dependency or re-aggregation. |
+| B3 artifacts/_paths.py, run_result_writer.py, narrow invocation-owned publication collaborator under artifacts/ | Actual path identity, exclusive stage, destination-managed permissions, receipts, owned cleanup and commit. Reuse v1 guard meanings; no adapter scratch dependency, ACL/umask mutation, permission platform, foreign cleanup, global lock or cross-volume copy. |
+| B4 services/_run_publication.py and results.py, existing CLI rendering | Single finalization and command mapping, safe publication diagnostics, truthful terminal status independent of JSON success; no public CLI permission option, mutation of sealed primary or second finalizer. |
+| Tests and existing capture/index/CI owners | Exact B01-B22 and RH01-RH11; extend actual baseline suites, capture concrete reusable cases; no fake test refs or new governance/testing service. |
+
+### Gate and native validation routing
+
+Existing R/T/P/S assignments are not rewritten by P4. Route R1/R4/R7
+to B02/B04/B10/B19/B21 (truthful existing facts, exact budgets, no
+extra scan/work or arbitrary comparison limit); R2/R3/R5 to B14/B15/
+B19/B21 (existing resource/identity/admission and control proof);
+R6 to B16-B18/B21; R8/R9 to B05-B13/B20/B21 (owner-proven
+facts and safe diagnostics, no new optimization promises);
+R10 to B10/B18/B19/B22 (bounded synthetic scale and actual
+matrix, no universal performance guarantee).
+T1/T2/T5/T7/T8 to B03-B05/B19/B21; T3/T4 to B03/B04/B19;
+T6 to B03-B06/B19; T9 to B07/B08/B12/B13/B20; T10 to B22.
+No type widening or collation retrofit in M9.2; preserve M9.5.
+P1-P4 to B14-B21, actual capability not OS label, unknown or
+unavailable operations fail/continue according to existing scope and
+writer requiredness; P5/P6 to B15/B18/B22.
+S1-S7 remain future execution expansion owners M10.8/M13.5/M18;
+B02/B05/B06/B19/B21 preserve current same-context scope and refusal
+semantics, no sampling/remote/cross-system support inferred from
+output roots. S8/M29 remains shared executable conformance owner.
+Gate 1 v2 version and strict shape B12/B13/B22; Gate 3F2 diagnostics
+B01/B08/B20; Gate 5E B12-B18/B20/B21; Gate 6 B02-B09/B12/B19-B21.
+RH01 B06; RH02 B05/B06; RH03 B07/B13/B20; RH04 B08/B20;
+RH05 B09/B14/B17; RH06 B10; RH07 B11; RH08 B10;
+RH09 B12-B18/B20/B21; RH10 B03/B04; RH11 B22 and owner audit.
+Recheck all actual applicable private gates and exact assignment
+dispositions in P4 review, including no orphaned condition.
+
+Current .github/workflows/ci.yml has 3 general, 3 required DuckDB
+semantic and 4 pin lanes; native-resource-compatibility.yml has
+9 platform/pin lanes. Existing native selection explicitly names
+tests/artifacts/test_run_result_writer.py and selects adapters,
+check_engine, services and cli directories. It does not automatically
+select new tests/artifacts/test_evidence_publication.py or tests/evidence.
+During authorized implementation extend the existing native selection
+to include the new platform writer and relevant evidence tests,
+and ensure semantic/version-pin lanes execute the actual needed
+conformance tests (including new pure CSV/report tests where relevant).
+No new parallel workflow or dependency. Verify actual collected node
+IDs in native and standard logs, not just workflow green. Preserve
+older numeric exclusions exactly where the baseline requires them;
+do not introduce unrelated skip/deselection. All 19 jobs and actual
+browser proof remain exit requirements. Separate-volume actual proof
+must report platform/capability limits and not claim universal
+mount support. If a required native proof cannot run, record blocker.
+
+### Workflow scenarios and remaining P4 review
+
+- Given default or terminal-only config and prior evidence, when run
+  completes, then only the authorized current output is written and
+  terminal-only leaves earlier artifacts unchanged.
+- Given explicit detail authorization and a failed check, when the
+  bounded CSV is committed, then exact authorized failure units,
+  coverage and reference agree with comparison without re-query.
+- Given enabled report and mixed blocked/failed/passed checks, when
+  opened offline, then attention and details show verified owner
+  facts, correct prerequisites, useful scope and actual CSV refs,
+  without comparison values or future command success.
+- Given optional/required writer failure, malformed detail or late
+  receipt loss, when finalization completes, then primary outcome
+  unchanged, command/diagnostics follow requiredness, no false ref,
+  and only verified owned unpublished residue is cleaned.
+- Given shared or restrictive deployment permissions and safe
+  configured roots, when output is generated, then ordinary creation
+  rules apply without Recon managing access. Given unsafe path/foreign
+  identity, refusal preserves prior bundles. Existing private scratch
+  remains protected.
+- Given interrupted or overlapping invocations, when examining
+  run_results.json, then it represents a successful actual replacement
+  event and its own evidence, never a partial/stale foreign receipt.
+
+P4 checkpoint: inventory dispositions, 22 planned acceptance anchors,
+RH/R/T/P/S initial routing, responsibility candidate, CI-selection
+gap and workflow scenarios recorded. Remaining: inspect exact gate
+and path-routing coverage against actual proposed source/test names,
+review cross-milestone ownership and planned compatibility/docs
+changes, exact new capture dispositions and cumulative P4 review-fix.
+No current_tests/gate statuses modified and no implementation/test/CI
+code changed. Adaptive research in progress: investigated explicit
+parameterized cases, isolated temporary fixtures and progressive
+fault/compound-failure testing, adopted targeted existing test
+seams and independent artifact inspection, rejected additional
+storage/test framework and power-loss guarantees. Detailed sources
+in companion. No new security/permission-management decision
+awaiting confirmation. Split Decision: Follow Existing Split.
+Anti-pattern check: existing fixtures, owner seams, capture and CI
+reused; native selection gap identified and assigned to B22.
+Review-fix: P4 inventory and candidate matrix checkpoint; P4
+review and P5 final research/design approval remain pending.
