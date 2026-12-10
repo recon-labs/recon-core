@@ -669,7 +669,10 @@ def test_grouped_description_reservation_preserves_exact_transport_boundary(
         else:
             assert result.fused and result.cap == 1 and len(result.candidates) == 1
             expected.extend(
-                [(20 * description_row, 19 * description_row), (12 * candidate_row, 2 * candidate_row)]
+                [
+                    (20 * description_row, 19 * description_row),
+                    (12 * candidate_row, 2 * candidate_row),
+                ]
             )
         assert reservations == expected
     finally:
