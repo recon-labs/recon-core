@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle
+from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
 from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import CheckStatus
@@ -311,9 +311,7 @@ def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = Fals
         path.write_bytes(payload)
         identity = _inspect_regular_artifact(path)
         assert identity is not None
-        receipt_type = getattr(projection, "_ReportReceipt", None)
-        assert receipt_type is not None, "The report receipt boundary is not implemented."
-        report_receipt = receipt_type(report, identity, len(payload))
+        report_receipt = _ReportReceipt(report, identity, len(payload))
     return outcome, details, receipts, report_receipt
 
 
@@ -464,7 +462,22 @@ def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) ->
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize(
-    "variant", ("reordered", "foreign", "missing", "wrong_check_ref", "wrong_root")
+    "variant",
+    (
+        "reordered",
+        "foreign",
+        "missing",
+        "wrong_check_ref",
+        "wrong_root",
+        "wrong_version",
+        "wrong_path",
+        "wrong_limits",
+        "wrong_classes",
+        "wrong_policy",
+        "wrong_report_ref",
+        "wrong_counts",
+        "wrong_status",
+    ),
 )
 def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> None:
     outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
@@ -479,8 +492,24 @@ def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> 
         candidate["contract_results"][0]["check_results"][0]["evidence"]["artifact_ref"] = (
             candidate["artifact_refs"][3]
         )
-    else:
+    elif variant == "wrong_root":
         candidate["artifact_refs"][1]["root"] = "target"
+    elif variant == "wrong_version":
+        candidate["artifact_refs"][2]["artifact_version"] = 2
+    elif variant == "wrong_path":
+        candidate["artifact_refs"][2]["path"] = "../private-path.csv"
+    elif variant == "wrong_limits":
+        candidate["evidence"]["limits"]["rows_per_check"] = 3
+    elif variant == "wrong_classes":
+        candidate["evidence"]["data_classes"].reverse()
+    elif variant == "wrong_policy":
+        candidate["evidence"]["failure_details_policy"] = "optional"
+    elif variant == "wrong_report_ref":
+        candidate["evidence"]["report_ref"] = None
+    elif variant == "wrong_counts":
+        candidate["evidence"]["detail_status_counts"]["written"] = 3
+    else:
+        candidate["evidence"]["report_status"] = "failed"
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection._validate_v2_run_envelope(
             candidate,
