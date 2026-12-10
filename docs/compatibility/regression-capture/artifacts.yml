@@ -111,6 +111,10 @@ captures:
       - tests/evidence/test_html_report.py::test_report_distinguishes_evidence_and_comparison_outcomes
       - tests/evidence/test_html_report.py::test_report_distinguishes_total_knowledge_and_field_omissions
       - tests/services/test_evidence_acquisition.py::test_attention_and_check_details_share_owner_facts
+      - tests/evidence/test_html_report.py::test_report_matches_approved_structure
+      - tests/evidence/test_html_report.py::test_report_is_offline_and_uses_only_projection
+      - tests/evidence/test_html_report.py::test_report_fragment_byte_bound
+      - tests/evidence/test_html_report.py::test_report_rejects_malformed_structure
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred

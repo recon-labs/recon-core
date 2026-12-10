@@ -23,7 +23,8 @@ from recon_core.artifacts._evidence_publication import (
 from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
-from recon_core.evidence._html_report import _report_fragments, _ReportDetail
+from recon_core.evidence import _html_report as report_module
+from recon_core.evidence._html_report import _report_fragments, _ReportDetail, _ReportView
 from recon_core.services import _run_result_projection as projection
 from recon_core.services._run_lifecycle import _InvocationOutcome
 
@@ -36,9 +37,11 @@ class _ReportParser(HTMLParser):
         self.tags: list[str] = []
         self.text: list[str] = []
         self.hrefs: list[str] = []
+        self.attributes: list[tuple[str, str | None]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.tags.append(tag)
+        self.attributes.extend(attrs)
         values = dict(attrs)
         href = values.get("href")
         if href is not None:
@@ -453,3 +456,112 @@ def test_report_rejects_malformed_reference_categories(
     with pytest.raises(ValueError) as exc:
         b"".join(_report_fragments(replace(view, references=references)))
     assert "private-" not in str(exc.value)
+
+
+def _large_report_view(count: int) -> _ReportView:
+    checks = tuple(
+        _planned(f"check_{ref}_" + "long_identifier_" * 40)
+        for ref in range(1, count + 1)
+    )
+    # Use actual canonical planned check IDs, not a fabricated string grammar.
+    checks = tuple(
+        replace(check, prerequisites=tuple(item.check_id for item in checks[max(0, i - 3):i]))
+        for i, check in enumerate(checks)
+    )
+    outcome = _outcome(
+        _plan(*checks),
+        _result(*(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)),
+    )
+    outcome = replace(
+        outcome, evidence_policy=_parse_evidence_policy({"report": "optional"})
+    )
+    return projection._prepare_report_view(
+        outcome,
+        projection._prepare_structural_scope(outcome),
+        {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in range(1, count + 1)},
+    )
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+def test_report_matches_approved_structure() -> None:
+    view = _large_report_view(64)
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    parser = _ReportParser()
+    parser.feed(html)
+    assert parser.sections == ["overview", "attention", "checks", "evidence", "scope"]
+    assert len(parser.ids) == len(set(parser.ids))
+    assert parser.tags.count("details") == 64
+    assert parser.tags.count("summary") == 64
+    assert parser.tags.count("tr") == 130
+    assert all(href[1:] in parser.ids for href in parser.hrefs if href.startswith("#"))
+    assert all(href.startswith("#") for href in parser.hrefs)
+    assert "Check 63</a>" in html
+    assert view.contracts[0].checks[-1].check_id in html
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+def test_report_is_offline_and_uses_only_projection() -> None:
+    view = _large_report_view(1)
+    contract = view.contracts[0]
+    check = contract.checks[0]
+    # Test the pure renderer's escape slots independently of canonical projection.
+    canary = '<script src="https://private.invalid">x</script>&\'é'
+    view = replace(
+        view,
+        contracts=(replace(contract, checks=(replace(check, name=canary),)),),
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    parser = _ReportParser()
+    parser.feed(html)
+    assert canary in parser.text
+    assert "<script" not in html
+    assert not {"script", "iframe", "object", "embed", "img", "link"} & set(parser.tags)
+    assert not any(key.startswith("on") or key == "src" for key, _ in parser.attributes)
+    assert all(href.startswith("#") for href in parser.hrefs)
+    assert "@import" not in html
+    assert "url(" not in html
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.parametrize("count", (1, 64, 256))
+def test_report_fragment_byte_bound(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _large_report_view(count)
+    allowance = report_module._report_byte_allowance(view)
+    assert type(allowance) is int and allowance > 0
+    fragments = tuple(_report_fragments(view))
+    assert 0 < sum(map(len, fragments)) <= allowance
+    assert max(map(len, fragments)) < allowance
+    assert b"".join(fragments) == b"".join(_report_fragments(view))
+    original = report_module._html_fragments
+
+    def oversize(candidate: _ReportView) -> Iterator[str]:
+        yield from original(candidate)
+        yield "x" * (allowance + 1)
+
+    monkeypatch.setattr(report_module, "_html_fragments", oversize)
+    with pytest.raises(ValueError, match="report"):
+        b"".join(_report_fragments(view))
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+@pytest.mark.parametrize("fault", ("duplicate_check", "duplicate_attention", "foreign_edge", "bad_utf8"))
+def test_report_rejects_malformed_structure(fault: str) -> None:
+    view = _large_report_view(2)
+    contract = view.contracts[0]
+    check = contract.checks[0]
+    if fault == "duplicate_check":
+        view = replace(view, contracts=(replace(contract, checks=(check, check)),))
+    elif fault == "duplicate_attention":
+        view = replace(view, attention_refs=(1, 1, 2))
+    elif fault == "foreign_edge":
+        view = replace(
+            view,
+            contracts=(replace(
+                contract, checks=(replace(check, prerequisites=(999,)), contract.checks[1])
+            ),),
+        )
+    else:
+        view = replace(view, project_name="private-canary-\ud800")
+    with pytest.raises(ValueError) as exc:
+        b"".join(_report_fragments(view))
+    assert "private-canary" not in str(exc.value)
