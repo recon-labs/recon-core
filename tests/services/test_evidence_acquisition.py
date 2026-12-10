@@ -1828,9 +1828,9 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
             )
             for ref, check in enumerate(checks, 1)
         }
-        html = b"".join(
-            _report_fragments(_prepare_report_view(outcome, scope, details))
-        ).decode("utf-8")
+        html = b"".join(_report_fragments(_prepare_report_view(outcome, scope, details))).decode(
+            "utf-8"
+        )
         assert "Full admitted scope compared." in html
         assert ".csv" not in html
         if fault == "native_error":
