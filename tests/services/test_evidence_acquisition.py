@@ -672,6 +672,24 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         assert outcome.evidence is not None
         assert tuple(record.check_ref for record in outcome.evidence.records) == (1, 11)
         assert tuple(_project_comparison_facts(outcome)) == (1, 11)
+        scope = _prepare_structural_scope(outcome)
+        view = _prepare_report_view(
+            outcome,
+            scope,
+            {
+                ref: (
+                    _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
+                    if ref in (1, 11)
+                    else _ReportDetail("skipped", "not_applicable", 0, "not_executed")
+                )
+                for ref in range(1, 12)
+            },
+        )
+        html = b"".join(_report_fragments(view)).decode("utf-8")
+        assert html.count("Full admitted scope compared.") == 2
+        assert html.count("Comparison not executed; effective policy not applied.") == 9
+        assert "private-close-canary" not in html
+        assert "RC_ADAPTER_CLOSE_FAILED" in html
         assert all(record.detail.units for record in outcome.evidence.records)
         contracts = {
             contract.contract_name: contract for contract in outcome.run_result.contract_results
@@ -1581,6 +1599,28 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
     assert outcome.scope_facts.complete is True
     assert tuple(_project_comparison_facts(outcome)) == (1, 2, 3, 5)
     assert checks[3]._comparison_facts is None
+    scope = _prepare_structural_scope(outcome)
+    view = _prepare_report_view(
+        outcome,
+        scope,
+        {
+            1: _ReportDetail("skipped", "not_applicable", 0, "not_failed"),
+            2: _ReportDetail("skipped", "not_applicable", 0, "not_failed"),
+            3: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable"),
+            4: _ReportDetail("skipped", "not_applicable", 0, "not_executed"),
+            5: _ReportDetail("unavailable", "unknown", None, "budget_limited"),
+        },
+    )
+    assert view.attention_refs == (3, 4, 5)
+    assert view.contracts[0].checks[3].blockers == (3,)
+    assert view.contracts[0].checks[3].comparison == (
+        "Comparison not executed; effective policy not applied.",
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert "BLOCKED" in html
+    assert 'href="#check-3">Check 3</a>' in html
+    assert "Comparison not executed; effective policy not applied." in html
+    assert "private-canary" not in html
     assert outcome.execution_facts.attempted_check_count == 4
     assert observed == ["duplicate_source_keys"]
     records = outcome.evidence.records
@@ -2038,6 +2078,19 @@ def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
     for fact in facts.values():
         assert fact.tolerance_mode == "absolute_explicit"
         assert fact.numeric_tolerance_evaluated is (not null_only)
+    view = _prepare_report_view(
+        outcome,
+        _prepare_structural_scope(outcome),
+        {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in (1, 2)},
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert html.count("Resolved explicit absolute tolerance.") == 2
+    expected = (
+        "Numeric tolerance not evaluated on this branch."
+        if null_only
+        else "Numeric tolerance evaluated."
+    )
+    assert html.count(expected) == 2
 
 
 @pytest.mark.parametrize(
@@ -2092,6 +2145,20 @@ def test_report_rejects_unconfirmed_comparison_facts(
         assert tuple(facts) == tuple(range(2, 10))
     else:
         assert facts == {}
+    scope = _prepare_structural_scope(outcome)
+    details = {
+        record["check_ref"]: _ReportDetail("disabled", "not_applicable", 0)
+        for contract in scope["contract_results"] or ()
+        for record in contract["check_results"]
+    }
+    view = _prepare_report_view(outcome, scope, details)
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    assert "private-canary" not in html
+    assert html.count("Full admitted scope compared.") == len(facts)
+    if view.contracts:
+        assert "Comparison facts not confirmed; effective policy unknown." in html
+    else:
+        assert "Check records unavailable." in html
 
 
 @pytest.mark.regression_capture("local-evidence-report-structure")

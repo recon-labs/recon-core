@@ -513,9 +513,11 @@ def _report_comparison(check: _ProjectedCheck, facts: _ComparisonFacts | None) -
         _REPORT_NULL_RULES.get(facts.null_rule, "NULL rule unknown."),
         _REPORT_TOLERANCE.get(facts.tolerance_mode or "", "Tolerance not applicable."),
         *(
-            ("Numeric tolerance evaluated.",) if facts.numeric_tolerance_evaluated is True
+            ("Numeric tolerance evaluated.",)
+            if facts.numeric_tolerance_evaluated is True
             else ("Numeric tolerance not evaluated on this branch.",)
-            if facts.numeric_tolerance_evaluated is False else ()
+            if facts.numeric_tolerance_evaluated is False
+            else ()
         ),
         "Grouping applied." if facts.grouping_applied else "Grouping not applied.",
         "Full admitted scope compared." if facts.full_admitted_scope else "Scope unknown.",
@@ -619,8 +621,11 @@ def _prepare_report_view(
             if detail.status == "skipped":
                 _require_snapshot(
                     (detail.reason == "not_executed" and not check["executed"])
-                    or (detail.reason == "not_failed" and check["executed"]
-                        and check["status"] != "fail")
+                    or (
+                        detail.reason == "not_failed"
+                        and check["executed"]
+                        and check["status"] != "fail"
+                    )
                 )
             checks.append(
                 _ReportCheck(
@@ -642,7 +647,7 @@ def _prepare_report_view(
         contracts.append(
             _ReportContract(
                 ref=contract["contract_ref"],
-                name=contract["contract_name"] or f'Contract {contract["contract_ref"]}',
+                name=contract["contract_name"] or f"Contract {contract['contract_ref']}",
                 status=contract["status"],
                 checks=tuple(checks),
                 diagnostics=_report_diagnostic_text(contract["diagnostics"]),

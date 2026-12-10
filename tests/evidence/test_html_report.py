@@ -4,7 +4,6 @@ from dataclasses import replace
 from html.parser import HTMLParser
 
 import pytest
-
 from tests.services.test_run_result_projection import (
     _outcome,
     _passed,
