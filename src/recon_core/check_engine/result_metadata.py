@@ -46,7 +46,10 @@ def _attest_comparison(
         return result
     family = result.check_type
     if family == "row_count_diff":
-        if tolerance_mode is not _ComparisonTolerance.EXACT or numeric_tolerance_evaluated is not None:
+        if (
+            tolerance_mode is not _ComparisonTolerance.EXACT
+            or numeric_tolerance_evaluated is not None
+        ):
             return result
         identity, null_rule = "none", "all_admitted_rows"
     elif family in _KEY_NULL_RULES:
@@ -55,9 +58,9 @@ def _attest_comparison(
         identity, null_rule = "grain", _KEY_NULL_RULES[family]
     elif family in ("sum_diff", "grouped_aggregate_diff"):
         if (
-            tolerance_mode not in (
-                _ComparisonTolerance.ABSOLUTE_EXPLICIT, _ComparisonTolerance.ABSOLUTE_DEFAULT
-            )
+            type(tolerance_mode) is not _ComparisonTolerance
+            or tolerance_mode
+            not in (_ComparisonTolerance.ABSOLUTE_EXPLICIT, _ComparisonTolerance.ABSOLUTE_DEFAULT)
             or type(numeric_tolerance_evaluated) is not bool
         ):
             return result

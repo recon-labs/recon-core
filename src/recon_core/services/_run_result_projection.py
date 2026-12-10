@@ -28,9 +28,9 @@ from recon_core.check_engine.models import (
     CheckReason,
     CheckResult,
     CheckStatus,
-    _ComparisonFacts,
     RunResult,
     RunStatus,
+    _ComparisonFacts,
 )
 from recon_core.compiler.ids import (
     build_check_id,
@@ -39,7 +39,7 @@ from recon_core.compiler.ids import (
     is_valid_stable_id_part,
 )
 from recon_core.compiler.models import AdapterCapability, CompiledCheckType
-from recon_core.config._evidence_policy import _EvidenceRequirement
+from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
 from recon_core.config._local_resource_policy import (
     _ResourceSettingFact,
     _SettingMode,
@@ -358,7 +358,7 @@ def _project_comparison_facts(outcome: _InvocationOutcome) -> dict[int, _Compari
     """Report-private extension of the existing trusted structural scope."""
     policy, result, plan = outcome.evidence_policy, outcome.run_result, outcome.plan
     if (
-        policy is None
+        type(policy) is not _EvidencePolicy
         or policy.report is _EvidenceRequirement.DISABLED
         or outcome.scope_facts.complete is not True
         or type(result) is not RunResult
@@ -375,11 +375,15 @@ def _project_comparison_facts(outcome: _InvocationOutcome) -> dict[int, _Compari
     for ordinal, check in enumerate(
         (check for contract in result.contract_results for check in contract.check_results), 1
     ):
+        if type(check) is not CheckResult:
+            continue
         resource = resources.get(check.check_id)
         facts = check._comparison_facts
         if (
             resource is not None
-            and resource.confirmed_comparison_result is check
+            and resource.confirmed_comparison is not None
+            and resource.confirmed_comparison[0] is check
+            and resource.confirmed_comparison[1] is facts
             and resource.admission is _NativeAdmission.VERIFIED
             and resource.cleanup_status is _CleanupStatus.COMPLETED
             and check.executed is True

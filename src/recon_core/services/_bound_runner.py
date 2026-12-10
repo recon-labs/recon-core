@@ -33,7 +33,7 @@ from recon_core.check_engine.execution_support import (
     error_result,
     not_executable_result,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonFacts
 from recon_core.check_engine.result_metadata import _replace_comparison_diagnostics
 from recon_core.check_engine.scan_budget import BOUNDED_LOCAL_SCAN_REQUIRED, SCAN_BUDGET_EXCEEDED
 from recon_core.config._evidence_policy import _EvidencePolicy
@@ -191,6 +191,7 @@ class _ProjectBoundRunner:
             and (self._control is None or self._control.observe() is None)
         ):
             self._evidence_owner.confirm(check, result)
+        comparison = result._comparison_facts
         if (
             self._report_facts_enabled
             and facts.admission is _NativeAdmission.VERIFIED
@@ -201,9 +202,9 @@ class _ProjectBoundRunner:
             and result.contract_name == check.contract_name
             and result.executed is True
             and result.status in (CheckStatus.PASS, CheckStatus.FAIL)
-            and result._comparison_facts is not None
+            and type(comparison) is _ComparisonFacts
         ):
-            self._resource_facts[check.id] = replace(facts, confirmed_comparison_result=result)
+            self._resource_facts[check.id] = replace(facts, confirmed_comparison=(result, comparison))
         return result
 
     def _run_bound_check(

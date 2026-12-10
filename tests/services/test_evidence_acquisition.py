@@ -45,7 +45,10 @@ from recon_core.evidence._retention import _retain_check_detail, _RetentionReaso
 from recon_core.services import RunService
 from recon_core.services._evidence_handoff import _EvidenceHandoff
 from recon_core.services._run_lifecycle import _InvocationOutcome
-from recon_core.services._run_result_projection import _prepare_run_envelope, _project_comparison_facts
+from recon_core.services._run_result_projection import (
+    _prepare_run_envelope,
+    _project_comparison_facts,
+)
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _all_key_safety_checks,

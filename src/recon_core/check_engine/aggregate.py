@@ -61,7 +61,12 @@ from recon_core.check_engine.execution_support import (
     safe_string_attribute,
     same_connection_context,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonTolerance
+from recon_core.check_engine.models import (
+    CheckReason,
+    CheckResult,
+    CheckStatus,
+    _ComparisonTolerance,
+)
 from recon_core.check_engine.result_metadata import (
     _attest_comparison,
     _replace_comparison_diagnostics,
@@ -558,7 +563,9 @@ def _compare_aggregate_result(
         # The successful comparison above already validated these branch facts.
         # No second comparison, query or numeric operation.
         numeric_evaluated = (
-            result.row[5] != 0 if grouped else result.row[0] is not None and result.row[1] is not None
+            result.row[5] != 0
+            if grouped
+            else result.row[0] is not None and result.row[1] is not None
         )
         return _attest_comparison(
             compared,

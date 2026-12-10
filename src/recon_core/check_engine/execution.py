@@ -36,7 +36,12 @@ from recon_core.check_engine.execution_support import (
     same_connection_context,
     strict_int,
 )
-from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus, _ComparisonTolerance
+from recon_core.check_engine.models import (
+    CheckReason,
+    CheckResult,
+    CheckStatus,
+    _ComparisonTolerance,
+)
 from recon_core.check_engine.result_metadata import _attest_comparison, identity_label
 from recon_core.config._evidence_policy import _EvidenceClass
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
