@@ -2677,3 +2677,64 @@ additional permission responsibility. Review-fix: omission/format
 findings corrected and targeted GREEN; remaining cumulative acceptance
 pending. Local checkout unavailable; approved remote CI fallback.
 No main merge, PR, tag, release or new material decision.
+
+## B3 B12/B13 outcome and command truth checkpoint - 2026-12-10
+
+Prior cumulative reference checkpoint c4cf2dff7e65a1b6af5da43f529230177794e702:
+[run 48637133523](https://github.com/recon-labs/recon-core/actions/runs/48637133523),
+job 149476443718 completed GREEN: 1189 passed, 1 skipped (Windows
+junction on Ubuntu), 12 warnings, 148.78s. Format/lint/mypy (131
+source files), capture validation, 73 capture-script tests and
+changed-path advisory passed. Required Windows/platform proof remains B4.
+
+Continued isolated B12 branch from 1f36808bf58a7eda840ca7ea4e8f087fdba2cfbd.
+Test-first commit 14d7fd153a62d892196342751f65d8c51da31cc5:
+[RED run 48638216798](https://github.com/recon-labs/recon-core/actions/runs/48638216798),
+job 149480287605, 52 expected missing command-owner failures, one
+invalid blocked fixture, 208 passed. Initial implementation
+b8a601c653c39436dd9ae5b73b0f73d5d7594665 and
+3b46fe63ea85395297c49d148eadcf527f7490c9:
+run 48638483938, 260 passed, blocked fixture still invalid, format
+corrections required. Fresh review found a replaced owner result could
+alter the final exit category. Test-first provenance regression commit
+1110a2a75889733fd369382e9f7119eff3c25d23,
+[RED run 48638764066](https://github.com/recon-labs/recon-core/actions/runs/48638764066):
+263 passed, intended category-forgery failure and invalid blocked fixture.
+Corrections 0d8e2d13496a23465406ce8abf539b253e66da9f and
+0a88f92ac84bd61afb9345e730498487f7414ebb bind the exact command-owner
+ServiceResult to the sealed invocation and status sequence, following
+existing diagnostic attestation (replacement drops proof).
+Blocked fixture corrected without changing model validation; formatting
+corrected, four additional anchors recorded in existing capture.
+
+Pinned checkpoint 981c5796ec3e7816147f962a45de381fc6ddfec0:
+[GREEN run 48639130167](https://github.com/recon-labs/recon-core/actions/runs/48639130167),
+job 149483547686: 265 projection, report and result publication tests
+passed; all three changed Python files formatted, lint clean, mypy
+131 source files clean, regression capture validation, 73 capture tests
+and changed-path advisory passed. 57 new test cases including 40
+report failure precedence cases, mixed written/failed, owner-proven
+unavailability reasons, 4 command provenance variants. All 558 prior
+regression references retained; 562 total, no gate disposition changes.
+Temporary workflow removed at 7069c0101927d005deca42056622b6291789da35;
+comparison with tested revision confirms only workflow removal.
+Approved renderer, HTML regression tests, design contract and v1
+writer blobs unchanged. Existing live finalizer function remains
+unchanged; new command calculation helper resides in its owner module.
+No extra adapter calls, no permission policy, no new public API.
+
+B12/B13 remain pending complete acceptance and cumulative review.
+Core feature baseline 2bc3e11dec55ee915e49f573c5020f95219f0985 unchanged.
+Continue remaining status dimension coverage and command diagnostic
+ordering/combined failure truth (including actual cleanup uncertainty
+in writer lifecycle), verify report lifecycle gating and shared detail
+fact reuse, cumulative B12/B13 review-fix and full affected validation
+before integration. Actual B14-B18 writer fault/receipt publication
+and B4 CLI/native/platform/browser conformance remain required.
+No partial public v2 publication. Local checkout unavailable; approved
+remote CI fallback. Split Decision: Follow Existing Split.
+Anti-pattern check: clear within validated private checkpoint; finalizer
+owns command decision, projection verifies owner facts, no second live
+publication route. Review-fix: replaced owner category and test fixture
+findings corrected, targeted GREEN; cumulative acceptance pending.
+No new material decision, main merge, PR, tag or release.
