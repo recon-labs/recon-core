@@ -204,7 +204,9 @@ class _ProjectBoundRunner:
             and result.status in (CheckStatus.PASS, CheckStatus.FAIL)
             and type(comparison) is _ComparisonFacts
         ):
-            self._resource_facts[check.id] = replace(facts, confirmed_comparison=(result, comparison))
+            self._resource_facts[check.id] = replace(
+                facts, confirmed_comparison=(result, comparison)
+            )
         return result
 
     def _run_bound_check(

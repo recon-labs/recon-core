@@ -662,9 +662,7 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         with monkeypatch.context() as patch:
             patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
             patch.setattr(_CheckScratch, "cleanup", cleanup)
-            outcome = RunService(start_path=project)._execute_invocation(
-                publication_required=True
-            )
+            outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
         assert outcome.run_result is not None
         assert outcome.scope_facts.complete is True
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
@@ -2064,7 +2062,9 @@ def test_report_rejects_unconfirmed_comparison_facts(
         assert proof is not None
         if mutation == "replaced_proof":
             # Simulate a corrupted private carrier, not a hostile-process security boundary.
-            object.__setattr__(first, "_comparison_facts", replace(proof, null_rule="private-canary"))
+            object.__setattr__(
+                first, "_comparison_facts", replace(proof, null_rule="private-canary")
+            )
             return result
         clone = replace(first)
         if mutation == "copied_proof":
