@@ -132,6 +132,11 @@ No arbitrary physical cap or safety guarantee from managed memory or LIMIT.
 
 ## Publication contract
 
+The [focused M9.2 prework](milestone-9-2-prework.md#p3-design-refinement-and-revised-six-platform-feasibility-conclusion)
+refines the exact writer/status/diagnostic, owner-attested report metadata,
+root conflict, receipt and revised permission design. Its detailed candidate
+remains subject to P4/P5 review and explicit implementation approval.
+
 Existing v1 fields and meanings are defined by ADR 0028. Version 2 retains
 every v1 top-level key and check-record key; its exact deltas are below.
 No other compiled artifact version changes. Strict closed candidate shape,

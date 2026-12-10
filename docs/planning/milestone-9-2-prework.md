@@ -96,8 +96,8 @@ advancing. Planned tests are targets, not executed proof.
 | Step | Objective / expected evidence | Stop condition |
 | --- | --- | --- |
 | P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
-| P2 (earlier private-output feasibility complete; revised permission proof pending) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
-| P3 | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
+| P2 (representative feasibility complete, revised policy validated in P3) | Begin adaptive external discovery across the whole M9.2 scope; inspect prior M8.3/M9 filesystem, identity, ordering and ownership/cleanup feasibility. Preserve historical observations, not the superseded permission policy. Revised destination-managed permission proof, exact root overlap and identity/operation failure cases continue in P3. | Revised publication semantics and required integrity not proven across supported platforms before design lock. |
+| P3 (detailed candidate complete) | Apply and verify the approved destination-managed permission revision below; lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
 
@@ -1073,3 +1073,308 @@ permission management, arbitrary comparison cap and renderer-native
 coupling; H5 provenance and conflict review pending. Review-fix:
 source and contract refinement, no implementation code changed;
 cumulative P3 review remains open.
+
+
+## P3 design refinement and revised six-platform feasibility conclusion
+
+2026-12-10. The following refinements resolve the open design questions
+in the preceding P3 checkpoint, within the existing accepted scope.
+They supersede conflicting candidate wording in that checkpoint, not
+the prior evidence observations or approved Q/H/RH contract. This is
+prework only, not implementation or implementation approval.
+
+### H5: owner-proven categorical report facts
+
+Reviewed actual `check_engine/result_metadata.py`, `execution.py`,
+`key_safety.py`, `aggregate.py`, `runtime.py`, `engine.py`, models,
+`services/_bound_runner.py` and lifecycle. The current identity_label
+merely reads authored payload; that label, raw CheckResult metadata,
+a loaded plan alone or engine class alone does not prove the policy
+was applied. Existing successful bound evaluation is the appropriate
+owner boundary. In particular, key-safety shape validation enforces
+grain identity and matches contract grain keys; aggregate admission
+validates supported SUM shape, no row identity and finite nonnegative
+absolute tolerance or default zero. Scalar comparison bypasses numeric
+tolerance for NULL cases; grouped comparison bypasses it when no valid
+numeric groups exist. Invalid numeric/group result is an error, not
+a trustworthy comparison. Do not label every aggregate failure as
+outside tolerance. No additional query, policy reevaluation, data
+scan or numerical aggregation in presentation.
+
+| Existing executed family | Verified categorical explanation (no actual values or identifiers) |
+| --- | --- |
+| row_count_diff | Exact row-count comparison; no key identity required, all admitted rows counted, no tolerance or normalization applied. |
+| null_source_keys, null_target_keys | Verified grain identity; null-key check on selected side; null identity components are the failure criterion. |
+| duplicate_source_keys, duplicate_target_keys | Verified grain identity; duplicate non-null groups, occurrences compared by existing check rule. |
+| missing_keys, extra_keys | Verified grain identity; non-null identity existence in the appropriate direction, prerequisite blockers remain visible. |
+| sum_diff | Scalar SUM, no row identity, existing NULL comparison semantics. Resolved absolute tolerance or exact default zero; distinguish numeric branch actually evaluated from NULL-only comparison. |
+| grouped_aggregate_diff | Grouped SUM, no grain/CDC row identity, grouping applied (no column names); presence/NULL and numeric classifications remain separate. Resolved absolute tolerance or exact default zero; numeric branch applied only with valid numeric groups. |
+
+Carry a small immutable private categorical fact set at the existing
+successful comparison owner: identity kind (grain/none), comparison
+family, exact/absolute-explicit/absolute-default tolerance mode where
+applicable, numeric tolerance evaluated boolean where applicable,
+the fixed family-specific null rule, and existing full admitted
+scope/no sampling/window/no normalization facts only when proven
+by the admitted supported plan. No authored tolerance magnitude,
+keys, group column names, data counts, raw policy objects, numeric
+operands, results or new public v2 keys. A report-private extension of
+the shared structural view carries only these approved facts, not a
+separate comparison projection. The categorical facts can be rendered
+as fixed safe text using the accepted fixture layout. Unsupported or
+unproven facts display unknown, not a guessed policy; nonexecuted
+checks show not applied and the existing safe blocker/reason. Report
+scope is whole loaded compiled plan where proved, not authored
+freshness or global snapshot.
+
+Implementation owner refinement: a private, constructor-excluded,
+repr/equality/serialization-excluded immutable attestation on the
+existing CheckResult (as with the current owner-authored Diagnostic
+pattern) is the preferred minimal carrier. It contains categories
+only; no raw data and no public constructor/API change. The successful
+row-count, key-safety and aggregate comparison owners attest at
+their existing validated result creation. Aggregate owner records
+whether the numeric branch was actually evaluated from the already
+validated branch, not a second comparison. Explicitly preserve
+attestation across the known diagnostic-only replacements in aggregate
+execution and bound-runner attribution, never arbitrary replace or
+a failed/cleanup-invalidated comparison. Existing project bound runner
+and resource facts confirm actual admission, release and the final
+returned result identity; only consume attestation associated with
+that verified result in the sealed complete scope and trusted default
+collaborator boundary. The private report-only metadata does not
+depend on the failure-detail capture or enable it; no new data owner,
+per-row cost or additional data queries. Prefer existing result metadata
+helper and narrow shared projection; P4 map actual mutation/canary and
+default/report-only/detail-only tests including injected/foreign result,
+malformed identity/tolerance, cleanup failure, blocked/stopped, NULL-only
+scalar, zero-valid grouped, explicit/default-zero policy and numeric
+branch. Constant categorical bookkeeping per successful check is not
+an additional comparison; verify existing performance and signatures.
+
+### Exact destination conflict and preparation decisions
+
+Preserve the required target lifecycle and independent writer policy.
+Only configured enabled destinations enter the evidence batch; target
+is always required in local mode, report root only inspected when
+report is enabled. No new durable activity for terminal-only. No
+directory access-policy qualification or ownership/ACL management.
+
+1. After valid resolved local policy, before any reserved snapshot
+   invalidation or optional namespace mutation, inspect the mandatory
+   target path using the existing no-redirect actual-component checks.
+   If report enabled, inspect its configured root path read-only to
+   the existing prefix and establish its independent feasibility;
+   retain a safe failure fact for an invalid report root instead of
+   making an ordinary optional/required writer fault stop comparison.
+   Check known mutual reserved namespace conflicts before target mutation.
+   No output data or invocation directories created at this step.
+2. Walk original absolute paths and existing components before any
+   lexical collapse or same-root decision. Keep known actual directory
+   identity and observed chain; inspect redirects/reparse points
+   before following any existing component. A verified existing '..'
+   can be handled after observing its preceding real component.
+   A missing suffix with '..' or other unverified alias is not
+   sufficient proof of an evidence root relationship. Do not infer
+   identity from a drive letter or path string. Existing v1 mandatory
+   target preparation stays the authority where there is no verified
+   reserved namespace conflict; revalidate actual target after its
+   ordinary mkdir/invalidation. Unverified optional alias/relation
+   fails the affected evidence writer, not a new general prohibition
+   on authored target paths. Existing required target failures retain
+   the original preflight diagnostic and stop before native execution.
+3. Compare actual root and existing ancestor identities, not just
+   spelling; use normalized generated segments below a verified
+   existing ancestor for missing planned entries, revalidate when
+   created. Same verified root/evidence parent shares one owned
+   invocation directory. Distinct ordinary nested roots are valid,
+   including a root coinciding with another role's non-invocation
+   evidence parent when generated namespaces remain distinct and
+   nonconflicting. A read-only directory role alone is not an
+   exclusive file or invocation namespace. Casefold checks apply to
+   generated reserved entries, not a blanket ban on legitimate
+   configured root spelling. Do not scan historical bundles or
+   discover arbitrary unrelated roots: recognize reserved namespaces
+   within the actual configured roots under consideration.
+4. A configured root at/inside the other's reserved JSON leaf or
+   canonical evidence/run-<32 hex> bundle (current or prior) is a
+   conflict; never create a directory or invalidate a file inside
+   such a known foreign reserved bundle. Test actual ancestor identities
+   as well as generated canonical prefix relationships. A report root
+   conflicting with the mandatory target fails report only, with no
+   report-path mutation and normal required JSON/comparison lifecycle.
+   A verified mandatory target inside a prior/current reserved report
+   bundle cannot be safely prepared: use existing required target
+   preflight failure before native execution, leave prior bundle intact.
+   This is the existing no-foreign-mutation invariant, not a new
+   permission policy. Disabled report root is not inspected to establish
+   conflicts; no guarantee of discovering artifacts in an unrelated
+   or no-longer-configured root. User must configure intended roots.
+5. Verify actual enabled evidence-parent and generated invocation
+   namespace after mandatory target preparation; validate all applicable
+   file candidates, canonical ordinals/paths, structural shapes,
+   duplicate refs, root/parent/leaf conflicts and actual known
+   namespace identity before the first evidence output file. Never
+   adopt a preexisting invocation directory. A malformed candidate is
+   unavailable/invalid_detail (not a write attempt) and cannot yield
+   a CSV receipt; invalid shared batch identity or collision fails
+   the affected writer batch before any files are written in it.
+   Independent valid writer groups may continue under existing
+   requiredness. Runtime IO/serialization failures after preflight
+   may produce a partial set of successful independently committed
+   files, each verified and truthfully described. Do not create
+   an empty CSV bundle; only create applicable invocation directories.
+6. Revalidate observed root, evidence-parent and invocation-directory
+   identity at ownership creation, stage/commit and cleanup. Track
+   observed ancestor chain where needed for known alias/conflict proof;
+   a changed ancestor or unproven path/leaf is a failure, not ownership.
+   Never remove a foreign entry or recursively sweep old bundles.
+   The current required JSON replacement order remains cooperative:
+   no post-replace current-path identity check that converts a
+   successful replacement into a failure merely because another
+   invocation committed afterward. If evidence receipts lose proof
+   before JSON commit, no coherent new snapshot claim. Prior HTML may
+   remain unreferenced on uncertainty; no rewrite. Separate volumes
+   use their own same-directory stages/commits, not cross-volume
+   rename or copy fallback. Safe href grammar remains same actual
+   bundle or verified default siblings; otherwise root-relative text.
+
+The previous proposed check-status table is clarified: a malformed
+retained detail that fails owner/shape/policy validation before an
+actual write is unavailable/invalid_detail, not a writer failure.
+A verified eligible record whose file preflight or write fails is
+failed/publication_failed. Budget reason or omission only when
+owner-proven: key semantic owner establishes capped truncation when
+total exceeds the validated cap and all candidate units retained;
+grouped owner establishes capped truncation when failures exceed cap
+and enough units retained. Retention's explicit budget_limited reason
+is separate from unknown native availability and omitted fields.
+Do not infer budget from a merely unknown coverage or missing capture.
+Preserve exact M9.1 comparison and retention, carrying categorical
+proof of omissions if already available at owner. No new query or
+raw count in public structural output. Unknown/untrusted record
+scope remains null counts, not a guessed unavailable check. A local
+snapshot can only claim written when its required commit occurs;
+a skipped report with enabled policy due to no available local
+publication lifecycle is terminal-only information, not a successful
+local v2 snapshot. Invalid config and pre-context stop have no
+resolved policy; do not invent disabled policies. Earlier sealed
+primary and valid executed-failure facts preserve existing stop
+precedence. No re-acquisition after sealing.
+
+### Exact evidence diagnostic contract
+
+Follow ADR 0016 and existing RC_EVIDENCE_* ownership for report/detail
+rendering and writes, existing RC_RUNTIME_* for mandatory snapshot
+lifecycle. Fixed allowlisted messages and safe actionable hints;
+never interpolate exceptions, paths, data, authored resource names
+or arbitrary user text. New diagnostic objects retain the existing
+nine-key DiagnosticDict; severity warning for optional, error for
+required; path/line/column null. Detail resource_type=failure_details,
+resource_name=check-<verified ordinal>; report resource_type=html_report,
+resource_name=null. The originating event's policy owns severity,
+not comparison severity or writer guess. No warning for disabled,
+skipped or successfully limited evidence.
+
+| Code | Fixed safe message | Fixed safe hint |
+| --- | --- | --- |
+| RC_EVIDENCE_DETAIL_UNAVAILABLE | Requested failure details could not be obtained. | Inspect the check outcome and evidence limits locally. |
+| RC_EVIDENCE_DETAIL_PUBLICATION_FAILED | Failure detail publication failed. | Inspect the configured target, evidence destination and available storage locally. |
+| RC_EVIDENCE_REPORT_UNAVAILABLE | Requested report could not be prepared from verified outcome facts. | Inspect the invocation diagnostics locally. |
+| RC_EVIDENCE_REPORT_PUBLICATION_FAILED | Report publication failed. | Inspect the configured report destination and available storage locally. |
+| RC_EVIDENCE_CLEANUP_UNCERTAIN | Evidence file cleanup could not be confirmed. | Inspect the configured evidence destination locally; do not remove unverified files. |
+
+One primary evidence diagnostic per applicable unavailable/failed
+check or report, plus cleanup uncertainty when observed. No diagnostic
+per raw row or guessed native reason. Preserve primary configuration,
+validation, native and stop diagnostics. Order by loaded-plan check
+ordinal, then report; cleanup uncertainty adjacent to the originating
+writer event where possible. Exact category precedence follows the
+earlier table. Mandatory JSON failure and cleanup diagnostics keep
+existing RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED and
+RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN; target-preflight failure
+retains RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED. A batch-level receipt
+identity loss that prevents final JSON is required snapshot failure,
+not a retroactive rewrite of report/CSV receipt or comparison.
+Terminal adds final JSON/cleanup failure facts, never publishes a
+snapshot claiming them after failed commit. Map the new diagnostic
+codes, fixed wording, resource ordinals, optional/required and
+redaction canaries to Gate 3F2/6, R8/R9, existing diagnostics-privacy
+capture, B3/B4 and RH03/RH04 at P4. No new diagnostic subsystem.
+
+### Revised feasibility conclusion
+
+Original run 48513338587 retained five log-verified successes (779
+assertions). The single-job macOS 26 retry, job 149050316363, also
+ended cancelled, with no step/log evidence (log fetch unavailable).
+Specific cancellation cause is unknown; no assertion result claimed.
+An alternative standard hosted runner label selected for the exact
+unchanged probe, Python 3.12, audit workflow-only commit
+`862d7dc28fe60c3b1dc8b31b029ac7359679fc8b`, produced
+[run 48522116089](https://github.com/recon-labs/recon-core/actions/runs/48522116089),
+job 149067284084: success, actual macOS 26.7.2 arm64, Python 3.12.10,
+image 20261130.0538.1; 197 assertions. Actual ordinary umask027
+0750/0640,077 0700/0600, same group as control, inherited Everyone
+directory/file ACL matches control, no prior parent permission change,
+verified ordinary CSV/HTML/JSON output bytes/identity and replacement,
+exclusive, case/hardlink refusals. Actual runner logs, not the
+floating label, establish equivalence. Six of six selected platform
+lanes now proven for revised ordinary permission primitives, 976
+overlapping assertions, not unique cases. No production writer or
+independent-user/remote storage certification.
+
+Cleanup commit `ba3edee2705907bc4b557b71d5832227410cab8e` restores
+the exact original audit baseline tree
+`f13339fb16d849b0520bc94a781b3fdde03bd7ff`. Untruncated recursive
+tree comparison found only the temporary workflow delta; restored
+branch/tree verified. Retain history for audit; no permanent workflow.
+
+Two local synthetic Linux temporary-directory checks additionally
+passed 19 and 21 assertions respectively (40 observations, not
+distinct production test cases). Observed actual same/different root
+identity, symlink ancestor before '..' normalization, ordinary nested
+root and canonical prior bundle marker, replaced directory identity,
+exclusive existing-file refusal preserving contents. Read-only
+prototype tested same/distinct roots, benign nested evidence-parent,
+current/prior reserved bundle/root conflicts, JSON-leaf conflict,
+verified existing '..' and refusal of redirect or missing-prefix
+'..', no preflight mutation. Actual separate temporary device under
+/dev/shm refused cross-device replace (EXDEV), left source intact,
+and committed an independent same-directory stage successfully.
+Linux 6.18.64 x86_64, Python 3.13.5. Windows different-drive lexical
+case only, no actual cross-drive native test in this probe. Prototype
+does not prove full production identity-alias or concurrent fault
+algorithm. P4 must route representative native root conflict, alias,
+redirect, actual distinct-volume where available, receipt loss,
+concurrent failure, ancestor replacement and unchanged old bundle
+proof to B3/RH05/RH09 and existing carryover; do not count these
+synthetic observations as actual product tests.
+
+### P3 readiness and remaining gates
+
+P3 candidate detailed design is now complete for transition to
+P4 acceptance/capture/BDD and responsibility mapping. The exact
+approved policy remains unchanged, including environment-managed
+output, internal scratch protection, existing primary comparison
+and accepted report hierarchy. Review-fix identified and resolved
+the earlier metadata provenance gap, overbroad root-role conflict
+wording, malformed-detail status ambiguity and missing diagnostic
+definitions; platform workaround completed. These are design
+decisions within approved scope, not implementation proof.
+P4 must fully expand actual test obligations and owner assignments,
+including cross-platform integrity and bounded rendering, and
+preserve all 79 capture rows/506 test references, existing tests,
+R/T/P/S and Gate 3F2/5E/6. P5 cumulative research/review-fix and
+explicit implementation authorization remain required. No claim
+all possible defects absent or readiness for code. Research in
+progress: rechecked actual filesystem identity/path versus lexical
+paths, diagnostic categorization and provenance of run metadata;
+adopt relevant low-cardinality safe diagnostic and owner-proven
+applied-vs-declared principles, reject raw compiled/adapter payloads,
+new security policy, arbitrary path resolver and new dependencies.
+Source-specific evidence retained privately. No new security/
+permission-management decision requiring maintainer confirmation.
+Split Decision: Follow Existing Split. Anti-pattern check: clear
+within refined design; actual implementation conformance remains
+open. Review-fix: P3 source-informed design refinement and
+representative feasibility complete; P4/P5 reviews remain.
