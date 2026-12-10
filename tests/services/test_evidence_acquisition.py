@@ -853,7 +853,7 @@ def test_active_evidence_call_and_grouped_faults(
                 rows = self.native.fetchmany(size)
                 if phase == "malformed_candidate":
                     assert any(row[0] != 0 for row in rows)
-                    return [(*row[:-1], 99) if row[0] != 0 else row for row in rows]
+                    return [(*row[:-3], 99, *row[-2:]) if row[0] != 0 else row for row in rows]
                 if phase == "malformed_summary":
                     assert sum(row[0] == 0 for row in rows) == 1
                     return [row for row in rows if row[0] != 0]
@@ -1778,4 +1778,86 @@ def test_untrusted_collaborator_never_receives_evidence_owner(
     assert "private-canary" not in json.dumps(
         _prepare_run_envelope(outcome, generated_at=outcome.finished_at)
     )
+    assert not (project / "target" / "evidence").exists()
+
+
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+def test_missing_grouped_candidate_preserves_primary_and_discards_detail(
+    project: Path, monkeypatch: pytest.MonkeyPatch, requirement: str
+) -> None:
+    # Independent real mixed-sign groups supplement the existing structural
+    # mismatch fixture. Preserve the primary comparison and all other checks.
+    database = project / "warehouse.duckdb"
+    with _duckdb_module().connect(str(database)) as conn:
+        conn.execute(
+            "insert into qa.source_customers values "
+            "(11,'signed',0),(12,'signed',2),(13,'signed',12),(14,'signed',20)"
+        )
+        conn.execute(
+            "insert into qa.target_customers values "
+            "(11,'signed',10),(12,'signed',10),(13,'signed',4),(14,'signed',10)"
+        )
+    before = database.read_bytes()
+    service = RunService(start_path=project)
+    policy = _parse_evidence_policy({"failure-details": requirement})
+    baseline = service._execute_invocation(evidence_policy=policy)
+    assert baseline.run_result is not None and baseline.evidence is not None
+    assert baseline.evidence.records[-1].check_ref == 9
+    assert len(baseline.evidence.records[-1].detail.units) >= 4
+    reader = binding._OwnedDuckDbSession._verified_reader
+    fetch = binding._ControlledReadCursor.fetchmany
+    settle = _CheckEvidenceBudget.settle_transport
+    active = False
+    discarded = 0
+    charged: list[tuple[int, int | None]] = []
+
+    def trace(
+        session: binding._OwnedDuckDbSession,
+        lease: binding._BindingLease,
+        scope: binding._BindingScope,
+        query: str,
+        *,
+        describe: bool = False,
+    ) -> binding._VerifiedReadConnection:
+        nonlocal active
+        active = (
+            scope.operation == "grouped_aggregate_diff"
+            and query.startswith("with source_aggregate")
+            and "classified as materialized" in query
+        )
+        return reader(session, lease, scope, query, describe=describe)
+
+    def read(cursor: binding._ControlledReadCursor, size: int) -> Any:
+        nonlocal discarded
+        rows = fetch(cursor, size)
+        if active:
+            filtered = [row for row in rows if row[0] != 4 or row[14] != -8]
+            discarded += len(rows) - len(filtered)
+            return filtered
+        return rows
+
+    def record(
+        allocation: _CheckEvidenceBudget, ticket: _TransportReservation, consumed: int | None
+    ) -> None:
+        if active:
+            charged.append((ticket.maximum, consumed))
+        settle(allocation, ticket, consumed)
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", trace)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", read)
+    monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", record)
+    outcome = service._execute_invocation(evidence_policy=policy)
+    assert discarded == 1 and len(charged) == 1 and charged[0][1] is None
+    assert outcome.run_result is not None and outcome.evidence is not None
+    assert outcome.run_result.contract_results == baseline.run_result.contract_results
+    assert outcome.execution_facts == baseline.execution_facts
+    assert outcome.scope_facts.complete is True
+    assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+    records = outcome.evidence.records
+    assert tuple(record.check_ref for record in records) == tuple(range(1, 10))
+    assert all(record.detail.units for record in records[:-1])
+    assert records[-1].detail.units == () and records[-1].encoded_bytes == 0
+    assert records[-1].detail.coverage is _EvidenceCoverage.UNKNOWN
+    assert (project / "warehouse.duckdb").read_bytes() == before
     assert not (project / "target" / "evidence").exists()

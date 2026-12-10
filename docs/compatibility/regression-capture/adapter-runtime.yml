@@ -996,6 +996,10 @@ captures:
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_native_float_boundary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_evidence_refuses_unproven_or_replayed_execution
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_actual_statement_and_partition_caps
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_transport_rejects_missing_signed_candidate
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_projection_metadata_does_not_execute_materialized_data
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_projection_description_rejects_malformed_metadata
+      - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_description_reservation_preserves_exact_transport_boundary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_pinned_grouped_evidence_against_independent_truth
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_malformed_transport_distinguishes_summary_and_detail
     carryover_gates:
@@ -1012,7 +1016,10 @@ captures:
     notes: >
       Derive summary and bounded signed/structural partitions from one native
       classification. Do not independently rerun floating aggregation or
-      change tolerance. Refuse foreign or replayed lease access, and preserve
+      change tolerance. Verify exact signed and structural partition cardinalities
+      before accepting bounded transport; a dropped candidate discards detail
+      and charges the uncertain reservation. Refuse foreign or replayed lease
+      access, and preserve
       the original comparison when acquisition cannot be admitted before
       fused execution.
 
