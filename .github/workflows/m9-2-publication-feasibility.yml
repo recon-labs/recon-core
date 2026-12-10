@@ -1,0 +1,207 @@
+name: M9.2 persistent evidence feasibility
+on:
+  push:
+    branches: [audit/m9-2-publication-feasibility-20261210]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: macos-15
+            python: "3.11"
+          - os: macos-26
+            python: "3.12"
+          - os: windows-2022
+            python: "3.11"
+          - os: windows-2025
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install exact checked-out baseline
+        run: python -m pip install -e .
+      - name: Synthetic persistent evidence candidate
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, stat, subprocess, sys, tempfile
+          from pathlib import Path
+          from uuid import uuid4
+          from recon_core.adapters._resource_scratch import _check_scratch_base, _check_private_scratch, _object_identity
+          from recon_core.artifacts._paths import _inspect_regular_artifact, _matching_artifact_entries
+          from recon_core.artifacts.run_result_writer import _prepare_result_destination, _publish_result
+          print("ENV", platform.platform(), platform.machine(), sys.version, os.getenv("ImageOS"), os.getenv("ImageVersion"))
+          count = 0
+          def check(condition):
+              global count
+              assert condition
+              count += 1
+          def refused(fn):
+              try:
+                  fn()
+              except (OSError, RuntimeError, ValueError):
+                  check(True)
+              else:
+                  raise AssertionError("unexpected admission")
+          def new_private(path):
+              base_id = _check_scratch_base(path.parent)
+              _matching_artifact_entries(path)
+              if os.name == "nt":
+                  from recon_core.adapters._windows_scratch_security import _create_private_directory
+                  _create_private_directory(path)
+              else:
+                  path.mkdir(mode=0o700)
+                  if sys.platform == "darwin":
+                      from recon_core.adapters._darwin_scratch_security import _darwin_no_acl_grants
+                      if not _darwin_no_acl_grants(path, path.lstat()):
+                          subprocess.run(["/bin/chmod", "-N", str(path)], check=True, capture_output=True, timeout=15)
+              ident = _check_private_scratch(path)
+              check(_check_scratch_base(path.parent) == base_id)
+              return ident
+          def file_id(path, fd=None):
+              check(_inspect_regular_artifact(path) is not None)
+              info = path.lstat()
+              if os.name == "nt":
+                  from recon_core.adapters._windows_scratch_security import _verify_private_file
+                  _verify_private_file(path, fd=fd)
+              else:
+                  if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                      raise OSError("file privacy not proven")
+                  if sys.platform == "darwin":
+                      from recon_core.adapters._darwin_scratch_security import _darwin_no_acl_grants
+                      if not _darwin_no_acl_grants(path, info, fd=fd):
+                          raise OSError("file ACL not proven")
+              return _object_identity(path, info, fd=fd)
+          def publish(bundle, bundle_id, name, data):
+              check(_check_private_scratch(bundle) == bundle_id)
+              stage = bundle / (".stage-" + uuid4().hex)
+              final = bundle / name
+              check(_inspect_regular_artifact(final) is None)
+              fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+              with os.fdopen(fd, "wb") as stream:
+                  ident = file_id(stage, stream.fileno()) # BEFORE any content
+                  stream.write(data)
+                  stream.flush()
+                  check(file_id(stage, stream.fileno()) == ident)
+              check(file_id(stage) == ident)
+              check(_check_private_scratch(bundle) == bundle_id)
+              check(_inspect_regular_artifact(final) is None)
+              os.rename(stage, final) # owned empty destination namespace; not a hostile-race guarantee
+              check(file_id(final) == ident)
+              check(final.read_bytes() == data)
+              return ident
+          def remove_known(bundle, bid, path, ident):
+              if _check_private_scratch(bundle) != bid or file_id(path) != ident:
+                  raise OSError("identity lost")
+              path.unlink()
+              check(not path.exists())
+          with tempfile.TemporaryDirectory(dir=Path.cwd().resolve()) as td:
+              base = Path(td).resolve()
+              # Actual inherited ACL controls, empty directory hardened before content.
+              parent = base / "acl-parent"
+              parent.mkdir()
+              if sys.platform == "darwin":
+                  subprocess.run(["chmod","+a","everyone allow list,search,file_inherit,directory_inherit",str(parent)],check=True,capture_output=True,timeout=15)
+                  control=parent/"control"
+                  control.mkdir(mode=0o700)
+                  from recon_core.adapters._darwin_scratch_security import _darwin_no_acl_grants
+                  check(not _darwin_no_acl_grants(control,control.lstat()))
+                  control.rmdir()
+              if os.name == "nt":
+                  subprocess.run(["icacls",str(parent),"/grant","*S-1-1-0:(OI)(CI)RX"],check=True,capture_output=True,timeout=15)
+                  control=parent/"control"
+                  control.mkdir()
+                  from recon_core.adapters._windows_scratch_security import _verify_private_directory
+                  refused(lambda: _verify_private_directory(control))
+                  control.rmdir()
+              protected=parent/("run-"+"a"*32)
+              pid=new_private(protected)
+              publish(protected,pid,"check-1.csv",b"int:12\n")
+              refused(lambda: new_private(protected))
+              print("PASS inherited ACL, exclusive directory, pre/post write privacy")
+              # Same root, distinct root, nested root; each invocation owns only its bundle.
+              for i, mode in enumerate(("same","distinct","nested")):
+                  home=base/mode
+                  home.mkdir()
+                  target=home/"target"
+                  target.mkdir()
+                  report=target if mode=="same" else (home/"reports" if mode=="distinct" else target/"reports")
+                  report.mkdir(exist_ok=True)
+                  target_e=target/"evidence"
+                  report_e=report/"evidence"
+                  target_e.mkdir()
+                  report_e.mkdir(exist_ok=True)
+                  run="run-"+str(i+1)*32
+                  t=target_e/run
+                  r=report_e/run
+                  tid=new_private(t)
+                  rid=tid if t==r else new_private(r)
+                  dest=_prepare_result_destination(target)
+                  ci=publish(t,tid,"check-1.csv",b"text:synthetic\n")
+                  hi=publish(r,rid,"report.html",b"<p>structural</p>\n")
+                  check(not dest.final_path.exists())
+                  _publish_result(dest,{"invocation_id":run,"refs":["check-1.csv","report.html"]})
+                  check(run in dest.final_path.read_text())
+                  # Old immutable bundle survives a subsequent invocation's snapshot.
+                  other=target_e/("run-"+str(i+5)*32)
+                  oid=new_private(other)
+                  publish(other,oid,"check-1.csv",b"int:2\n")
+                  nextdest=_prepare_result_destination(target)
+                  _publish_result(nextdest,{"invocation_id":other.name})
+                  check(file_id(t/"check-1.csv")==ci and file_id(r/"report.html")==hi)
+                  check(other.name in nextdest.final_path.read_text())
+                  # Faulted third invocation: no JSON, only known owned entries removed.
+                  faulty=target_e/("run-"+str(i+8)*32)
+                  fid=new_private(faulty)
+                  f=faulty/"check-1.csv"
+                  fi=publish(faulty,fid,f.name,b"int:3\n")
+                  unrelated=faulty/"unregistered"
+                  unrelated.write_bytes(b"keep")
+                  remove_known(faulty,fid,f,fi)
+                  refused(lambda: faulty.rmdir())
+                  check(unrelated.read_bytes()==b"keep")
+                  check(other.name in nextdest.final_path.read_text())
+                  check((t/"check-1.csv").read_bytes()==b"text:synthetic\n")
+                  # Actual replacement after observed identity: refuse cleanup of foreign entry.
+                  replaced=faulty/"check-2.csv"
+                  oldid=publish(faulty,fid,replaced.name,b"int:4\n")
+                  replaced.rename(faulty/"old")
+                  new_id=publish(faulty,fid,replaced.name,b"int:5\n")
+                  check(oldid!=new_id)
+                  refused(lambda: remove_known(faulty,fid,replaced,oldid))
+                  check(replaced.read_bytes()==b"int:5\n")
+                  # Case variants and hardlinks rejected by existing artifact owner.
+                  refused(lambda: _inspect_regular_artifact(faulty/"CHECK-2.CSV"))
+                  try:
+                      os.link(replaced,faulty/"hardlink")
+                  except OSError as e:
+                      raise AssertionError("hardlink fixture unavailable") from e
+                  refused(lambda: _inspect_regular_artifact(replaced))
+                  (faulty/"hardlink").unlink()
+                  print("PASS roots",mode,"JSON last, old bundle preservation, verified cleanup and foreign replacement, case and link refusal")
+                  # Real abrupt subprocess exit with no new authoritative snapshot.
+                  crash=target_e/("run-"+uuid4().hex)
+                  crashid=new_private(crash)
+                  before=nextdest.final_path.read_bytes()
+                  child="import os,sys; fd=os.open(sys.argv[1],os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600); os.write(fd,b'synthetic'); os.close(fd); os._exit(23)"
+                  result=subprocess.run([sys.executable,"-c",child,str(crash/".stage")],timeout=20)
+                  check(result.returncode==23)
+                  check(nextdest.final_path.read_bytes()==before and (crash/".stage").exists())
+                  check(_check_private_scratch(crash)==crashid)
+                  print("PASS abrupt exit leaves only unreferenced residue")
+              # Existing symlink or junction detection covered by maintained M8.3 suite.
+          print("PROBE_ASSERTIONS", count)
+          PY
