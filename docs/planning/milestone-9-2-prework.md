@@ -73,9 +73,9 @@ No source change has been made in this prework checkpoint.
 
 ## Mandatory adaptive external research
 
-Research status: pending for the focused M9.2 preflight. Prior M9 research
-was considered at P1 but has not been revalidated as sufficient under the
-new universal requirement. P1 remains a completed scope/owner audit, not
+Research status: in progress for the focused M9.2 preflight. P2 verified
+prior native/encoding research relevance and began adaptive discovery;
+see the P2 checkpoint below. The whole-scope research pass is not yet complete. P1 remains a completed scope/owner audit, not
 research completion. Discover relevant external solutions without a fixed
 platform list or predefined topic restriction; investigate useful features,
 engineering patterns, limitations and risks across the actual M9.2 scope,
@@ -93,8 +93,8 @@ advancing. Planned tests are targets, not executed proof.
 
 | Step | Objective / expected evidence | Stop condition |
 | --- | --- | --- |
-| P1 (current) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
-| P2 | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
+| P1 (complete) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
+| P2 (representative feasibility complete) | Start adaptive external discovery across the whole M9.2 scope, evaluate relevant publication/security approaches, and resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
 | P3 | Lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; continue adaptive research of relevant features, usability, formats, architecture and safety, including settled areas and new findings. | Contradiction, unbounded output or unproven privacy/provenance. |
 | P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
 | P5 | Cumulative preflight review-fix; verify required adaptive research is complete and all material findings have dispositions; reconcile docs and companion. Deliver mandatory concise final preflight report, including cumulative research results, actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
@@ -133,7 +133,7 @@ not prove M9.2. P2 must inspect the actual prior coverage and close remaining
 feasibility gaps. A concrete bounded HTML rendering rule and exact v2
 receipt/status schema require P3. No new maintainer product decision has
 been identified at P1; engineering questions remain open. External
-research remains pending under the updated protocol. Do not treat
+research is in progress under the updated protocol. Do not treat
 this as zero open questions or approval readiness.
 
 Split Decision: Already Split / Follow Existing Split.
@@ -268,3 +268,74 @@ external research remains in progress; P3 continues review of exact
 config/CSV/HTML/v2 user-facing design, resource limits and any new
 findings. Existing Q1-Q11 and H1-H12 remain unchanged. No runtime
 source, test, report fixture or public contract implementation changed.
+
+
+### P2 representative feasibility conclusion
+
+The first new run finished five of six green; macOS 15.8.2 arm64,
+Python 3.11.9, image 20261130.0572.1 passed 308 assertions (job
+149002213436). The initial Windows 2022 failure remains an observed
+refusal, not a passing positive case.
+
+Expanded run [48503409065](https://github.com/recon-labs/recon-core/actions/runs/48503409065)
+at `86dad75c879ec61993864efb0c584a09c2c2778d`: six of six jobs
+successful, actual log outputs inspected:
+
+| Platform / Python | Job | Assertions |
+| --- | --- | ---: |
+| Linux 22.04 / 3.11.18 | 149003125227 | 357 |
+| Linux rolling (Ubuntu 26 image) / 3.13.18 | 149003125235 | 357 |
+| macOS 15.8.2 arm64 / 3.11.9 | 149003124838 | 358 |
+| macOS 26.7.2 arm64 / 3.12.10 | 149003125376 | 358 |
+| Windows 2022 build 20348 / 3.11.9 | 149003125251 | 363 |
+| Windows 2025 build 26100 / 3.12.10 | 149003125246 | 374 |
+
+Total 2167 overlapping assertions, not distinct acceptance cases.
+On Windows 2022 the original workspace-root refusal reproduced before
+creation; the synthetic directory ACL included inherited ordinary-user
+file-creation/write-data permission not in the existing ancestor allowlist.
+This explains the reproduced refusal; the initial failure's exact ACL
+was not captured. Windows 2025 workspace passed. Both Windows lanes
+passed the separate system-temp positive fixture and actual parent
+delete-child-grant refusal. Never treat unsafe-root refusal as a failure
+of supported OS compatibility. No automatic fallback to system temp
+in production and no changing existing user/root ACLs; advise the
+user to select a verified configured output root when needed. Do not
+change existing v1 target preflight or native comparison support.
+If a less restrictive safe permission qualification is proposed,
+require explicit scoped evidence and review, not a blanket allowlist
+expansion. The synthetic test changed only its own fixture permissions.
+
+All six expanded lanes passed pre/post-write actual file privacy,
+exclusive ownership, same/distinct/nested roots, existing JSON commit
+last, retention, replacement refusal, case/hardlink safety, owned
+entry cleanup, abrupt exit, concurrent pointer integrity and actual
+serialization-fault cleanup. Existing M8.3 final exact native/standard
+validation covers reserved snapshot redirects, actual Windows junction,
+symlink, observed parent replacement and concurrent result ordering;
+carry those cases forward, do not claim the new probe executed them.
+Candidate evidence-root overlap/alias and reserved namespace-conflict
+logic, cross-volume locator safety and complete ancestor/receipt
+revalidation must be specified in P3, mapped to B3/RH05/RH09 and
+actual platform tests in P4. No universal hostile filesystem race,
+power-loss guarantee, universal path permission guarantee or production
+implementation proof. Concurrency probe shows a matching successful
+pointer, not atomic multi-file commit or combined concurrent-failure
+cleanup proof. Those remain actual implementation acceptance cases.
+
+Temporary audit ref cleanup `5c7416415c5ad183cbc97e5fb6e2189d8d7c4997`
+restores exact baseline tree
+`928b72034fc4584858e141151090b2c78acc41d1`; recursive untruncated
+comparison confirmed only the temporary workflow differed, and restored
+ref/tree verified. No production CI, source, tests or fixture changed.
+
+P2 representative feasibility checkpoint complete; this supersedes
+the earlier pending run status. Research remains in progress, no new
+maintainer product question identified. Proceed to P3 detailed
+configuration, CSV, report and v2/reference/requiredness design with
+the stated remaining cases, then P4 and P5. Not implementation-ready.
+Split Decision: Follow Existing Split. Anti-pattern check: reviewed
+candidate lifecycle preserves one outcome and one commit authority,
+explicit ownership and no recursive cleanup or hidden permission
+fallback. Review-fix: one feasibility correction/expansion, final
+six selected lanes green; cumulative design review remains P5.
