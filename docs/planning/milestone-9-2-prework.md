@@ -2446,3 +2446,66 @@ renderer-side aggregation. Then B07-B11 actual offline report; stop for
 maintainer screenshot approval at 1280 and 390 CSS px before design lock
 or dependent integration. No HTML approval yet. No PR, main merge, tag
 or release.
+
+
+## B2 B06 shared structural scope - validated checkpoint - 2026-12-10
+
+Existing structural projection now prepares and validates the common
+safe scope independently of output destination. Finalizer reads the
+same structural counts and reconciliation status passed into v1 JSON
+preparation, including terminal-only and failed JSON preparation/write.
+Attention is an ordinal index of the same trusted check records. Known
+empty scope retains zero; unavailable/incomplete/foreign/missing or
+duplicate results do not fabricate finalized counts or pass. Structural
+projection failure suppresses unverified counts and returns safe
+diagnostics without writing. Exact supplied structural shape is checked
+before envelope composition; existing closed v1 schema and owner-truth
+validation preserved. No additional queries, dependencies, comparison
+engine or permission-management functionality.
+
+Validation chronology (audit only):
+- e7f1e9bdd57f722e6e6ccacdcc9e011263c3b790, run 48578763065,
+  job 149266370105: eight expected RED failures, 69 deselected.
+- bb303c374fb42230b2234288c46e9ea361deadfa, run 48587713144:
+  849 service/CLI tests passed; two format findings, one lint finding.
+  Mypy and capture validation clean.
+- 7052001e56ff104120bc843060d8a050e78b6475, run 48588254161:
+  one expected review RED for silently overwritten unexpected field,
+  four passed, 83 deselected.
+- 36bf58e8d2108e960e80def784698f17c0007bd9, run
+  [48588476935](https://github.com/recon-labs/recon-core/actions/runs/48588476935),
+  job 149301456074: 854 passed, 12 warnings, 98.51 seconds; all four
+  changed Python files formatted, lint clean, mypy 129 files clean,
+  capture validation and 73 capture-script tests passed, advisory clear.
+  All service and CLI tests executed. No full milestone/platform
+  matrix completion claim.
+
+All six capture ledgers compared against B05: 79 records, 134 gate
+assignments, all 524 prior references preserved; six additional
+references (530 total, five distinct test nodes), no gate status changes.
+Existing regression assertions preserved. Exact seven non-workflow
+tested blobs matched by SHA and changed-path inventory in feature
+commit 96ba7a14af29ee2d5bfc018771840050329f2744, tree 080468fc7607be1c1346c81b3d1f9f93dcd1fac5.
+Audit cleanup 0adebfe2b0899316154668d9bf7517dc56ffeb67 removes only
+temporary workflow and restores that tree.
+
+Review-fix: scoped boundary correction, format/lint fix and full
+same-scope validation complete; no remaining actionable B06 finding
+identified. Split Decision: Follow Existing Split. Anti-pattern check:
+existing structural authority and validation reused; no new aggregation
+or security/permission policy. Local repository checkout unavailable;
+approved remote CI fallback. Actual renderer RH01/RH02 proof and
+receipt integration remain pending.
+
+Next B07-B11: actual generated offline HTML with distinct evidence and
+comparison outcomes, safe structural explanations and verified links,
+bounded fragments, accessibility and visual verification. Use existing
+approved report requirements and reference fixture, not the fixture
+as a substitute for generated output. Local Chromium/Playwright
+capability probe succeeded (Chromium 144.0.7559.96, 390 CSS px, native
+details toggled); no runtime dependency. Exact-revision generated
+HTML screenshots still required, at 1280 and 390 CSS px, with overview,
+attention, expanded details, evidence navigation and failure/blocked
+states. Stop for explicit maintainer approval before design lock or
+dependent integration. No HTML approval yet. No PR, main merge, tag
+or release.
