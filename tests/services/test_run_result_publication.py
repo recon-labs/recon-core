@@ -152,11 +152,13 @@ def test_public_native_run_publishes_matching_outcome(
         (ExitCategory.CONFIGURATION_ERROR, ExitCategory.CONFIGURATION_ERROR),
     ],
 )
+@pytest.mark.parametrize("fault", ("prepare", "write"))
 def test_required_publication_failure_preserves_primary_exit_precedence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     primary: ExitCategory,
     expected: ExitCategory,
+    fault: str,
 ) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path)
@@ -172,7 +174,11 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     def fail_publication(*args: object, **kwargs: object) -> None:
         raise OSError("private writer path and payload")
 
-    monkeypatch.setattr(run_publication_module, "_publish_result", fail_publication)
+    monkeypatch.setattr(
+        run_publication_module,
+        "_prepare_run_envelope" if fault == "prepare" else "_publish_result",
+        fail_publication,
+    )
     result = run_publication_module._finalize_run_publication(
         outcome, generated_at=outcome.finished_at
     )
@@ -192,6 +198,10 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     assert result.message is not None
     assert f"primary: {primary.value}" in result.message
     assert f"command: {expected.value}" in result.message
+    assert (
+        "pass=1, fail=0, warn=0, error=0, skipped=0, blocked=0, not_executable=0"
+        in result.message
+    )
     assert "Run result not written" in result.message
     assert "private writer" not in repr(result.to_dict())
     assert not (tmp_path / "target" / "run_results.json").exists()
@@ -232,7 +242,9 @@ def test_publication_cleanup_uncertainty_is_reported_without_private_error(
 def test_terminal_only_retains_structural_counts_without_writes(tmp_path: Path, matches: bool) -> None:
     database = tmp_path / "warehouse.duckdb"
     _write_duckdb_row_count_tables(
-        _duckdb_module(), database, source_rows=((1,),),
+        _duckdb_module(),
+        database,
+        source_rows=((1,),),
         target_rows=((2,),) if matches else ((2,), (3,)),
     )
     write_duckdb_row_count_run_inputs(tmp_path, database)

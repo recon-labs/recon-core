@@ -35,6 +35,7 @@ from recon_core.services._run_lifecycle import (
     _RunInvocation,
     _RunStage,
 )
+from recon_core.services._run_publication import _finalize_run_publication
 from recon_core.services._run_result_projection import _project_run_scope
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -757,9 +758,10 @@ def test_snapshot_validation_rejects_fabricated_owner_facts(variant: str) -> Non
 
 @pytest.mark.regression_capture("run-loaded-compiled-scope")
 @pytest.mark.regression_capture("run-aggregate-status-precedence")
-def test_shared_structural_view_preserves_all_statuses_and_dependencies() -> None:
-    from recon_core.services._run_publication import _finalize_run_publication
-
+@pytest.mark.parametrize("mixed_contracts", (False, True))
+def test_shared_structural_view_preserves_all_statuses_and_dependencies(
+    mixed_contracts: bool,
+) -> None:
     first = _planned("first")
     second = _planned("second")
     third = _planned("third")
@@ -803,7 +805,48 @@ def test_shared_structural_view_preserves_all_statuses_and_dependencies() -> Non
         nonexecuted(seventh, CheckStatus.NOT_EXECUTABLE, CheckReason.RUN_CANCELLED),
     )
     plan = _plan(first, second, third, fourth, fifth, sixth, seventh)
-    outcome = _outcome(plan, _result(*checks))
+    result = _result(*checks)
+    if mixed_contracts:
+        other_contract = "payments"
+        later = tuple(
+            replace(
+                check,
+                check_id=check.check_id.replace(".orders.", ".payments."),
+                plan_id=check.plan_id.replace(".orders.", ".payments."),
+            )
+            for check in (fifth, sixth, seventh)
+        )
+        plan = replace(
+            plan,
+            contracts=(
+                replace(plan.contracts[0], checks=(first, second, third, fourth)),
+                _PlannedContract(
+                    contract_id="contract.shop.payments",
+                    contract_name=other_contract,
+                    project_version=None,
+                    checks=later,
+                ),
+            ),
+        )
+        result = RunResult.from_contract_results(
+            run_id=_RUN_ID,
+            project_name=_PROJECT,
+            started_at=_TIMESTAMP,
+            finished_at=_TIMESTAMP,
+            contract_results=(
+                ContractResult.from_check_results(
+                    contract_name=_CONTRACT, check_results=checks[:4]
+                ),
+                ContractResult.from_check_results(
+                    contract_name=other_contract,
+                    check_results=tuple(
+                        replace(actual, check_id=planned.check_id, contract_name=other_contract)
+                        for actual, planned in zip(checks[4:], later, strict=True)
+                    ),
+                ),
+            ),
+        )
+    outcome = _outcome(plan, result)
     snapshot = projection_module._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
     terminal = _finalize_run_publication(outcome, generated_at=_TIMESTAMP)
     assert terminal.message is not None
@@ -816,7 +859,10 @@ def test_shared_structural_view_preserves_all_statuses_and_dependencies() -> Non
     assert projection_module._attention_check_refs(scope) == (2, 3, 4, 6, 7)
     contracts = scope["contract_results"]
     assert contracts is not None
-    records = contracts[0]["check_results"]
+    assert [contract["contract_ref"] for contract in contracts] == (
+        [1, 2] if mixed_contracts else [1]
+    )
+    records = [record for contract in contracts for record in contract["check_results"]]
     assert [record["check_ref"] for record in records] == list(range(1, 8))
     assert records[5]["prerequisite_refs"] == [2, 4]
     assert records[5]["blocked_by_refs"] == [2, 4]
@@ -827,8 +873,6 @@ def test_shared_structural_view_preserves_all_statuses_and_dependencies() -> Non
 @pytest.mark.regression_capture("run-loaded-compiled-scope")
 @pytest.mark.parametrize("variant", ("known_empty", "unknown", "foreign", "missing", "duplicate"))
 def test_shared_structural_view_distinguishes_absent_and_invalid_scope(variant: str) -> None:
-    from recon_core.services._run_publication import _finalize_run_publication
-
     check = _planned("first")
     plan = _plan(check)
     result = _result(_passed(check))

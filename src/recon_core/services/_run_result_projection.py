@@ -224,7 +224,10 @@ class _PreparedRunEnvelope(_ScopeProjection):
 
 
 def _prepare_run_envelope(
-    outcome: _InvocationOutcome, *, generated_at: str
+    outcome: _InvocationOutcome,
+    *,
+    generated_at: str,
+    structural_scope: _ScopeProjection | None = None,
 ) -> _PreparedRunEnvelope:
     """Prepare candidate fields, not proof that a snapshot has been committed."""
     _validate_invocation_metadata(outcome, generated_at)
@@ -249,7 +252,9 @@ def _prepare_run_envelope(
             "exit_category": outcome.service_result.exit_category.value,
             "exit_code": exit_code_for(outcome.service_result.exit_category),
         },
-        **_project_run_scope(outcome),
+        **(
+            _prepare_structural_scope(outcome) if structural_scope is None else structural_scope
+        ),
         "execution": _project_invocation_execution(outcome.execution_facts),
         "publication": {
             "mode": "local_artifacts",
@@ -352,6 +357,24 @@ def _project_run_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
         projection["reconciliation_status"] = RunStatus.NO_CHECKS.value
         projection["summary"] = {status.value: 0 for status in CheckStatus}
     return projection
+
+
+def _prepare_structural_scope(outcome: _InvocationOutcome) -> _ScopeProjection:
+    """Prepare the common safe scope independently of any output destination."""
+    candidate = _project_run_scope(outcome)
+    _require_snapshot(_matches_snapshot_type(candidate, _ScopeProjection, {}))
+    _validate_structural_scope(candidate, outcome)
+    return candidate
+
+
+def _attention_check_refs(scope: _ScopeProjection) -> tuple[int, ...]:
+    """Index the same safe records; never recalculate their comparison status."""
+    return tuple(
+        check["check_ref"]
+        for contract in scope["contract_results"] or ()
+        for check in contract["check_results"]
+        if check["status"] in ("fail", "warn", "error", "blocked", "not_executable")
+    )
 
 
 def _project_comparison_facts(outcome: _InvocationOutcome) -> dict[int, _ComparisonFacts]:
@@ -776,9 +799,15 @@ def _validate_run_envelope(candidate: _PreparedRunEnvelope, *, outcome: _Invocat
         and invocation["exit_code"] == exit_code_for(outcome.service_result.exit_category)
         and candidate["artifact_refs"]
         == [{"artifact_type": _RUN_RESULTS_TYPE, "path": _RUN_RESULTS_FILENAME}]
-        and candidate["project_name"] == _canonical_name(outcome.project_name)
         and candidate["execution"] == _project_invocation_execution(outcome.execution_facts)
     )
+    _validate_structural_scope(candidate, outcome)
+
+
+def _validate_structural_scope(
+    candidate: _ScopeProjection, outcome: _InvocationOutcome
+) -> None:
+    _require_snapshot(candidate["project_name"] == _canonical_name(outcome.project_name))
     # Shape checks are not proof of diagnostic provenance. Compare only against
     # the already finalized owner-attested views, never infer safety from codes.
     public_diagnostics = [record.to_dict() for record in outcome.service_result.diagnostics]
@@ -799,7 +828,7 @@ def _validate_snapshot_diagnostics(records: list[DiagnosticDict]) -> None:
 
 
 def _validate_snapshot_scope(
-    candidate: _PreparedRunEnvelope,
+    candidate: _ScopeProjection,
     outcome: _InvocationOutcome,
 ) -> None:
     scope = candidate["scope"]
@@ -827,7 +856,12 @@ def _validate_snapshot_scope(
     result = outcome.run_result
     if plan is None or result is None or facts.complete is not True:
         raise ValueError("Invalid run result snapshot.")
-    _require_snapshot(len(contracts) == len(plan.contracts) == len(result.contract_results))
+    _require_snapshot(
+        result.run_id == outcome.run_id
+        and result.project_name == plan.project_name
+        and _matches_plan(plan, result)
+        and len(contracts) == len(plan.contracts) == len(result.contract_results)
+    )
     check_count = sum(len(contract["check_results"]) for contract in contracts)
     counts: Counter[str] = Counter()
     executed = 0

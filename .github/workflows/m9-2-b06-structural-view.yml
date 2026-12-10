@@ -1,13 +1,13 @@
-name: M9.2 B06 shared structural view RED
+name: M9.2 B06 shared structural view GREEN
 on:
   push:
     branches: [audit/m9-2-b06-structural-view-20261210]
 permissions:
   contents: read
 jobs:
-  structural-view-red:
+  structural-view-green:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,4 +16,19 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
-      - run: pytest -q tests/services/test_run_result_projection.py tests/services/test_run_result_publication.py -k 'shared_structural_view or terminal_only_retains_structural_counts'
+      - name: Structural projection and public execution regression coverage
+        run: pytest -q tests/services tests/cli
+      - name: Format lint and type checking
+        if: always()
+        run: |
+          status=0
+          ruff format --diff src/recon_core/services/_run_result_projection.py src/recon_core/services/_run_publication.py tests/services/test_run_result_projection.py tests/services/test_run_result_publication.py || status=1
+          ruff check src/recon_core/services/_run_result_projection.py src/recon_core/services/_run_publication.py tests/services/test_run_result_projection.py tests/services/test_run_result_publication.py || status=1
+          mypy src || status=1
+          exit "$status"
+      - name: Regression capture
+        if: always()
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py src/recon_core/services/_run_result_projection.py src/recon_core/services/_run_publication.py tests/services/test_run_result_projection.py tests/services/test_run_result_publication.py docs/compatibility/regression-capture/check-engine.yml docs/compatibility/regression-capture/artifacts.yml
