@@ -930,7 +930,7 @@ requirements and the normal full validation and review-fix loop.
 Accepted split: M9.1 private evidence acquisition and policy; M9.2 local
 publication, report and command finalization. See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
 [the evidence contract](evidence-writers.md) and [the report contract](../planning/milestone-9-report-design.md).
-The split and presentation direction are accepted. The [M9.1 acquisition prework](../planning/milestone-9-1-prework.md) records the completed representative feasibility and design review. Actual acquisition conformance and separate M9.2 prework remain mandatory. M9.5 and M10 remain in sequence.
+The split and presentation direction are accepted. The [M9.1 acquisition prework and implementation acceptance](../planning/milestone-9-1-prework.md#implementation-conformance-and-acceptance) records the completed private acquisition conformance on the feature branch. M9.1 is complete; public evidence configuration, version 2, local writers, report and command finalization are not implemented. M9.2 requires separate focused prework and implementation approval. M9.5 and M10 remain in sequence.
 
 Type-compatibility checkpoint: Apply Gate 4P and [mandatory type compatibility assignments](../planning/type-compatibility-assignments.md); expand the assigned operation-specific families into prework and exit proof.
 

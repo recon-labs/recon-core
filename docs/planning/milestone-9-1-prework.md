@@ -642,3 +642,112 @@ implementation changes. No claim of executed new tests or closed gates.
 The preflight is ready for M9.1 A1 test-first work under the normal
 implementation and git authorization rules; no runtime change or
 release follows from this checkpoint.
+
+## Implementation conformance and acceptance
+
+M9.1 private acquisition is accepted on 2026-12-10 at implementation
+revision [ac50dae](https://github.com/recon-labs/recon-core/commit/ac50dae37e6cc1c2fcbecccd13d62fb2b20e3b62).
+The exact tested product tree is `912bcc41508510c765e7a714f76a6886f1c8d6ad`;
+the subsequent acceptance documentation does not change execution or tests.
+This is feature-branch acceptance, not a merge, release or public capability.
+
+### Actual implementation and correction refinements
+
+- A1: immutable private policy, closed data classes, exact finite defaults
+  and overrides, separate per-check/invocation logical transport and
+  encoded retention ledgers, bounded reservations and conservative
+  uncertain-consumption charging. Canonical encoding checks complete rows
+  including header and escaping before retention.
+- A2: existing primary comparison and validated numeric semantics remain
+  authoritative. Evidence uses authorized positional keys, counts and
+  numeric fields, exact failure-unit semantics and truthful coverage.
+- A3: acquisition uses the existing admitted native session and transaction,
+  exact check/binding identity, typed metadata, fixed shapes and bounded
+  count/sentinel and byte reservations. The grouped comparison and
+  candidates share one materialized classification. All five signed and
+  structural partitions prove their exact capped cardinality; missing
+  candidates invalidate detail without changing independently established
+  primary comparison truth. Direct DESCRIBE of the exact rendered grouped
+  query binds metadata without executing data, verifies the generated
+  metadata shape and types, and charges a separate bounded reservation
+  including its sentinel. The correction preserves existing native memory
+  limits; native failures are not retried or silently downgraded.
+- A4: the existing serial invocation owns private acquisition, stop and
+  cleanup; confirmed release and actual check/plan/result identity are
+  required before immutable private retention. Untrusted collaborators,
+  foreign or duplicate capture, uncertain cleanup and late retention are
+  rejected. No new scheduler, adapter, dependency, writer or public API.
+
+### Actual A01-A12 test mapping
+
+The historical design table remains the planned mapping; current test
+functions and the regression-capture ledgers are authoritative.
+
+| Case | Actual test module and anchor |
+| --- | --- |
+| A01 | `tests/config/test_evidence_policy.py::test_policy_validation_and_defaults` |
+| A02 | `tests/config/test_evidence_policy.py::test_budget_reservations_and_cumulative_accounting` |
+| A03 | `tests/check_engine/test_evidence_semantics.py::test_key_failure_unit_and_prerequisite_semantics` |
+| A04 | `tests/check_engine/test_evidence_semantics.py::test_scalar_and_grouped_evidence_preserve_numeric_truth` |
+| A05 | `tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_single_evaluation_and_tolerance` |
+| A06 | `tests/adapters/test_duckdb_evidence_acquisition.py::test_unsupported_key_types_and_nonfinite_values_are_omitted_before_fetch`, typed key, policy suppression and metadata-description siblings |
+| A07 | `tests/adapters/test_duckdb_evidence_acquisition.py::test_native_candidate_rows_and_width_are_bounded` |
+| A08 | `tests/adapters/test_duckdb_evidence_acquisition.py::test_evidence_respects_owned_admission_and_controls`, actual managed pressure service siblings |
+| A09 | `tests/services/test_evidence_acquisition.py::test_stop_cleanup_and_private_handoff`, active native and cleanup fault siblings |
+| A10 | `tests/services/test_evidence_acquisition.py::test_cumulative_private_budget_and_no_extra_disabled_calls`, independent authorization and actual invocation budget siblings |
+| A11 | `tests/services/test_evidence_acquisition.py::test_unavailable_evidence_preserves_primary_outcome_and_privacy`, CLI/committed v1 privacy and untrusted collaborator siblings |
+| A12 | `tests/adapters/test_duckdb_evidence_acquisition.py::test_pinned_native_evidence_conformance` and `tests/adapters/test_duckdb_grouped_evidence.py::test_pinned_grouped_evidence_against_independent_truth` |
+
+A01/A02 are ordinary parametrized tests with corresponding
+regression-marked sibling coverage. The correction adds grouped missing
+signed-candidate, non-executing metadata, malformed metadata, exact
+transport-byte boundary and actual invocation outcome proof. All 72
+baseline capture records and their 443 references remain unchanged;
+79 records and 506 references are present, including 63 new references.
+Existing tests and gate assignments are preserved.
+
+### Actual validation
+
+[Final cumulative CI](https://github.com/recon-labs/recon-core/actions/runs/48497204450)
+tested the exact implementation via audit revision
+`39936b9f5fd5d5dee025e6571e281af3515b7c9c`; its only extra path was
+the temporary validation workflow. All 19 jobs completed successfully:
+10 standard and nine native platform jobs. The standard matrix includes
+Python 3.11-3.13 tests and semantics plus four DuckDB compatibility pins
+(1.0.0, 1.3.2, 1.4.5 and 2.0.1). Ruff, formatting, mypy, pre-commit,
+regression-capture validation and branch-wide capture advisory passed.
+General lanes each ran 2208 tests successfully (717 skips, 11 warnings);
+required-native semantics lanes each passed 2085 (23 skips, 12 warnings);
+pin lanes each passed 1999 (23 skips, 12 warnings) plus numeric proof.
+
+| Native OS | Older (DuckDB 1.0.0) | Current (1.4.5) | Rolling (2.0.1) |
+| --- | --- | --- | --- |
+| Linux x86_64 | 2025 + 76 | 2025 + 86 | 2025 + 86 |
+| macOS arm64 | 2026 + 76 | 2026 + 86 | 2026 + 86 |
+| Windows AMD64 | 2042 + 76 | 2042 + 86 | 2042 + 86 |
+
+Counts are native suite plus separately run numeric suite; native
+platform skips per lane are 24 Linux, 23 macOS and seven Windows.
+Each native suite reported 12 warnings. Older pins retain the existing
+10 numeric deselections for unsupported BIGNUM; no new version
+exclusion or unexpected native skip was introduced. Native logs
+establish the actual environments and dependencies, including
+psutil 7.2.2, and all three Windows jobs were inspected after completion.
+The original and corrected temporary workflow branches were restored
+to their respective exact product trees; the historical validation
+runs remain pinned to their executed revisions.
+
+The cumulative review-fix loop found no remaining actionable defect
+within the approved scope after the final corrections. Native cancellation
+proof at fetch entry and simulated identity loss retain their stated
+limits; the local filesystem trust boundary, existing type domains and
+same-context DuckDB scope remain unchanged. Logical budgets are not
+physical memory, disk, scan or latency guarantees. This acceptance is
+not proof of absence of every possible defect.
+
+M9.1 introduces no public evidence settings or additional durable evidence
+files. The existing v1 run result, terminal behavior and privacy remain
+unchanged. The public README and changelog require no private-only feature
+claim. M9.2 focused prework, including public configuration, version 2,
+writers and locked report design conformance, is next; implementation
+requires separate approval. M9.5 and M10 remain mandatory.
