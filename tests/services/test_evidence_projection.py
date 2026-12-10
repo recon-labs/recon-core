@@ -12,6 +12,7 @@ from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_re
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._failure_csv import _failure_csv_chunks
 from recon_core.evidence._html_report import _ReportDetail
 from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _SummaryUnit
@@ -244,7 +245,7 @@ def _bundle(root: Path, invocation_id: str) -> _EvidenceBundle:
     return _EvidenceBundle(root, invocation_id, root_identity, parent_identity, directory_identity)
 
 
-def _written_fixture(tmp_path: Path, mode: str = "both"):
+def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = False):
     # Synthetic owner receipts over actual filesystem entries, not a
     # production publication claim. The CSV uses the canonical encoder.
     checks = (_planned("first"), _planned("second"))
@@ -270,7 +271,11 @@ def _written_fixture(tmp_path: Path, mode: str = "both"):
                 check_ref=ref,
                 check_type="row_count_diff",
                 key_count=0,
-                detail=_FailureDetail(1, (_SummaryUnit(8, 7, 1),), _EvidenceCoverage.COMPLETE),
+                detail=_FailureDetail(
+                    1,
+                    (_SummaryUnit(_OmittedValue.WIDTH if omitted else 8, 7, 1),),
+                    _EvidenceCoverage.COMPLETE,
+                ),
                 policy=policy,
                 rows=2,
                 available_bytes=policy.limits.bytes_per_check,
@@ -288,7 +293,10 @@ def _written_fixture(tmp_path: Path, mode: str = "both"):
                 _CsvReceipt(target, record.check_ref, identity, record.encoded_bytes, 1)
             )
         receipts = tuple(collected)
-        details = {ref: _ReportDetail("written", "complete", 1) for ref in (1, 2)}
+        details = {
+            ref: _ReportDetail("written", "complete", 1, omissions=("width",) if omitted else ())
+            for ref in (1, 2)
+        }
     outcome = replace(
         outcome,
         evidence_policy=policy,
@@ -482,3 +490,15 @@ def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> 
             csv_receipts=receipts,
             report_receipt=report_receipt,
         )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_v2_written_omissions_match_typed_retained_values(tmp_path: Path) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path, "csv", omitted=True)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    assert candidate["contract_results"][0]["check_results"][0]["evidence"]["omissions"] == [
+        "width"
+    ]
+    details[1] = _ReportDetail("written", "complete", 1)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _written_candidate(outcome, details, receipts, report_receipt)
