@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from types import UnionType
 from typing import (
     Final,
@@ -466,7 +467,7 @@ def _project_evidence_command(
 
 def _trusted_evidence_records(
     outcome: _InvocationOutcome,
-    primary: _PreparedRunEnvelope,
+    scope: _ScopeProjection,
     policy: _EvidencePolicy,
 ) -> dict[int, _RetainedCheckEvidence]:
     """A missing or untrusted handoff cannot authorize any writer attempt."""
@@ -480,7 +481,7 @@ def _trusted_evidence_records(
         return {}
     applicable = {
         check["check_ref"]: check["check_type"]
-        for contract in primary["contract_results"] or ()
+        for contract in scope["contract_results"] or ()
         for check in contract["check_results"]
         if check["executed"] and check["status"] == "fail"
     }
@@ -539,6 +540,75 @@ def _expected_detail(
     )
 
 
+def _derive_evidence_details(
+    scope: _ScopeProjection,
+    policy: _EvidencePolicy,
+    records: dict[int, _RetainedCheckEvidence],
+    failed_csv_refs: tuple[int, ...],
+) -> dict[int, _ReportDetail]:
+    _require_snapshot(
+        type(failed_csv_refs) is tuple
+        and all(type(ref) is int and ref > 0 for ref in failed_csv_refs)
+        and tuple(sorted(set(failed_csv_refs))) == failed_csv_refs
+    )
+    failed_refs = set(failed_csv_refs)
+    details = {
+        check["check_ref"]: _expected_detail(
+            check, policy, records.get(check["check_ref"]), check["check_ref"] in failed_refs
+        )
+        for contract in scope["contract_results"] or ()
+        for check in contract["check_results"]
+    }
+    _require_snapshot(
+        failed_refs == {ref for ref, detail in details.items() if detail.status == "failed"}
+        and {ref for ref, record in records.items() if record.detail.units}
+        == {ref for ref, detail in details.items() if detail.status in ("written", "failed")}
+    )
+    return details
+
+
+def _prepare_evidence_details(
+    outcome: _InvocationOutcome,
+    scope: _ScopeProjection,
+    *,
+    failed_csv_refs: tuple[int, ...] = (),
+    csv_receipts: tuple[_CsvReceipt, ...] = (),
+) -> dict[int, _ReportDetail]:
+    """Shared detail facts for the report and snapshot, checked against CSV receipts.
+
+    The publication owner must supply its actual failed attempts and receipts.
+    No caller-supplied coverage, record count, or omission metadata is needed.
+    """
+    _validate_invocation_metadata(outcome, outcome.finished_at)
+    _require_snapshot(_matches_snapshot_type(scope, _ScopeProjection, {}))
+    _validate_structural_scope(scope, outcome)
+    policy = outcome.evidence_policy
+    _require_snapshot(
+        type(policy) is _EvidencePolicy and policy.mode is _EvidenceMode.LOCAL_ARTIFACTS
+    )
+    assert policy is not None
+    records = _trusted_evidence_records(outcome, scope, policy)
+    details = _derive_evidence_details(scope, policy, records, failed_csv_refs)
+    written = {
+        ref: len(records[ref].detail.units)
+        for ref, detail in details.items()
+        if detail.status == "written"
+    }
+    try:
+        _verify_snapshot_receipts(
+            outcome.run_id,
+            outcome.result_destination,
+            outcome.configured_report_root,
+            written,
+            {ref: records[ref].encoded_bytes for ref in written},
+            csv_receipts,
+            None,
+        )
+    except ValueError:
+        raise ValueError("Invalid run result snapshot.") from None
+    return details
+
+
 def _prepare_v2_run_envelope(
     outcome: _InvocationOutcome,
     *,
@@ -565,19 +635,23 @@ def _prepare_v2_run_envelope(
             if policy.report is _EvidenceRequirement.DISABLED
             else report_status in ("written", "unavailable", "failed")
         )
+        and (
+            policy.report is _EvidenceRequirement.DISABLED
+            or (
+                isinstance(outcome.configured_report_root, Path)
+                and outcome.configured_report_root.is_absolute()
+            )
+        )
         and (report_receipt is not None) == (report_status == "written")
         and type(details) is dict
         and all(type(ref) is int for ref in details)
-        and type(failed_csv_refs) is tuple
-        and all(type(ref) is int and ref > 0 for ref in failed_csv_refs)
-        and tuple(sorted(set(failed_csv_refs))) == failed_csv_refs
     )
     assert policy is not None
     primary = _prepare_run_envelope(outcome, generated_at=generated_at)
     records = _trusted_evidence_records(outcome, primary, policy)
-    failed_refs = set(failed_csv_refs)
+    expected_details = _derive_evidence_details(primary, policy, records, failed_csv_refs)
+    _require_snapshot(set(details) == set(expected_details))
     contracts: list[dict[str, object]] | None = None
-    expected_refs: set[int] = set()
     written: dict[int, int] = {}
     encoded_bytes: dict[int, int] = {}
     csv_refs: list[_V2ArtifactReference] = []
@@ -588,13 +662,12 @@ def _prepare_v2_run_envelope(
             checks: list[dict[str, object]] = []
             for check in contract["check_results"]:
                 ref = check["check_ref"]
-                expected_refs.add(ref)
                 detail = details.get(ref)
                 if detail is None:
                     raise ValueError("Invalid run result snapshot.")
                 _report_detail_shape(detail)
                 record = records.get(ref)
-                expected = _expected_detail(check, policy, record, ref in failed_refs)
+                expected = expected_details[ref]
                 _require_snapshot(
                     detail.status == expected.status
                     and detail.coverage == expected.coverage
@@ -602,7 +675,6 @@ def _prepare_v2_run_envelope(
                     and detail.reason == expected.reason
                     and detail.omissions == expected.omissions
                     and (detail.total_known is None or detail.total_known == expected.total_known)
-                    and (ref not in failed_refs or detail.status == "failed")
                 )
                 csv_ref: _V2ArtifactReference | None = None
                 if detail.status == "written":
@@ -634,12 +706,6 @@ def _prepare_v2_run_envelope(
                     }
                 )
             contracts.append({**contract, "check_results": checks})
-    _require_snapshot(
-        set(details) == expected_refs
-        and failed_refs <= expected_refs
-        and {ref for ref, record in records.items() if record.detail.units}
-        == set(written) | failed_refs
-    )
     try:
         _verify_snapshot_receipts(
             outcome.run_id,
