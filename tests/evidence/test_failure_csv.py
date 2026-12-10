@@ -190,3 +190,26 @@ def test_csv_cumulative_budget_and_omission_policy() -> None:
         records[1].detail, units=(_KeyUnit((_OmittedValue.POLICY,) * 3),)))
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(records[0], all_omitted)))
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+def test_csv_rejects_malformed_detail_before_layout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import recon_core.evidence._failure_csv as formatter
+
+    record = _retain("missing_keys", 1, (_KeyUnit(("key",)),))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    malformed = replace(record, detail=None)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+    def unexpected_layout(*args, **kwargs):
+        pytest.fail("Malformed arity must not reach column allocation")
+
+    monkeypatch.setattr(formatter, "_csv_layout", unexpected_layout)
+    malformed = replace(
+        record,
+        key_count=record.encoded_bytes + 1,
+        detail=replace(record.detail, units=(_SummaryUnit(1, 2, -1),)),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
