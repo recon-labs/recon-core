@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy, _EvidenceRequirement
 from recon_core.evidence._encoding import _encode_csv_row, _EvidenceEncodingError
-from recon_core.evidence._models import _EvidenceCoverage, _GroupUnit, _KeyUnit
+from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _GroupUnit, _KeyUnit
 from recon_core.evidence._retention import (
     _csv_layout,
     _encode_unit_row,
@@ -25,10 +25,7 @@ def _validate_sealed(sealed: _SealedEvidence) -> None:
         or re.fullmatch(r"run-[0-9a-f]{32}", sealed.invocation_id) is None
         or type(sealed.policy) is not _EvidencePolicy
         or type(sealed.records) is not tuple
-        or (
-            sealed.records
-            and sealed.policy.failure_details is _EvidenceRequirement.DISABLED
-        )
+        or (sealed.records and sealed.policy.failure_details is _EvidenceRequirement.DISABLED)
     ):
         raise _invalid()
 
@@ -36,8 +33,9 @@ def _validate_sealed(sealed: _SealedEvidence) -> None:
 def _validate_record(sealed: _SealedEvidence, record: _RetainedCheckEvidence) -> None:
     if (
         type(record) is not _RetainedCheckEvidence
-        or record.invocation_id != sealed.invocation_id
         or type(record.invocation_id) is not str
+        or record.invocation_id != sealed.invocation_id
+        or type(record.detail) is not _FailureDetail
     ):
         raise _invalid()
     _validate_detail(
@@ -62,10 +60,8 @@ def _validate_record(sealed: _SealedEvidence, record: _RetainedCheckEvidence) ->
     if (
         type(record.key_count) is not int
         or record.encoded_bytes <= 0
-        or (
-            record.reason is not None
-            and record.reason is not _RetentionReason.BUDGET_LIMITED
-        )
+        or not 0 <= record.key_count <= record.encoded_bytes
+        or (record.reason is not None and record.reason is not _RetentionReason.BUDGET_LIMITED)
         or (
             record.reason is _RetentionReason.BUDGET_LIMITED
             and record.detail.coverage is _EvidenceCoverage.COMPLETE
@@ -75,21 +71,24 @@ def _validate_record(sealed: _SealedEvidence, record: _RetainedCheckEvidence) ->
     # Reject malformed arity before allocating generated column names. The
     # retained arity is authoritative; the row can only confirm its shape.
     first = record.detail.units[0]
-    if type(first) in (_KeyUnit, _GroupUnit):
-        if type(first.keys) is not tuple or len(first.keys) != record.key_count:
-            raise _invalid()
+    if (type(first) is _KeyUnit or type(first) is _GroupUnit) and (
+        type(first.keys) is not tuple or len(first.keys) != record.key_count
+    ):
+        raise _invalid()
 
 
-def _record_chunks(
-    sealed: _SealedEvidence, record: _RetainedCheckEvidence
-) -> Iterator[bytes]:
+def _record_chunks(sealed: _SealedEvidence, record: _RetainedCheckEvidence) -> Iterator[bytes]:
     _validate_record(sealed, record)
     if not record.detail.units or record.key_count is None:
         raise _invalid()
     try:
         columns, prefix = _csv_layout(
-            sealed.invocation_id, record.check_ref, record.check_type, record.key_count,
-            record.detail, sealed.policy,
+            sealed.invocation_id,
+            record.check_ref,
+            record.check_type,
+            record.key_count,
+            record.detail,
+            sealed.policy,
         )
         remaining = record.encoded_bytes
         header = _encode_csv_row(columns, available_bytes=remaining)
@@ -136,9 +135,7 @@ def _prepare_failure_csv_batch(sealed: _SealedEvidence) -> tuple[_RetainedCheckE
     return tuple(eligible)
 
 
-def _failure_csv_chunks(
-    sealed: _SealedEvidence, record: _RetainedCheckEvidence
-) -> Iterator[bytes]:
+def _failure_csv_chunks(sealed: _SealedEvidence, record: _RetainedCheckEvidence) -> Iterator[bytes]:
     """Stream one preflighted record; the writer must exhaust and count it.
 
     The caller must preflight the batch before creating any file, then discard

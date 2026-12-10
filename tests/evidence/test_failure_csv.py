@@ -12,6 +12,7 @@ import pytest
 
 from recon_core.config._evidence_policy import _EvidencePolicy, _parse_evidence_policy
 from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
 from recon_core.evidence._models import (
     _EvidenceCoverage,
     _FailureDetail,
@@ -21,8 +22,11 @@ from recon_core.evidence._models import (
     _KeyUnit,
     _SummaryUnit,
 )
-from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
-from recon_core.evidence._retention import _retain_check_detail, _RetainedCheckEvidence, _SealedEvidence
+from recon_core.evidence._retention import (
+    _retain_check_detail,
+    _RetainedCheckEvidence,
+    _SealedEvidence,
+)
 
 _RUN = "run-" + "a" * 32
 _OTHER = "run-" + "b" * 32
@@ -64,33 +68,67 @@ def _csv_bytes(rows: list[list[str]]) -> bytes:
 @pytest.mark.parametrize(
     ("kind", "arity", "unit", "columns", "fields"),
     [
-        ("row_count_diff", 0, _SummaryUnit(4, 3, 1),
-         ["source", "target", "difference"], ["int:4", "int:3", "int:1"]),
-        ("sum_diff", 0, _SummaryUnit(Decimal("-0.00"), -0.0, None),
-         ["source", "target", "difference"], ["decimal:-0.00", "float:-0.0", "null:"]),
-        ("null_source_keys", 2, _KeyUnit((None, "")),
-         ["key_1", "key_2"], ["null:", 'text:""']),
-        ("null_target_keys", 2, _KeyUnit((None, True)),
-         ["key_1", "key_2"], ["null:", "bool:true"]),
-        ("duplicate_source_keys", 2, _KeyUnit((-5, False), 3),
-         ["key_1", "key_2", "occurrences"], ["int:-5", "bool:false", "int:3"]),
-        ("duplicate_target_keys", 2, _KeyUnit(("=1+1", "@cmd"), 2),
-         ["key_1", "key_2", "occurrences"], ['text:"=1+1"', 'text:"@cmd"', "int:2"]),
-        ("missing_keys", 2, _KeyUnit(("+cmd", "-cmd")),
-         ["key_1", "key_2"], ['text:"+cmd"', 'text:"-cmd"']),
-        ("extra_keys", 2, _KeyUnit(('é,"\n', _OmittedValue.WIDTH)),
-         ["key_1", "key_2"], ['text:"\\u00e9,\\"\\n"', "omitted:width"]),
-        ("grouped_aggregate_diff", 2,
-         _GroupUnit((Decimal("1.20"), -0.0), _GroupCategory.OUTSIDE_TOLERANCE,
-                    5, 4, 1),
-         ["key_1", "key_2", "category", "source", "target", "difference"],
-         ["decimal:1.20", "float:-0.0", "outside_tolerance", "int:5", "int:4", "int:1"]),
+        (
+            "row_count_diff",
+            0,
+            _SummaryUnit(4, 3, 1),
+            ["source", "target", "difference"],
+            ["int:4", "int:3", "int:1"],
+        ),
+        (
+            "sum_diff",
+            0,
+            _SummaryUnit(Decimal("-0.00"), -0.0, None),
+            ["source", "target", "difference"],
+            ["decimal:-0.00", "float:-0.0", "null:"],
+        ),
+        ("null_source_keys", 2, _KeyUnit((None, "")), ["key_1", "key_2"], ["null:", 'text:""']),
+        ("null_target_keys", 2, _KeyUnit((None, True)), ["key_1", "key_2"], ["null:", "bool:true"]),
+        (
+            "duplicate_source_keys",
+            2,
+            _KeyUnit((-5, False), 3),
+            ["key_1", "key_2", "occurrences"],
+            ["int:-5", "bool:false", "int:3"],
+        ),
+        (
+            "duplicate_target_keys",
+            2,
+            _KeyUnit(("=1+1", "@cmd"), 2),
+            ["key_1", "key_2", "occurrences"],
+            ['text:"=1+1"', 'text:"@cmd"', "int:2"],
+        ),
+        (
+            "missing_keys",
+            2,
+            _KeyUnit(("+cmd", "-cmd")),
+            ["key_1", "key_2"],
+            ['text:"+cmd"', 'text:"-cmd"'],
+        ),
+        (
+            "extra_keys",
+            2,
+            _KeyUnit(('é,"\n', _OmittedValue.WIDTH)),
+            ["key_1", "key_2"],
+            ['text:"\\u00e9,\\"\\n"', "omitted:width"],
+        ),
+        (
+            "grouped_aggregate_diff",
+            2,
+            _GroupUnit((Decimal("1.20"), -0.0), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1),
+            ["key_1", "key_2", "category", "source", "target", "difference"],
+            ["decimal:1.20", "float:-0.0", "outside_tolerance", "int:5", "int:4", "int:1"],
+        ),
     ],
 )
 @pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_failure_detail_encoding_and_policy(
-    tmp_path: Path, kind: str, arity: int, unit: _SummaryUnit | _KeyUnit | _GroupUnit,
-    columns: list[str], fields: list[str],
+    tmp_path: Path,
+    kind: str,
+    arity: int,
+    unit: _SummaryUnit | _KeyUnit | _GroupUnit,
+    columns: list[str],
+    fields: list[str],
 ) -> None:
     record = _retain(kind, arity, (unit,))
     assert record.key_count == arity
@@ -161,13 +199,15 @@ def test_csv_retention_agreement_and_limits() -> None:
 @pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_csv_cumulative_budget_and_omission_policy() -> None:
     policy = _parse_evidence_policy(
-        {"failure-details": "required", "data-classes": ["keys"],
-         "limits": {"rows-per-check": 1, "rows-per-run": 2, "value-bytes": 8}}
+        {
+            "failure-details": "required",
+            "data-classes": ["keys"],
+            "limits": {"rows-per-check": 1, "rows-per-run": 2, "value-bytes": 8},
+        }
     )
     unit = _KeyUnit(("é", _OmittedValue.UNSUPPORTED, _OmittedValue.WIDTH))
     records = tuple(
-        _retain("extra_keys", 3, (unit,), policy=policy, ordinal=i,
-                total=_OmittedValue.POLICY)
+        _retain("extra_keys", 3, (unit,), policy=policy, ordinal=i, total=_OmittedValue.POLICY)
         for i in (1, 2)
     )
     total_bytes = sum(r.encoded_bytes for r in records)
@@ -182,12 +222,15 @@ def test_csv_cumulative_budget_and_omission_policy() -> None:
         with pytest.raises(_InvalidFailureEvidenceError):
             _prepare_failure_csv_batch(replace(sealed, policy=replace(policy, limits=limits)))
     for value in (float("nan"), float("inf"), Decimal("NaN"), "too-wide-for-policy"):
-        invalid = replace(records[1], detail=replace(
-            records[1].detail, units=(_KeyUnit((value, None, "")),)))
+        invalid = replace(
+            records[1], detail=replace(records[1].detail, units=(_KeyUnit((value, None, "")),))
+        )
         with pytest.raises(_InvalidFailureEvidenceError):
             _prepare_failure_csv_batch(replace(sealed, records=(records[0], invalid)))
-    all_omitted = replace(records[1], detail=replace(
-        records[1].detail, units=(_KeyUnit((_OmittedValue.POLICY,) * 3),)))
+    all_omitted = replace(
+        records[1],
+        detail=replace(records[1].detail, units=(_KeyUnit((_OmittedValue.POLICY,) * 3),)),
+    )
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(records[0], all_omitted)))
 
@@ -198,11 +241,11 @@ def test_csv_rejects_malformed_detail_before_layout(monkeypatch: pytest.MonkeyPa
 
     record = _retain("missing_keys", 1, (_KeyUnit(("key",)),))
     sealed = _SealedEvidence(_RUN, _POLICY, (record,))
-    malformed = replace(record, detail=None)
+    malformed = replace(record, detail=None)  # type: ignore[arg-type]
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
 
-    def unexpected_layout(*args, **kwargs):
+    def unexpected_layout(*args: object, **kwargs: object) -> None:
         pytest.fail("Malformed arity must not reach column allocation")
 
     monkeypatch.setattr(formatter, "_csv_layout", unexpected_layout)
