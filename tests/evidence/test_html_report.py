@@ -613,3 +613,26 @@ def test_report_rejects_malformed_view_fields(fault: str) -> None:
     with pytest.raises(ValueError) as exc:
         b"".join(_report_fragments(candidate))
     assert "private-canary" not in str(exc.value)
+
+
+@pytest.mark.regression_capture("local-evidence-report-structure")
+def test_report_has_accessible_semantic_structure() -> None:
+    view = _large_report_view(3)
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    parser = _ReportParser()
+    parser.feed(html)
+    assert parser.tags.count("main") == 1
+    assert parser.tags.count("header") == 1
+    assert parser.tags.count("nav") == 1
+    assert parser.tags.count("footer") == 1
+    assert parser.tags.count("h1") == 1
+    assert parser.tags.count("h2") == 5
+    assert parser.tags.count("summary") == parser.tags.count("details") == 3
+    assert all(
+        key != "aria-labelledby" or value in parser.ids
+        for key, value in parser.attributes
+    )
+    assert sum(pair == ("scope", "col") for pair in parser.attributes) == parser.tags.count("th")
+    assert ('aria-label', 'Report sections') in parser.attributes
+    assert 'href="#overview"' in html
+    assert "FAIL" in html

@@ -117,6 +117,7 @@ captures:
       - tests/evidence/test_html_report.py::test_report_rejects_malformed_structure
       - tests/evidence/test_html_report.py::test_report_rejects_fragment_faults_within_total_allowance
       - tests/evidence/test_html_report.py::test_report_rejects_malformed_view_fields
+      - tests/evidence/test_html_report.py::test_report_has_accessible_semantic_structure
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
