@@ -602,6 +602,13 @@ path_surface_routing:
         - execution_result
         - run_results
         - source_target_privacy
+    - path: tests/services/test_evidence_projection.py
+      surfaces:
+        - execution_result
+        - run_results
+        - source_target_privacy
+        - artifact_lifecycle
+        - evidence
     - path: tests/services/_run_service_fixtures.py
       surfaces:
         - adapter_runtime

@@ -16,6 +16,7 @@ from recon_core.artifacts._paths import (
     _matching_artifact_entries_batch,
     _regular_artifact_identity,
 )
+from recon_core.artifacts.run_result_writer import _ResultDestination
 
 _Identity = tuple[int, int]
 _ReportReference = Literal["same_bundle", "default_siblings", "root_relative"]
@@ -104,9 +105,113 @@ class _CsvReceipt:
             or not _valid_identity(self.identity)
         ):
             raise _invalid_receipt()
-        info = self.path.lstat()
-        if _regular_artifact_identity(info) != self.identity or info.st_size != self.encoded_bytes:
+        _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
+
+
+def _verify_receipt_file(path: Path, identity: _Identity, encoded_bytes: int) -> None:
+    info = path.lstat()
+    if _regular_artifact_identity(info) != identity or info.st_size != encoded_bytes:
+        raise _invalid_receipt()
+
+
+@dataclass(frozen=True, slots=True)
+class _ReportReceipt:
+    bundle: _EvidenceBundle = field(repr=False)
+    identity: _Identity = field(repr=False)
+    encoded_bytes: int
+    artifact_version: int = 1
+
+    @property
+    def path(self) -> Path:
+        return self.bundle.directory / "report.html"
+
+    def _verify_file(self) -> None:
+        if (
+            type(self) is not _ReportReceipt
+            or type(self.bundle) is not _EvidenceBundle
+            or type(self.artifact_version) is not int
+            or self.artifact_version != 1
+            or type(self.encoded_bytes) is not int
+            or self.encoded_bytes <= 0
+            or not _valid_identity(self.identity)
+        ):
             raise _invalid_receipt()
+        _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
+
+
+def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
+    if (
+        type(receipts) is not tuple
+        or any(type(receipt) is not _CsvReceipt for receipt in receipts)
+        or any(type(receipt.check_ref) is not int for receipt in receipts)
+        or tuple(receipt.check_ref for receipt in receipts) != tuple(written)
+    ):
+        raise _invalid_receipt()
+
+
+def _verify_csv_receipt(
+    receipt: _CsvReceipt, target: _EvidenceBundle, written: dict[int, int]
+) -> None:
+    if receipt.bundle is not target or receipt.exported_records != written[receipt.check_ref]:
+        raise _invalid_receipt()
+    receipt._verify_file()
+
+
+def _verify_snapshot_receipts(
+    invocation_id: str,
+    destination: _ResultDestination | None,
+    report_root: Path | None,
+    written: dict[int, int],
+    encoded_bytes: dict[int, int],
+    csv_receipts: tuple[_CsvReceipt, ...],
+    report_receipt: _ReportReceipt | None,
+) -> None:
+    """Check owner-supplied evidence leaves against the invocation destinations.
+
+    The later writer owns exclusive creation and the final commit event. This
+    verification never adopts an existing file as an invocation-owned receipt.
+    """
+    try:
+        _validate_csv_receipt_order(csv_receipts, written)
+        if set(encoded_bytes) != set(written):
+            raise _invalid_receipt()
+        if type(destination) is not _ResultDestination:
+            raise _invalid_receipt()
+        destination.verify()
+        if csv_receipts:
+            target = csv_receipts[0].bundle
+            if (
+                type(target) is not _EvidenceBundle
+                or target.root != destination.directory
+                or target.root_identity != destination.identity
+            ):
+                raise _invalid_receipt()
+            target.verify(invocation_id)
+            names = tuple(f"check-{ref}.csv" for ref in written)
+            _matching_artifact_entries_batch(target.directory, names)
+            for receipt in csv_receipts:
+                _verify_csv_receipt(receipt, target, written)
+                if receipt.encoded_bytes != encoded_bytes[receipt.check_ref]:
+                    raise _invalid_receipt()
+            _matching_artifact_entries_batch(target.directory, names)
+            target.verify(invocation_id)
+        if report_receipt is not None:
+            if (
+                type(report_receipt) is not _ReportReceipt
+                or type(report_receipt.bundle) is not _EvidenceBundle
+                or report_root is None
+                or report_receipt.bundle.root != report_root
+            ):
+                raise _invalid_receipt()
+            report = report_receipt.bundle
+            report.verify(invocation_id)
+            _matching_artifact_entries(report_receipt.path)
+            report_receipt._verify_file()
+            _matching_artifact_entries(report_receipt.path)
+            report.verify(invocation_id)
+        destination.verify()
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        raise _invalid_receipt() from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,12 +252,9 @@ def _verify_references(
         or not isinstance(context.project_directory, Path)
         or not context.project_directory.is_absolute()
         or not _valid_identity(context.project_identity)
-        or type(context.csv_receipts) is not tuple
-        or any(type(receipt) is not _CsvReceipt for receipt in context.csv_receipts)
-        or any(type(receipt.check_ref) is not int for receipt in context.csv_receipts)
-        or tuple(receipt.check_ref for receipt in context.csv_receipts) != tuple(written)
     ):
         raise _invalid_receipt()
+    _validate_csv_receipt_order(context.csv_receipts, written)
     if _inspect_artifact_directory(context.project_directory) != context.project_identity:
         raise _invalid_receipt()
     report = context.report
@@ -174,9 +276,7 @@ def _verify_references(
     _matching_artifact_entries_batch(target.directory, names)
     references: dict[int, _ReportReference] = {}
     for receipt in context.csv_receipts:
-        if receipt.bundle is not target or receipt.exported_records != written[receipt.check_ref]:
-            raise _invalid_receipt()
-        receipt._verify_file()
+        _verify_csv_receipt(receipt, target, written)
         if same:
             destination = report.directory / receipt.path.name
             reference: _ReportReference = "same_bundle"

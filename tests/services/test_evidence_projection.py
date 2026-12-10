@@ -1,0 +1,1016 @@
+"""Test-first v2 candidate schema and sealed primary truth; no live publication."""
+
+import json
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
+from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
+from recon_core.artifacts.run_result_writer import _ResultDestination
+from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
+from recon_core.config._evidence_policy import _parse_evidence_policy
+from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
+from recon_core.evidence._encoding import _OmittedValue
+from recon_core.evidence._failure_csv import _failure_csv_chunks
+from recon_core.evidence._html_report import _ReportDetail
+from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _KeyUnit, _SummaryUnit
+from recon_core.evidence._retention import (
+    _retain_check_detail,
+    _RetainedCheckEvidence,
+    _RetentionReason,
+    _SealedEvidence,
+)
+from recon_core.services import _run_publication as publication
+from recon_core.services import _run_result_projection as projection
+from recon_core.services.results import ExitCategory, ServiceResult
+from tests.services.test_run_result_projection import (
+    _outcome,
+    _passed,
+    _plan,
+    _planned,
+    _result,
+)
+
+_TIMESTAMP = "2026-11-28T00:00:00Z"
+_TOP_KEYS = {
+    "artifact_type",
+    "artifact_version",
+    "recon_version",
+    "generated_at",
+    "invocation_id",
+    "invocation",
+    "project_name",
+    "scope",
+    "reconciliation_status",
+    "summary",
+    "contract_results",
+    "diagnostics",
+    "execution",
+    "publication",
+    "artifact_refs",
+    "sink_refs",
+    "evidence",
+    "command",
+}
+_COUNTS = {"disabled": 0, "skipped": 0, "unavailable": 0, "written": 0, "failed": 0}
+
+
+def _fixture(scope_kind, tmp_path):
+    check = _planned("first")
+    if scope_kind == "complete":
+        outcome = _outcome(_plan(check), _result(_passed(check)), category=ExitCategory.SUCCESS)
+        details = {1: _ReportDetail("disabled", "not_applicable", 0)}
+    else:
+        outcome = _outcome(None, None, known_empty=scope_kind == "empty")
+        details = {}
+    target = tmp_path / "target"
+    target.mkdir()
+    identity = _inspect_artifact_directory(target)
+    assert identity is not None
+    return replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(),
+        result_destination=_ResultDestination(target, identity),
+    ), details
+
+
+def _candidate(outcome, details):
+    # B12 starts with the disabled evidence case. Until the finalizer is
+    # integrated, the existing v1 live path must remain unchanged.
+    prepare = getattr(projection, "_prepare_v2_run_envelope", None)
+    assert callable(prepare), "The approved v2 candidate projection is not implemented."
+    return prepare(outcome, generated_at=_TIMESTAMP, details=details, report_status="disabled")
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("scope_kind", ("complete", "empty", "unknown"))
+def test_v2_closed_schema_and_owner_truth(scope_kind, tmp_path):
+    outcome, details = _fixture(scope_kind, tmp_path)
+    v1 = projection._prepare_run_envelope(outcome, generated_at=_TIMESTAMP)
+    candidate = _candidate(outcome, details)
+    assert set(candidate) == _TOP_KEYS
+    assert type(candidate["artifact_version"]) is int
+    assert candidate["artifact_version"] == 2
+    assert candidate["artifact_refs"] == [
+        {
+            "artifact_type": "run_results",
+            "artifact_version": 2,
+            "root": "target",
+            "path": "run_results.json",
+            "invocation_id": outcome.run_id,
+            "check_ref": None,
+        }
+    ]
+    assert candidate["publication"] == v1["publication"]
+    assert candidate["command"] == {
+        "exit_category": v1["invocation"]["exit_category"],
+        "exit_code": v1["invocation"]["exit_code"],
+        "diagnostics": [],
+    }
+    assert candidate["evidence"] == {
+        "report_policy": "disabled",
+        "failure_details_policy": "disabled",
+        "report_status": "disabled",
+        "report_ref": None,
+        "detail_status_counts": (
+            None
+            if scope_kind == "unknown"
+            else {**_COUNTS, "disabled": int(scope_kind == "complete")}
+        ),
+        "data_classes": [],
+        "limits": None,
+    }
+    primary = deepcopy(candidate)
+    del primary["evidence"], primary["command"]
+    primary["artifact_version"] = 1
+    primary["artifact_refs"] = v1["artifact_refs"]
+    for contract in primary["contract_results"] or ():
+        for check in contract["check_results"]:
+            assert check["artifact_refs"] == []
+            assert check.pop("evidence") == {
+                "status": "disabled",
+                "coverage": "not_applicable",
+                "exported_records": 0,
+                "omissions": [],
+                "reason_code": None,
+                "artifact_ref": None,
+            }
+    assert primary == v1
+    assert "private-" not in json.dumps(candidate, allow_nan=False)
+    assert v1["artifact_version"] == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant",
+    (
+        "version_bool",
+        "version_float",
+        "extra_key",
+        "missing_key",
+        "false_count",
+        "wrong_primary",
+        "foreign_ref",
+        "duplicate_ref",
+        "wrong_command",
+        "unknown_count",
+        "nested_extra",
+        "nested_nan",
+        "nested_false_ordinal",
+        "nested_unverified_ref",
+        "nested_wrong_count",
+        "missing_ref",
+    ),
+)
+def test_v2_rejects_mutated_candidate(variant, tmp_path):
+    outcome, details = _fixture("unknown" if variant == "unknown_count" else "complete", tmp_path)
+    candidate = _candidate(outcome, details)
+    if variant == "version_bool":
+        candidate["artifact_version"] = True
+    elif variant == "version_float":
+        candidate["artifact_version"] = 2.0
+    elif variant == "extra_key":
+        candidate["evidence"]["private-extra"] = "private-value"
+    elif variant == "missing_key":
+        del candidate["command"]["diagnostics"]
+    elif variant == "false_count":
+        candidate["evidence"]["detail_status_counts"]["disabled"] = True
+    elif variant == "wrong_primary":
+        candidate["invocation"]["exit_code"] = 3
+    elif variant == "foreign_ref":
+        candidate["artifact_refs"][0]["invocation_id"] = "run-" + "f" * 32
+    elif variant == "duplicate_ref":
+        candidate["artifact_refs"].append(candidate["artifact_refs"][0])
+    elif variant == "wrong_command":
+        candidate["command"]["exit_code"] = 3
+    elif variant == "unknown_count":
+        candidate["evidence"]["detail_status_counts"] = dict(_COUNTS)
+    elif variant == "missing_ref":
+        candidate["artifact_refs"] = []
+    else:
+        check = candidate["contract_results"][0]["check_results"][0]
+        if variant == "nested_extra":
+            check["evidence"]["private-extra"] = "private-value"
+        elif variant == "nested_nan":
+            check["evidence"]["exported_records"] = float("nan")
+        elif variant == "nested_false_ordinal":
+            check["check_ref"] = True
+        elif variant == "nested_unverified_ref":
+            check["artifact_refs"] = candidate["artifact_refs"]
+        else:
+            check["evidence"]["exported_records"] = 1
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._validate_v2_run_envelope(
+            candidate, outcome=outcome, details=details, report_status="disabled"
+        )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant",
+    (
+        "terminal_only",
+        "missing_policy",
+        "missing_detail",
+        "foreign_detail",
+        "boolean_ordinal",
+        "boolean_count",
+        "unverified_written",
+        "report_written",
+    ),
+)
+def test_v2_rejects_unowned_or_invalid_disabled_facts(variant, tmp_path):
+    outcome, details = _fixture("complete", tmp_path)
+    report_status = "disabled"
+    if variant == "terminal_only":
+        outcome = replace(
+            outcome, evidence_policy=_parse_evidence_policy({"mode": "terminal_only"})
+        )
+    elif variant == "missing_policy":
+        outcome = replace(outcome, evidence_policy=None)
+    elif variant == "missing_detail":
+        details = {}
+    elif variant == "foreign_detail":
+        details[2] = details[1]
+    elif variant == "boolean_ordinal":
+        details = {True: details[1]}
+    elif variant == "boolean_count":
+        details = {1: _ReportDetail("disabled", "not_applicable", False)}
+    elif variant == "unverified_written":
+        details = {1: _ReportDetail("written", "complete", 1)}
+    else:
+        report_status = "written"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_v2_run_envelope(
+            outcome, generated_at=_TIMESTAMP, details=details, report_status=report_status
+        )
+
+
+def _bundle(root: Path, invocation_id: str) -> _EvidenceBundle:
+    directory = root / "evidence" / invocation_id
+    directory.mkdir(parents=True, exist_ok=True)
+    root_identity = _inspect_artifact_directory(root)
+    parent_identity = _inspect_artifact_directory(directory.parent)
+    directory_identity = _inspect_artifact_directory(directory)
+    assert root_identity is not None and parent_identity is not None
+    assert directory_identity is not None
+    return _EvidenceBundle(root, invocation_id, root_identity, parent_identity, directory_identity)
+
+
+def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = False):
+    # Synthetic owner receipts over actual filesystem entries, not a
+    # production publication claim. The CSV uses the canonical encoder.
+    checks = (_planned("first"), _planned("second"))
+    actual = tuple(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)
+    outcome = _outcome(_plan(*checks), _result(*actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy(
+        {
+            "report": "disabled" if mode == "csv" else "optional",
+            "failure-details": "disabled" if mode == "report" else "required",
+            "data-classes": ["counts", "differences"],
+            "limits": {"rows-per-check": 2},
+        }
+    )
+    target = _bundle(tmp_path / "private-target", outcome.run_id)
+    report = _bundle(tmp_path / "private-reports", outcome.run_id)
+    records = ()
+    receipts = ()
+    details = {ref: _ReportDetail("disabled", "not_applicable", 0) for ref in (1, 2)}
+    if mode != "report":
+        records = tuple(
+            _retain_check_detail(
+                invocation_id=outcome.run_id,
+                check_ref=ref,
+                check_type="row_count_diff",
+                key_count=0,
+                detail=_FailureDetail(
+                    1,
+                    (_SummaryUnit(_OmittedValue.WIDTH if omitted else 8, 7, 1),),
+                    _EvidenceCoverage.COMPLETE,
+                ),
+                policy=policy,
+                rows=2,
+                available_bytes=policy.limits.bytes_per_check,
+            )
+            for ref in (1, 2)
+        )
+        sealed = _SealedEvidence(outcome.run_id, policy, records)
+        collected = []
+        for record in records:
+            path = target.directory / f"check-{record.check_ref}.csv"
+            path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
+            identity = _inspect_regular_artifact(path)
+            assert identity is not None
+            collected.append(
+                _CsvReceipt(target, record.check_ref, identity, record.encoded_bytes, 1)
+            )
+        receipts = tuple(collected)
+        details = {
+            ref: _ReportDetail("written", "complete", 1, omissions=("width",) if omitted else ())
+            for ref in (1, 2)
+        }
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=_SealedEvidence(outcome.run_id, policy, records),
+        result_destination=_ResultDestination(target.root, target.root_identity),
+        configured_report_root=report.root if mode != "csv" else None,
+    )
+    report_receipt = None
+    if mode != "csv":
+        path = report.directory / "report.html"
+        payload = b"<!doctype html><title>Synthetic report receipt</title>"
+        path.write_bytes(payload)
+        identity = _inspect_regular_artifact(path)
+        assert identity is not None
+        report_receipt = _ReportReceipt(report, identity, len(payload))
+    return outcome, details, receipts, report_receipt
+
+
+def _written_candidate(outcome, details, receipts, report_receipt):
+    return projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=details,
+        report_status="written" if report_receipt is not None else "disabled",
+        csv_receipts=receipts,
+        report_receipt=report_receipt,
+    )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("mode", ("both", "csv", "report"))
+def test_v2_written_references_and_enabled_policy(tmp_path: Path, mode: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path, mode)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    invocation = outcome.run_id
+    report_ref = {
+        "artifact_type": "html_report",
+        "artifact_version": 1,
+        "root": "report",
+        "path": f"evidence/{invocation}/report.html",
+        "invocation_id": invocation,
+        "check_ref": None,
+    }
+    csv_refs = (
+        [
+            {
+                "artifact_type": "failure_details",
+                "artifact_version": 1,
+                "root": "target",
+                "path": f"evidence/{invocation}/check-{ref}.csv",
+                "invocation_id": invocation,
+                "check_ref": ref,
+            }
+            for ref in (1, 2)
+        ]
+        if mode != "report"
+        else []
+    )
+    assert candidate["artifact_refs"][1:] == (([report_ref] if mode != "csv" else []) + csv_refs)
+    evidence = candidate["evidence"]
+    assert evidence["report_ref"] == (report_ref if mode != "csv" else None)
+    assert evidence["report_policy"] == ("disabled" if mode == "csv" else "optional")
+    assert evidence["failure_details_policy"] == ("disabled" if mode == "report" else "required")
+    assert evidence["data_classes"] == ([] if mode == "report" else ["counts", "differences"])
+    assert evidence["limits"] == (
+        None
+        if mode == "report"
+        else {
+            "rows_per_check": 2,
+            "rows_per_run": 1000,
+            "bytes_per_check": 1048576,
+            "bytes_per_run": 8388608,
+            "value_bytes": 4096,
+        }
+    )
+    assert evidence["detail_status_counts"] == {
+        **_COUNTS,
+        ("disabled" if mode == "report" else "written"): 2,
+    }
+    for index, check in enumerate(candidate["contract_results"][0]["check_results"]):
+        assert check["status"] == "fail"
+        assert check["artifact_refs"] == (csv_refs[index : index + 1])
+        assert check["evidence"]["artifact_ref"] == (csv_refs[index] if csv_refs else None)
+    assert candidate["command"] == {
+        "exit_category": "check_failure",
+        "exit_code": 1,
+        "diagnostics": [],
+    }
+    assert "private-" not in json.dumps(candidate, allow_nan=False)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "variant",
+    (
+        "missing",
+        "duplicate",
+        "reordered",
+        "wrong_count",
+        "wrong_bytes",
+        "wrong_version",
+        "wrong_root",
+        "foreign_invocation",
+        "deleted_csv",
+        "deleted_report",
+        "wrong_report_root",
+        "wrong_report_version",
+        "wrong_report_bytes",
+        "wrong_coverage",
+        "wrong_ledger",
+        "invented_reason",
+        "invented_omission",
+        "wrong_receipt_identity",
+    ),
+)
+def test_v2_rejects_unverified_written_receipts(tmp_path: Path, variant: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
+    if variant == "missing":
+        receipts = receipts[:1]
+    elif variant == "duplicate":
+        receipts = (receipts[0], receipts[0])
+    elif variant == "reordered":
+        receipts = receipts[::-1]
+    elif variant == "wrong_count":
+        receipts = (replace(receipts[0], exported_records=2), receipts[1])
+    elif variant == "wrong_bytes":
+        receipts = (replace(receipts[0], encoded_bytes=1), receipts[1])
+    elif variant == "wrong_version":
+        receipts = (replace(receipts[0], artifact_version=True), receipts[1])
+    elif variant == "wrong_root":
+        other = _bundle(tmp_path / "foreign-target", outcome.run_id)
+        receipts = (replace(receipts[0], bundle=other), receipts[1])
+    elif variant == "foreign_invocation":
+        receipts = (
+            replace(
+                receipts[0], bundle=replace(receipts[0].bundle, invocation_id="run-" + "f" * 32)
+            ),
+            receipts[1],
+        )
+    elif variant == "deleted_csv":
+        receipts[0].path.unlink()
+    elif variant == "deleted_report":
+        report_receipt.path.unlink()
+    elif variant == "wrong_report_root":
+        outcome = replace(outcome, configured_report_root=tmp_path / "foreign-report")
+    elif variant == "wrong_report_version":
+        report_receipt = replace(report_receipt, artifact_version=True)
+    elif variant == "wrong_report_bytes":
+        report_receipt = replace(report_receipt, encoded_bytes=1)
+    elif variant == "wrong_coverage":
+        details[1] = _ReportDetail("written", "truncated", 1)
+    elif variant == "invented_reason":
+        details[1] = _ReportDetail("written", "complete", 1, "budget_limited")
+    elif variant == "invented_omission":
+        details[1] = _ReportDetail("written", "complete", 1, omissions=("width",))
+    elif variant == "wrong_receipt_identity":
+        receipts = (replace(receipts[0], identity=receipts[1].identity), receipts[1])
+    else:
+        outcome = replace(outcome, evidence=None)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _written_candidate(outcome, details, receipts, report_receipt)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "variant",
+    (
+        "reordered",
+        "foreign",
+        "missing",
+        "wrong_check_ref",
+        "wrong_root",
+        "wrong_version",
+        "wrong_path",
+        "wrong_limits",
+        "wrong_classes",
+        "wrong_policy",
+        "wrong_report_ref",
+        "wrong_counts",
+        "wrong_status",
+    ),
+)
+def test_v2_rejects_mutated_written_references(tmp_path: Path, variant: str) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    if variant == "reordered":
+        candidate["artifact_refs"][2:] = candidate["artifact_refs"][2:][::-1]
+    elif variant == "foreign":
+        candidate["artifact_refs"][2]["invocation_id"] = "run-" + "f" * 32
+    elif variant == "missing":
+        candidate["artifact_refs"].pop()
+    elif variant == "wrong_check_ref":
+        candidate["contract_results"][0]["check_results"][0]["evidence"]["artifact_ref"] = (
+            candidate["artifact_refs"][3]
+        )
+    elif variant == "wrong_root":
+        candidate["artifact_refs"][1]["root"] = "target"
+    elif variant == "wrong_version":
+        candidate["artifact_refs"][2]["artifact_version"] = 2
+    elif variant == "wrong_path":
+        candidate["artifact_refs"][2]["path"] = "../private-path.csv"
+    elif variant == "wrong_limits":
+        candidate["evidence"]["limits"]["rows_per_check"] = 3
+    elif variant == "wrong_classes":
+        candidate["evidence"]["data_classes"].reverse()
+    elif variant == "wrong_policy":
+        candidate["evidence"]["failure_details_policy"] = "optional"
+    elif variant == "wrong_report_ref":
+        candidate["evidence"]["report_ref"] = None
+    elif variant == "wrong_counts":
+        candidate["evidence"]["detail_status_counts"]["written"] = 3
+    else:
+        candidate["evidence"]["report_status"] = "failed"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._validate_v2_run_envelope(
+            candidate,
+            outcome=outcome,
+            details=details,
+            report_status="written",
+            csv_receipts=receipts,
+            report_receipt=report_receipt,
+        )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_v2_written_omissions_match_typed_retained_values(tmp_path: Path) -> None:
+    outcome, details, receipts, report_receipt = _written_fixture(tmp_path, "csv", omitted=True)
+    candidate = _written_candidate(outcome, details, receipts, report_receipt)
+    assert candidate["contract_results"][0]["check_results"][0]["evidence"]["omissions"] == [
+        "width"
+    ]
+    details[1] = _ReportDetail("written", "complete", 1)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _written_candidate(outcome, details, receipts, report_receipt)
+
+
+def _failure_candidate(outcome, details, report_status, *, failed_csv_refs=(), csv_receipts=()):
+    command = publication._resolve_evidence_command(outcome, details, report_status=report_status)
+    return projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=details,
+        report_status=report_status,
+        failed_csv_refs=failed_csv_refs,
+        csv_receipts=csv_receipts,
+        command=command,
+    )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    ("requirement", "case", "status", "reason", "omissions", "exported"),
+    (
+        ("disabled", "missing", "disabled", None, (), 0),
+        ("optional", "pass", "skipped", "not_failed", (), 0),
+        ("required", "warn", "skipped", "not_failed", (), 0),
+        ("required", "blocked", "skipped", "not_executed", (), 0),
+        ("required", "not_executable", "skipped", "not_executed", (), 0),
+        ("required", "skipped", "skipped", "not_executed", (), 0),
+        ("required", "executed_error", "skipped", "not_failed", (), 0),
+        ("required", "nonexecuted_error", "skipped", "not_executed", (), 0),
+        ("optional", "missing", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("required", "untrusted", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("optional", "empty", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("required", "budget", "unavailable", "budget_limited", ("budget", "unknown"), None),
+        ("optional", "invalid", "unavailable", "invalid_detail", ("unknown",), None),
+        ("required", "malformed", "unavailable", "acquisition_unavailable", ("unknown",), None),
+        ("optional", "writer_failed", "failed", "publication_failed", ("unknown",), None),
+        ("required", "writer_failed", "failed", "publication_failed", ("unknown",), None),
+    ),
+)
+def test_evidence_status_and_reason_truth_table(
+    tmp_path, requirement, case, status, reason, omissions, exported
+):
+    check = _planned("first")
+    actual = _passed(check)
+    if case == "warn":
+        actual = replace(actual, status=CheckStatus.WARN)
+    elif case == "executed_error":
+        actual = replace(actual, status=CheckStatus.ERROR)
+    elif case in ("blocked", "not_executable", "skipped", "nonexecuted_error"):
+        status_reason = {
+            "blocked": (CheckStatus.BLOCKED, CheckReason.PREREQUISITE_MISSING),
+            "not_executable": (CheckStatus.NOT_EXECUTABLE, CheckReason.MISSING_ENGINE_CAPABILITY),
+            "skipped": (CheckStatus.SKIPPED, CheckReason.SKIPPED_BY_POLICY),
+            "nonexecuted_error": (CheckStatus.ERROR, None),
+        }
+        check_status, check_reason = status_reason[case]
+        actual = CheckResult(
+            check_id=check.check_id,
+            name=check.name,
+            check_type=check.check_type,
+            contract_name="orders",
+            status=check_status,
+            executed=False,
+            blocked_by=("check.shop.orders.prerequisite",) if case == "blocked" else (),
+            message="private-blocked-message",
+            diagnostics=(
+                Diagnostic(
+                    code="RC_TEST_PRIVATE",
+                    severity=DiagnosticSeverity.ERROR,
+                    message="private-blocked-canary",
+                ),
+            ),
+            reason_code=check_reason,
+        )
+    elif case != "pass":
+        actual = replace(actual, status=CheckStatus.FAIL)
+    category = (
+        ExitCategory.CHECK_FAILURE
+        if actual.status is CheckStatus.FAIL
+        else ExitCategory.RUNTIME_ERROR
+        if actual.status is CheckStatus.ERROR
+        else ExitCategory.SUCCESS
+    )
+    outcome = _outcome(_plan(check), _result(actual), category=category)
+    policy = _parse_evidence_policy({"failure-details": requirement})
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    sealed = None
+    if case in ("empty", "budget", "invalid"):
+        retention_reason = {
+            "empty": _RetentionReason.UNAVAILABLE,
+            "budget": _RetentionReason.BUDGET_LIMITED,
+            "invalid": _RetentionReason.INVALID_DETAIL,
+        }[case]
+        record = _RetainedCheckEvidence(
+            1,
+            "row_count_diff",
+            _FailureDetail(_OmittedValue.UNKNOWN, (), _EvidenceCoverage.UNKNOWN),
+            0,
+            retention_reason,
+            invocation_id=outcome.run_id,
+        )
+        sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    elif case in ("writer_failed", "malformed", "untrusted"):
+        record = _retain_check_detail(
+            invocation_id=outcome.run_id,
+            check_ref=1,
+            check_type="row_count_diff",
+            key_count=0,
+            detail=_FailureDetail(1, (_SummaryUnit(8, 7, 1),), _EvidenceCoverage.COMPLETE),
+            policy=policy,
+            rows=1,
+            available_bytes=policy.limits.bytes_per_check,
+        )
+        if case == "malformed":
+            record = replace(record, encoded_bytes=1)
+        sealed = _SealedEvidence(
+            "run-" + "f" * 32 if case == "untrusted" else outcome.run_id,
+            policy,
+            (record,),
+        )
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=sealed,
+        result_destination=_ResultDestination(target.root, target.root_identity),
+    )
+    coverage = "not_applicable" if status in ("disabled", "skipped") else "unknown"
+    details = {1: _ReportDetail(status, coverage, exported, reason, omissions)}
+    candidate = _failure_candidate(
+        outcome, details, "disabled", failed_csv_refs=(1,) if case == "writer_failed" else ()
+    )
+    record = candidate["contract_results"][0]["check_results"][0]
+    assert record["status"] == actual.status.value
+    assert record["evidence"] == {
+        "status": status,
+        "coverage": coverage,
+        "exported_records": exported,
+        "omissions": list(omissions),
+        "reason_code": reason,
+        "artifact_ref": None,
+    }
+    assert record["artifact_refs"] == []
+    assert len(candidate["artifact_refs"]) == 1
+    assert candidate["evidence"]["detail_status_counts"] == {**_COUNTS, status: 1}
+    assert candidate["invocation"]["exit_category"] == category.value
+    failed = status in ("unavailable", "failed")
+    assert candidate["command"]["exit_code"] == (
+        3 if failed and requirement == "required" else candidate["invocation"]["exit_code"]
+    )
+    assert len(candidate["command"]["diagnostics"]) == int(failed)
+    if failed:
+        diagnostic = candidate["command"]["diagnostics"][0]
+        assert diagnostic["severity"] == ("error" if requirement == "required" else "warning")
+        assert diagnostic["resource_name"] == "check-1"
+        assert diagnostic["code"] == (
+            "RC_EVIDENCE_DETAIL_UNAVAILABLE"
+            if status == "unavailable"
+            else "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED"
+        )
+        assert diagnostic["path"] is None
+    assert candidate["diagnostics"] == []
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("category", tuple(ExitCategory))
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("report_status", ("unavailable", "failed"))
+@pytest.mark.parametrize("scope_kind", ("empty", "unknown"))
+def test_v2_report_failure_preserves_primary_and_command_precedence(
+    tmp_path, category, requirement, report_status, scope_kind
+):
+    outcome = _outcome(None, None, known_empty=scope_kind == "empty", category=category)
+    policy = _parse_evidence_policy({"report": requirement, "failure-details": "optional"})
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        result_destination=_ResultDestination(target.root, target.root_identity),
+        configured_report_root=tmp_path / "private-report-root",
+    )
+    candidate = _failure_candidate(outcome, {}, report_status)
+    assert candidate["invocation"]["exit_category"] == category.value
+    expected = (
+        "runtime_error"
+        if requirement == "required"
+        and category in (ExitCategory.SUCCESS, ExitCategory.CHECK_FAILURE)
+        else category.value
+    )
+    codes = {
+        "success": 0,
+        "check_failure": 1,
+        "validation_error": 2,
+        "runtime_error": 3,
+        "configuration_error": 4,
+    }
+    assert candidate["command"]["exit_category"] == expected
+    assert candidate["command"]["exit_code"] == codes[expected]
+    assert candidate["command"]["diagnostics"] == [
+        {
+            "code": "RC_EVIDENCE_REPORT_UNAVAILABLE"
+            if report_status == "unavailable"
+            else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+            "severity": "warning" if requirement == "optional" else "error",
+            "message": "Requested report could not be prepared from verified outcome facts."
+            if report_status == "unavailable"
+            else "Report publication failed.",
+            "resource_type": "html_report",
+            "resource_name": None,
+            "path": None,
+            "line": None,
+            "column": None,
+            "hint": "Inspect the invocation diagnostics locally."
+            if report_status == "unavailable"
+            else "Inspect the configured report destination and available storage locally.",
+        }
+    ]
+    assert candidate["evidence"]["report_status"] == report_status
+    assert candidate["evidence"]["report_ref"] is None
+    assert candidate["evidence"]["detail_status_counts"] == (
+        _COUNTS if scope_kind == "empty" else None
+    )
+    assert len(candidate["artifact_refs"]) == 1
+    assert "private-" not in json.dumps(candidate, allow_nan=False)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+def test_v2_mixed_written_and_failed_detail_receipts(tmp_path):
+    outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
+    details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    receipts[1].path.unlink()
+    candidate = _failure_candidate(
+        outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts[:1]
+    )
+    assert candidate["evidence"]["detail_status_counts"] == {**_COUNTS, "written": 1, "failed": 1}
+    assert [ref["check_ref"] for ref in candidate["artifact_refs"]] == [None, 1]
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["command"]["exit_code"] == 3
+    assert candidate["command"]["diagnostics"][0]["resource_name"] == "check-2"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(outcome, details, "disabled", csv_receipts=receipts[:1])
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(
+            outcome, details, "disabled", failed_csv_refs=(2,), csv_receipts=receipts
+        )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "variant", ("category", "foreign_outcome", "different_status", "unattested")
+)
+def test_v2_rejects_unattested_or_stale_command_owner_facts(tmp_path, variant):
+    outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
+    details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    receipts[1].path.unlink()
+    owner = publication._resolve_evidence_command(outcome, details, report_status="disabled")
+    if variant == "category":
+        owner = replace(owner, result=replace(owner.result, exit_category=ExitCategory.SUCCESS))
+    elif variant == "foreign_outcome":
+        owner = publication._resolve_evidence_command(
+            replace(outcome), details, report_status="disabled"
+        )
+    elif variant == "different_status":
+        owner = publication._resolve_evidence_command(
+            outcome,
+            {
+                1: details[1],
+                2: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable"),
+            },
+            report_status="disabled",
+        )
+    else:
+        diagnostic = replace(owner.result.diagnostics[0], message="private-unattested-canary")
+        owner = replace(
+            owner, result=ServiceResult(ExitCategory.RUNTIME_ERROR, diagnostics=(diagnostic,))
+        )
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_v2_run_envelope(
+            outcome,
+            generated_at=_TIMESTAMP,
+            details=details,
+            report_status="disabled",
+            failed_csv_refs=(2,),
+            csv_receipts=receipts[:1],
+            command=owner,
+        )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("missing", "removed", "wrong_identity", "missing_report_root"))
+def test_v2_requires_verified_publication_lifecycle(tmp_path, variant):
+    outcome, details = _fixture("unknown", tmp_path)
+    report_status = "disabled"
+    if variant == "missing":
+        outcome = replace(outcome, result_destination=None)
+    elif variant == "removed":
+        outcome.result_destination.directory.rmdir()
+    elif variant == "wrong_identity":
+        destination = outcome.result_destination
+        outcome = replace(
+            outcome,
+            result_destination=replace(destination, identity=(0, 1)),
+        )
+    else:
+        outcome = replace(outcome, evidence_policy=_parse_evidence_policy({"report": "optional"}))
+        report_status = "unavailable"
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        _failure_candidate(outcome, details, report_status)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("scope_kind", ("empty", "unknown"))
+def test_v2_early_report_with_no_detail_records(tmp_path, scope_kind):
+    outcome = _outcome(None, None, known_empty=scope_kind == "empty")
+    target = tmp_path / "target"
+    target.mkdir()
+    identity = _inspect_artifact_directory(target)
+    assert identity is not None
+    report = _bundle(tmp_path / "reports", outcome.run_id)
+    payload = b"<!doctype html><title>Early outcome</title>"
+    path = report.directory / "report.html"
+    path.write_bytes(payload)
+    receipt = _ReportReceipt(report, _inspect_regular_artifact(path), len(payload))
+    outcome = replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(
+            {"report": "required", "failure-details": "required"}
+        ),
+        configured_report_root=report.root,
+        result_destination=_ResultDestination(target, identity),
+    )
+    candidate = _written_candidate(outcome, {}, (), receipt)
+    assert candidate["evidence"]["report_status"] == "written"
+    assert candidate["evidence"]["detail_status_counts"] == (
+        _COUNTS if scope_kind == "empty" else None
+    )
+    assert candidate["command"]["diagnostics"] == []
+    assert candidate["command"]["exit_code"] == 3
+    assert not (target / "evidence").exists()
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("detail_requirement", ("optional", "required"))
+@pytest.mark.parametrize("report_requirement", ("optional", "required"))
+def test_v2_combined_failure_order_and_shared_detail_facts(
+    tmp_path, detail_requirement, report_requirement
+):
+    outcome, _, receipts, report_receipt = _written_fixture(tmp_path)
+    policy = replace(
+        outcome.evidence_policy,
+        failure_details=type(outcome.evidence_policy.failure_details)(detail_requirement),
+        report=type(outcome.evidence_policy.report)(report_requirement),
+    )
+    # First check has no retained record, second had a writer fault.
+    sealed = replace(outcome.evidence, policy=policy, records=outcome.evidence.records[1:])
+    outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
+    for receipt in receipts:
+        receipt.path.unlink()
+    report_receipt.path.unlink()
+    details = projection._prepare_evidence_details(
+        outcome, projection._prepare_structural_scope(outcome), failed_csv_refs=(2,)
+    )
+    assert details == {
+        1: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable", ("unknown",)),
+        2: _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",)),
+    }
+    # Reverse the input order; the finalizer must still emit plan order.
+    candidate = _failure_candidate(
+        outcome, dict(reversed(tuple(details.items()))), "failed", failed_csv_refs=(2,)
+    )
+    diagnostics = candidate["command"]["diagnostics"]
+    assert [(d["code"], d["resource_name"]) for d in diagnostics] == [
+        ("RC_EVIDENCE_DETAIL_UNAVAILABLE", "check-1"),
+        ("RC_EVIDENCE_DETAIL_PUBLICATION_FAILED", "check-2"),
+        ("RC_EVIDENCE_REPORT_PUBLICATION_FAILED", None),
+    ]
+    assert [d["severity"] for d in diagnostics] == [
+        "error" if detail_requirement == "required" else "warning",
+        "error" if detail_requirement == "required" else "warning",
+        "error" if report_requirement == "required" else "warning",
+    ]
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["command"]["exit_code"] == (
+        3 if "required" in (detail_requirement, report_requirement) else 1
+    )
+    assert candidate["diagnostics"] == []
+    assert candidate["evidence"]["detail_status_counts"] == {
+        **_COUNTS,
+        "unavailable": 1,
+        "failed": 1,
+    }
+    assert len(candidate["artifact_refs"]) == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("coverage", ("complete", "truncated", "unknown"))
+def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_path, coverage):
+    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
+    record = outcome.evidence.records[0]
+    record = replace(
+        record,
+        detail=replace(record.detail, coverage=_EvidenceCoverage(coverage)),
+    )
+    # Coverage changes no bytes in the CSV; the typed owner alone establishes it.
+    sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
+    outcome = replace(outcome, evidence=sealed)
+    scope = projection._prepare_structural_scope(outcome)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_evidence_details(outcome, scope)
+    details = projection._prepare_evidence_details(outcome, scope, csv_receipts=receipts)
+    assert details[1] == _ReportDetail("written", coverage, 1, total_known=True)
+    candidate = _written_candidate(outcome, details, receipts, None)
+    detail = candidate["contract_results"][0]["check_results"][0]["evidence"]
+    assert detail["coverage"] == coverage
+    assert detail["reason_code"] is None
+    assert detail["omissions"] == []
+    assert candidate["command"]["exit_code"] == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("budget", "unknown_total"))
+def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, variant):
+    check = replace(_planned("first"), check_type="missing_keys")
+    actual = replace(_passed(check), status=CheckStatus.FAIL)
+    outcome = _outcome(_plan(check), _result(actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy(
+        {"failure-details": "required", "data-classes": ["keys", "counts"]}
+    )
+    total = 2 if variant == "budget" else _OmittedValue.UNKNOWN
+    units = (_KeyUnit((8,)), _KeyUnit((9,))) if variant == "budget" else (_KeyUnit((8,)),)
+    record = _retain_check_detail(
+        invocation_id=outcome.run_id,
+        check_ref=1,
+        check_type="missing_keys",
+        key_count=1,
+        detail=_FailureDetail(
+            total,
+            units,
+            _EvidenceCoverage.COMPLETE if variant == "budget" else _EvidenceCoverage.UNKNOWN,
+        ),
+        policy=policy,
+        rows=1,
+        available_bytes=policy.limits.bytes_per_check,
+    )
+    assert record.reason is (_RetentionReason.BUDGET_LIMITED if variant == "budget" else None)
+    sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    target = _bundle(tmp_path / "target", outcome.run_id)
+    path = target.directory / "check-1.csv"
+    path.write_bytes(b"".join(_failure_csv_chunks(sealed, record)))
+    identity = _inspect_regular_artifact(path)
+    assert identity is not None
+    receipts = (_CsvReceipt(target, 1, identity, record.encoded_bytes, 1),)
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence=sealed,
+        result_destination=_ResultDestination(target.root, target.root_identity),
+    )
+    details = projection._prepare_evidence_details(
+        outcome, projection._prepare_structural_scope(outcome), csv_receipts=receipts
+    )
+    candidate = _written_candidate(outcome, details, receipts, None)
+    evidence = candidate["contract_results"][0]["check_results"][0]["evidence"]
+    assert evidence["status"] == "written"
+    assert evidence["coverage"] == ("truncated" if variant == "budget" else "unknown")
+    assert evidence["exported_records"] == 1
+    assert evidence["reason_code"] == ("budget_limited" if variant == "budget" else None)
+    assert evidence["omissions"] == (["budget"] if variant == "budget" else ["unknown"])
+    assert details[1].total_known is (variant == "budget")
+    assert candidate["command"]["diagnostics"] == []
+    assert candidate["command"]["exit_code"] == candidate["invocation"]["exit_code"] == 1
