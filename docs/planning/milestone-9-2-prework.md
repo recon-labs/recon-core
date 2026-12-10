@@ -2388,3 +2388,61 @@ details, evidence navigation and failure/blocked states. Do not lock HTML
 design or advance dependent integration until explicitly approved.
 No HTML screenshot or design approval has occurred. No main merge, PR,
 tag or release.
+
+
+## B2 B05 comparison facts - validated checkpoint - 2026-12-10
+
+The approved H5 categorical facts are attached at existing successful
+bound row-count, grain-key and aggregate comparison owners. Aggregate
+admission carries the resolved explicit/default tolerance category;
+the already validated result branch proves whether numeric tolerance
+was evaluated. Diagnostic-only replacements preserve the private
+attestation; arbitrary replacements do not. The existing bound runner
+confirms exact result and immutable fact identity after verified admission
+and completed cleanup, only for trusted report-enabled public runs.
+The report-private projection consumes confirmed facts in complete
+matched scope. No raw values, tolerance magnitude, authored identifiers,
+new public v1 keys, additional native queries or permission management.
+Unproven facts are absent; nonexecuted checks do not claim applied policy.
+
+Validation chronology (audit-only):
+- 11db95652645498ea5695843bea83798f1f4ab0f, run 48571408072:
+  nine expected failures for missing projection.
+- d10d2bcfcb263d4933ce1abe1b82446cbf2ae80e, run 48571865446:
+  1063 passed, formatting/lint RED, typing/capture clean.
+- 55dfbd9a51e63fc8d69280ba2815f50d0665fa00, run 48575088426:
+  one expected replaced-proof failure, seven passed, 82 deselected.
+- 9af9fc118a0a34a38f1978198899214d738be786, run 48575402359:
+  1065 passed, two formatting-related lint findings.
+- b6786249882cf2ea6a0c9d5cc8cb9537245ec730, run
+  [48576650578](https://github.com/recon-labs/recon-core/actions/runs/48576650578),
+  job 149258858437: 1065 passed, 11 changed Python files formatted,
+  lint clean, mypy 129 files clean, regression capture validation and
+  73 script tests passed, advisory no missing decisions.
+All nine native families, report-only no-extra-read, explicit/default
+tolerance, numeric/NULL-only, actual cleanup/blocked cases, copied/replaced
+proof, foreign run and custom engine exercised. Existing semantic and
+privacy assertions preserved. Full milestone B4 and actual HTML RH01/RH02
+coverage remain required, including invalid policy/result variants.
+
+All six ledgers compared to B03/B04: 79 records, 134 gate assignments,
+521 prior references preserved and three added (524 total).
+regression_capture_decision: row-added (existing projection privacy row
+extended). No gate closure/change. Exact 12 non-workflow tested blobs
+matched by SHA and changed-path inventory in core feature commit
+aac492c56a1b84c59f87cdd7391c43a38738f5d1, tree 02d22a489483aee999a95f45c676c0113b90297e.
+Audit cleanup c4d4f2051c4ed25e3febee470195f7afd98298f0 removes only
+temporary workflow and restores that tree. Remote fallback used; no
+local checkout. Review-fix: scoped proof correction and format-only
+follow-up validated; no unresolved actionable B05 finding identified
+within this checkpoint. Split Decision: Follow Existing Split.
+Anti-pattern check: existing comparison and lifecycle owners, no second
+comparison or security/permission policy expansion. This is not a
+hostile-process isolation mechanism. No full milestone completion claim.
+
+Next B06: existing structural scope projection shared by JSON, report
+and terminal, attention as an index of the same safe records, no
+renderer-side aggregation. Then B07-B11 actual offline report; stop for
+maintainer screenshot approval at 1280 and 390 CSS px before design lock
+or dependent integration. No HTML approval yet. No PR, main merge, tag
+or release.
