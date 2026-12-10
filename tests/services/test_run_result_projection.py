@@ -901,3 +901,25 @@ def test_shared_structural_view_distinguishes_absent_and_invalid_scope(variant: 
         else None
     )
     assert scope["reconciliation_status"] == ("no_checks" if variant == "known_empty" else None)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("variant", ("shadowed_field", "wrong_summary", "foreign_scope"))
+def test_shared_scope_rejects_invalid_supplied_candidate(variant: str) -> None:
+    first = _planned("first")
+    outcome = _outcome(_plan(first), _result(_passed(first)))
+    scope = projection_module._prepare_structural_scope(outcome)
+    if variant == "shadowed_field":
+        scope["publication"] = "private-canary"  # type: ignore[typeddict-unknown-key]
+    elif variant == "wrong_summary":
+        scope["summary"] = dict.fromkeys((status.value for status in CheckStatus), 0)
+    else:
+        second = _planned("second")
+        scope = projection_module._prepare_structural_scope(
+            _outcome(_plan(second), _result(_passed(second)))
+        )
+    with pytest.raises(ValueError, match="Invalid run result snapshot") as exc:
+        projection_module._prepare_run_envelope(
+            outcome, generated_at=_TIMESTAMP, structural_scope=scope
+        )
+    assert "private-canary" not in str(exc.value)

@@ -267,3 +267,49 @@ def test_terminal_only_retains_structural_counts_without_writes(tmp_path: Path, 
         assert f"{status}={count}" in terminal.message
     assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
     assert not (tmp_path / "reports").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("terminal_only", (False, True))
+def test_structural_projection_failure_does_not_publish_unverified_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_only: bool
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    if terminal_only:
+        config = tmp_path / "recon_project.yml"
+        config.write_text(
+            config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+            encoding="utf-8",
+        )
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+    assert outcome.scope_facts.complete is True
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    def fail_projection(*args: object, **kwargs: object) -> None:
+        raise ValueError("private-projection-canary")
+
+    def unexpected_write(*args: object, **kwargs: object) -> None:
+        pytest.fail("Unverified scope must not reach publication")
+
+    monkeypatch.setattr(run_publication_module, "_prepare_structural_scope", fail_projection)
+    monkeypatch.setattr(run_publication_module, "_publish_result", unexpected_write)
+    result = run_publication_module._finalize_run_publication(
+        outcome, generated_at=outcome.finished_at
+    )
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert result.message is not None
+    assert "reconciliation: unknown" in result.message
+    assert "planned: unknown; finalized: unknown; executed: unknown" in result.message
+    assert "pass=unknown, fail=unknown" in result.message
+    assert "Run result not written" in result.message
+    assert [record.code for record in result.diagnostics] == [
+        "RC_RUNTIME_RUN_INTERNAL_ERROR"
+        if terminal_only
+        else "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED"
+    ]
+    assert "private-projection-canary" not in repr(result.to_dict())
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
