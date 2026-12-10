@@ -2738,3 +2738,72 @@ owns command decision, projection verifies owner facts, no second live
 publication route. Review-fix: replaced owner category and test fixture
 findings corrected, targeted GREEN; cumulative acceptance pending.
 No new material decision, main merge, PR, tag or release.
+
+## B3 B12/B13 private projection acceptance and integration - 2026-12-10
+
+Continued isolated audit branch from e22d12c83bfb19a4f6e6c4a433e131080ee20316.
+Fresh cumulative review found a snapshot candidate without evidence receipts
+could bypass verified target lifecycle, and report/JSON detail mapping
+needed a shared receipt-backed owner seam. Test-first commit
+f3ea87548ae8b15c98280ac6fd865e3f6db36def:
+[RED run 48639887089](https://github.com/recon-labs/recon-core/actions/runs/48639887089),
+job 149486232953, 11 intended failures (four lifecycle, seven missing
+shared mapping), 267 passed including early report-only positive cases.
+Fixes 5e5be9c8c377d67d2e91d37b00c38a6799d0015c and
+1a12906c2ef86b18dbc421d3af8f7815f32b0784 require verified target even
+without evidence receipts, configured absolute report root when enabled,
+and reuse exact sealed detail mapping for the report and v2 snapshot.
+Shared written facts require actual matching CSV receipts.
+[GREEN run 48640171396](https://github.com/recon-labs/recon-core/actions/runs/48640171396),
+job 149487256102: 278 passed, format/lint/type checks passed.
+Additional acceptance of executed/nonexecuted error, blocked/skipped/
+not-executable applicability, valid budget-limited and unknown-total
+records, using a canonical multi-record key-family fixture.
+[GREEN run 48640503717](https://github.com/recon-labs/recon-core/actions/runs/48640503717),
+job 149488452606: 284 passed, formatting/lint/mypy clean.
+19 new acceptance cases compared with previous 265-test checkpoint.
+Five new concrete regression anchors, all 562 prior references retained
+(567 total), no gate disposition changed.
+
+Cumulative candidate 75319cb8296b8240a03692dbe10f6089aa4ab225:
+[GREEN run 48640566234](https://github.com/recon-labs/recon-core/actions/runs/48640566234),
+job 149488680181: 1265 passed, 1 skipped (Windows junction on Ubuntu),
+12 warnings, 152.52s across evidence/artifacts/services/CLI. Four changed
+Python files formatted, lint clean, mypy 131 source files clean, regression
+capture validation and 73 capture-script tests passed, changed-path
+advisory clear. Final reviewed private projection scope has no remaining
+actionable in-scope finding. Existing v1 projection/publication tests,
+approved HTML renderer, HTML tests, design contract, live v1 writer and
+service entrypoint blobs unchanged. All baseline capture references
+preserved; 16 new references across B12/B13. Temporary workflow removed
+at 3fedf9cfbe3763aabdf2b0208d18c02ad1e3c4b7, removal-only compared with
+tested candidate. Clean tree 670816284ecc5155fbbb26b1a841f8ec6e3d960f;
+exact tree checked by child commit 618a3830515cb75335ae3a8acb01c20335c4f7a9
+(no file difference). Eight non-workflow changed blobs match tested
+candidate; leased feature integration f7831350b3fa509eb70b1c6b74b8dae974e9dfef
+from prior feature head 2bc3e11dec55ee915e49f573c5020f95219f0985 verified.
+Audit branch retained clean for review history.
+
+B12/B13 private schema and outcome implementation accepted and integrated;
+this is not live v2 publication, full B3 or milestone acceptance. Future
+finalizer must use the shared receipt-verified detail facts for both HTML
+and JSON, preserve primary diagnostics and revalidate actual receipts.
+B14-B18 still own actual root/namespace preflight, inherited permissions,
+exclusive staged writers, cleanup uncertainty, final receipt validation,
+JSON-last commit and abrupt/overlap proof. B4 owns sole live finalizer,
+CLI/native and full platform/browser acceptance; one Linux-skipped
+Windows junction test remains assigned there. No new permission-management
+scope or material design decision. Local checkout unavailable; approved
+remote CI fallback. Split Decision: Follow Existing Split.
+Anti-pattern check: clear within reviewed private scope; existing
+structural, evidence retention, artifact and finalizer owners reused.
+Review-fix: lifecycle/shared mapping correction cycle completed,
+cumulative review of B12/B13 clean; no claim of absent future defects.
+No main merge, PR, tag or release.
+
+Next B14: verified output destinations and namespace preflight, following
+approved read-only original-component inspection, actual identity comparison,
+known mutual reserved namespace conflicts before mandatory target mutation,
+independent optional report faults, benign nested roots and no disabled
+destination inspection. Test-first against actual filesystem fixtures and
+existing v1 target behavior. B15-B18 and B4 remain pending.
