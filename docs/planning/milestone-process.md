@@ -43,6 +43,66 @@ If this prework is missing, stale, or inconsistent, do the pre-milestone
 alignment work before coding. Low-risk classification does not remove this
 requirement.
 
+## Mandatory final preflight report and implementation approval
+
+Every milestone, implementation-bearing sub-milestone and equivalent
+roadmap work item, at every risk level, must end its preflight with a
+user-facing report and an explicit maintainer implementation-approval
+checkpoint. Schedule this as the final prework step, after cumulative
+preflight review and correction, before implementation or implementation
+test changes. Existing approved ADRs or lightweight prework do not waive
+this checkpoint.
+
+Investigate and resolve decisions that can legitimately be settled from
+approved requirements and reliable evidence. Do not invent answers, silently
+expand scope or assume decisions reserved for the maintainer. For each
+unresolved material decision, report the options, practical consequences
+and recommended choice. Identify blockers, their impact and the next
+action required to remove them.
+
+Report in plain language, as briefly as possible without omitting material
+details. Explain technical decisions in terms of practical consequences,
+and link to the existing detailed prework instead of reproducing it.
+Cover all of the following, grouping related points where useful:
+
+- Objective: what is being built and why.
+- Findings: what the investigation established, including feasibility and
+  evidence limitations.
+- Decisions: every material decision and its rationale.
+- Implementation: what will be built and how, including the owner boundaries.
+- Out of scope: what will deliberately not be built.
+- Tests and gates: what will be tested and proven, including exit review.
+- Impact: architecture, compatibility, privacy, security and resources.
+- Split Decision and semantic anti-pattern/review-fix status.
+- Open questions: whether every material decision is resolved, the count
+  and details of any remaining questions, options and recommendations.
+- Blockers: explicitly state none or identify each blocking item.
+- Readiness: actual preflight and design-review status, and whether
+  implementation is ready for approval or remains blocked.
+
+A ready report must explicitly state that preflight and design review
+are complete, all required decisions are resolved, open questions and
+blockers are zero, and implementation is awaiting approval. Ask:
+"Do you approve the proposed design and authorize implementation?"
+Stop at this checkpoint. If required proof or decisions remain unresolved,
+report the actual incomplete/blocked status, request the needed decisions
+or permission to resolve blockers, and do not request or treat premature
+implementation approval as sufficient. Re-review and issue the final report
+again when readiness is established.
+
+Only explicit maintainer approval of the reported milestone/sub-milestone
+design and implementation scope permits implementation. An unambiguous
+affirmative reply to that specific approval request is sufficient; general
+continuation instructions, past approval of prework, another milestone,
+or a different design are not. Record the approved scope, prework revision
+or equivalent identity, and approval reference in the existing milestone
+planning record before starting implementation. Verify the record when
+resuming work. If a material design decision or scope changes after
+approval, stop, report the change and its consequences, review the revised
+prework and obtain renewed approval before implementing the changed design.
+Existing validation-only feasibility authorization and separate Git, PR,
+merge and release permissions remain unchanged.
+
 ## Mandatory execution resource safety checkpoint
 
 For every milestone audit, prework and phase exit affecting execution, profiling,
@@ -226,7 +286,10 @@ Milestone prework step plans must follow this flow:
    constraints,
 6. validate that no gate, matrix row, BDD/workflow scenario, test requirement,
    docs update, public contract concern, phase-exit requirement, or blocker is
-   orphaned.
+   orphaned,
+7. complete the cumulative preflight review-fix cycle, provide the
+   [mandatory final preflight report and implementation approval](#mandatory-final-preflight-report-and-implementation-approval),
+   and stop for explicit approval before starting implementation.
 
 For any prework step that may involve research, record one of:
 
@@ -430,7 +493,8 @@ Use a stepwise split workflow for high-risk milestones:
    consistent.
 6. Validate references and report the future implementation plan.
 7. Do not code until the assigned prework for the relevant sub-milestone is
-   complete.
+   complete and its mandatory final report and explicit implementation
+   approval checkpoint are satisfied.
 
 ## Mandatory type-compatibility assignment review
 
