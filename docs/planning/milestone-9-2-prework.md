@@ -1,0 +1,128 @@
+# Milestone 9.2 - Public evidence and publication prework
+
+Status: in progress; implementation not approved. Scope and owner audit
+checkpoint, 2026-12-10. Baseline `6f3276ed2d66d079eb4e31f12975d53961e5e0f6`
+contains accepted M9.1 private acquisition and the updated milestone process.
+The tested M9.1 runtime is `ac50dae37e6cc1c2fcbecccd13d62fb2b20e3b62`
+([19-job proof](https://github.com/recon-labs/recon-core/actions/runs/48497204450)).
+
+## Scope and authority
+
+Follow the existing M9.1/M9.2 split. M9.2 integrates public configuration,
+bounded typed CSV, static offline HTML report, verified local publication,
+run-result v2 and final CLI status. B1-B4 are implementation steps, not
+independent public releases or further milestones. The accepted
+[ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md),
+[implementation contract](milestone-9-implementation-design.md),
+[writer contract](../implementation/evidence-writers.md),
+[report contract and RH01-RH11](milestone-9-report-design.md) and
+[M9.1 acceptance](milestone-9-1-prework.md#implementation-conformance-and-acceptance)
+govern. Q1-Q11 and H1-H12 remain accepted, not reopened.
+The next milestone sequence remains M9.5 then M10.
+
+Non-goals: new comparison semantics, type widening, source/target
+scope expansion, new native query paths, full-row exports, external
+sinks, history/automatic retention, selectors, sampling, state, advanced
+formats, dashboard dependencies, change to accepted report design.
+Existing supported comparison and local publication safety remain intact.
+
+## Current owner audit and engineering findings
+
+| Owner / current source | Intended change / boundary |
+| --- | --- |
+| `config/project_config.py`, `config/_evidence_policy.py` | Strict project-level version-1 mapping. Reuse the immutable parser and existing unique-key YAML loader; no second policy parser or public setting without end-to-end delivery. Safe config diagnostics before output invalidation/native work. |
+| `project/context.py`, `project/paths.py`, `services/run.py` | Resolve policy once and use already resolved target/report roots. Preserve private execution-only test seam; public execute uses validated project policy, not test injection. Terminal-only skips all durable publication preparation; existing snapshot unchanged. |
+| `services/_run_lifecycle.py`, `services/_evidence_handoff.py` | Seal policy and trusted destination facts independently of optional retained detail. Report-only, disabled detail, missing/untrusted acquisition and early failures cannot be inferred from absence of the private handoff. Preserve sealed comparison/stop/cleanup facts. |
+| `evidence/_retention.py`, `evidence/_encoding.py` | Reuse exact canonical header, field and row encoding. The retained record has check ordinal, type, detail and encoded byte count, but no explicit key count; prove validated column shape at the existing retention owner and carry it privately if needed. Never infer authoritative key arity from untrusted row values or invent a second serializer. Recheck exact byte count and complete record budget; no header-only CSV. |
+| `services/_run_result_projection.py` | Existing closed v1 shape and owner-fact validation are the baseline. Factor shared structural projection for report/JSON/terminal, not three aggregators. Extend v2 references/command/evidence fields and exact truth validation against the accepted delta; preserve v1 field meanings, not duplicate v1 output. |
+| `artifacts/_paths.py`, `artifacts/run_result_writer.py` | Existing no-redirect, single-link, case-collision, identity, staging and atomic replacement primitives. Extend only for verified invocation-owned evidence; no adoption, arbitrary overwrite or global cleanup. Keep authoritative JSON commit last. |
+| `adapters/_resource_scratch.py`, `adapters/_windows_scratch_security.py`, `adapters/_darwin_scratch_security.py` | Existing private native filesystem identity and ACL mechanisms are candidates for narrowly shared filesystem protection, not an adapter dependency in report/writer code. Scratch cleanup and persistent evidence lifecycles are distinct. Verify actual persistent file privacy before writing values and after commit; fail closed when not proven. |
+| `services/_run_publication.py`, `services/results.py`, `cli/main.py` | One finalizer owns comparison versus publication/command outcomes. Current status counts are populated only when JSON is prepared; terminal-only needs truthful structural counts independent of file writes. Preserve existing config/validation precedence, never backfill HTML with a future JSON or final command claim. |
+
+The current v1 writer establishes safe reserved-path identity and atomic
+JSON replace but does not establish the stronger owner-only ACL guarantee
+needed for sensitive persistent CSV. Do not use chmod alone on Windows
+or mode bits alone on macOS, do not reuse recursive scratch cleanup for
+persistent bundles, and do not assume successful replace proves privacy.
+No source change has been made in this prework checkpoint.
+
+## Decisions carried forward
+
+- Default local v2 JSON only. Report and failure detail independently
+  disabled/optional/required. Explicit terminal-only mode writes nothing
+  and leaves earlier output unchanged. Invalid modes/classes/limits fail
+  as configuration errors. No default opt-in, per-contract/CLI/env override.
+- Use existing exact policy: 100 records/check, 1000/invocation,
+  4096 raw bytes/value, 1048576 bytes/check, 8388608 bytes/invocation.
+  Logical transport and encoded retention remain independent ledgers.
+  These are evidence limits, not comparison limits or physical guarantees.
+- CSV encoding v1, approved HTML format v1 and v2 run-results only.
+  Config and other artifact versions remain unchanged. No raw values
+  outside explicitly authorized CSV classes; HTML is structural.
+- Use canonical invocation/ordinal filenames under configured roots,
+  exclusive protected bundle ownership, actual written receipts and
+  safe relative references or root-relative text. JSON commits last;
+  never promise a multi-file transaction. Preserve previous bundles.
+- Optional unavailable/failed output warns; required unavailable/failed
+  output is runtime error except existing config/validation precedence.
+  Skipped/ineligible checks are not invented evidence failures.
+  Neither writer changes the authoritative comparison.
+- Preserve H1-H12, static reference report and RH01-RH11. Actual
+  generated HTML must match approved hierarchy and semantic structure,
+  with browser review at exit, no new runtime browser dependency.
+
+## Focused prework sequence
+
+Each step requires source/contract consistency and review-fix before
+advancing. Planned tests are targets, not executed proof.
+
+| Step | Objective / expected evidence | Stop condition |
+| --- | --- | --- |
+| P1 (current) | Pin M9.1 baseline, accepted decisions, B1-B4 owner seams, existing gate and test authorities; record specific remaining design work. | Unclear scope or conflicting authority. |
+| P2 | Resolve exact persistent filesystem protection and reference/cleanup protocol; inspect prior M8.3 and M9 feasibility and actual native security helpers, then perform bounded synthetic feasibility where proof is insufficient. Resolve root overlap, permission/ACL/identity loss, publication ordering, concurrent/abrupt failure. | Required protection not proven across supported platforms. |
+| P3 | Lock precise v2 field/value/null/enum/diagnostic table, status/requiredness truth table, projection authority, CSV shape and byte agreement, report bound/metadata accounting and safe link algorithm. Reconcile with M9.1 preservation and accepted report fixture; research only unresolved concrete decisions. | Contradiction, unbounded output or unproven privacy/provenance. |
+| P4 | Expand B1-B4 and RH01-RH11 into exact positive/negative/native/fault tests, BDD, responsibility map, all 79 capture record/506 reference dispositions and R/T/P/S gates; map actual paths, documentation, compatibility and exit proof. | Orphaned requirement, gate or capture disposition. |
+| P5 | Cumulative preflight review-fix; reconcile docs and companion. Deliver mandatory concise final preflight report, including actual decisions, questions/blockers and readiness; request explicit maintainer implementation approval only when ready. | Missing decision, proof, report or approval. |
+
+## Initial acceptance and resource routing
+
+| Slice | Required acceptance and ownership |
+| --- | --- |
+| B1 | Strict configuration parser integration, invalid/duplicate/null/bool/out-of-range inputs, default/empty/terminal/report-only/detail-only/both, no output invalidation before invalid config; preserve no-query default and private evidence handoff. Planned `tests/services/test_evidence_policy_integration.py` plus config owner tests. |
+| B2 | Canonical CSV round-trip, policy/width/unsupported/unknown omissions, exact row/byte/header boundaries, all nine families, no formula-leading cells or arbitrary object conversion. HTML RH01-RH08/RH10-RH11, shared truthful structural projection, no script/external resources, actual approved fixture, safe text/links, bounded rendering. Planned `tests/evidence/test_failure_csv.py`, `tests/evidence/test_html_report.py`. |
+| B3 | Verified root identities, private exclusive directories/files, same/distinct/overlapping/cross-volume roots, redirects/link/case collision, actual permission and identity proof, staged writes and ownership-only cleanup, foreign/duplicate refs, wrong invocation, malformed v2 candidate, atomic JSON-last, old bundle preservation. Planned `tests/artifacts/test_evidence_publication.py`, `tests/services/test_evidence_projection.py`. |
+| B4 | Real RunService/CLI config-to-acquisition-to-output, all statuses and early/empty/unknown scopes, disabled/terminal-only zero new writes, optional/required failures, JSON commit failure, truthful terminal counts and exit category, no post-seal native work; full standard/native matrix and actual browser review. Planned `tests/services/test_run_evidence.py`, `tests/cli/test_run_evidence.py`. |
+
+Apply R1/R4/R7 to bounded output, independent budgets and cumulative
+accounting; R2/R3/R5 to preserved native admission plus actual filesystem
+availability and verified scope, without new native policy; R6 to
+interruption and cleanup; R8/R9 to safe proven facts and no invented
+optimization claims; R10 to native/platform and bounded failure proof.
+P1-P6 require actual protected-platform behavior and truthful unsupported
+conditions. T1-T8 preserve existing domains, typed exact encoding,
+identity and placement; T9 distinguishes comparison and writer outcomes;
+T10 requires round-trip, independent truth and full conformance.
+S1-S8 remain assigned to M10.8/M13.5/M18/M29; no execution expansion.
+Gate 1 versioned output, 3F2/6 privacy and diagnostic conformance,
+5/5A command and lifecycle, 5E artifact safety, 4L/4P/4Q/8C as assigned,
+selector readiness and existing carryover remain mandatory. This is
+initial routing, not a completed row-by-row orphan or capture audit.
+
+## Readiness checkpoint
+
+Prior representative filesystem/encoding feasibility
+[46863503350](https://github.com/recon-labs/recon-core/actions/runs/46863503350)
+was recorded as six successful jobs; it is historical synthetic evidence,
+not proof of the exact M9.2 persistent writer. M9.1 final validation does
+not prove M9.2. P2 must inspect the actual prior coverage and close remaining
+feasibility gaps. A concrete bounded HTML rendering rule and exact v2
+receipt/status schema require P3. No new maintainer product decision has
+been identified at P1; engineering questions remain open. Do not treat
+this as zero open questions or approval readiness.
+
+Split Decision: Already Split / Follow Existing Split.
+Anti-pattern check: candidate owner boundaries identified; remaining
+filesystem sharing, projection and lifecycle design require review.
+Review-fix: P1 source/contract audit checkpoint; cumulative preflight
+review and required proof outstanding. No implementation or test changes,
+no implementation approval, no merge or release.
