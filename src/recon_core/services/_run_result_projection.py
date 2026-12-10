@@ -419,6 +419,9 @@ class _EvidenceCommandFacts:
     detail_statuses: tuple[tuple[int, str], ...]
     report_status: str
     result: ServiceResult
+    _owner_result: ServiceResult | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
 
 def _project_evidence_command(
@@ -441,6 +444,7 @@ def _project_evidence_command(
             and command.detail_statuses == statuses
             and command.report_status == report_status
             and type(command.result) is ServiceResult
+            and command._owner_result is command.result
             and command.result.message is None
             and type(command.result.exit_category) is ExitCategory
             and type(command.result.diagnostics) is tuple
