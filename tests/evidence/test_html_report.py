@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
 
 import pytest
 from tests.services.test_run_result_projection import (
@@ -26,10 +28,14 @@ class _ReportParser(HTMLParser):
         self.ids: list[str] = []
         self.tags: list[str] = []
         self.text: list[str] = []
+        self.hrefs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.tags.append(tag)
         values = dict(attrs)
+        href = values.get("href")
+        if href is not None:
+            self.hrefs.append(href)
         identifier = values.get("id")
         if identifier is not None:
             self.ids.append(identifier)
@@ -183,3 +189,176 @@ def test_report_rejects_invalid_detail_mapping_without_echoing_values(variant: s
     with pytest.raises(ValueError) as exc:
         projection._prepare_report_view(outcome, scope, candidates[variant])
     assert "private-malformed-canary" not in str(exc.value)
+
+
+def _receipt_fixture(tmp_path: Path, invocation_id: str, layout: str):
+    from recon_core.artifacts._evidence_publication import (
+        _CsvReceipt,
+        _EvidenceBundle,
+        _ReportReceiptContext,
+    )
+    from recon_core.artifacts._paths import (
+        _inspect_artifact_directory,
+        _inspect_regular_artifact,
+    )
+
+    project = tmp_path / "project with spaces"
+    project.mkdir()
+    target = project / "target"
+    report = project / "reports"
+    if layout == "same":
+        report = target
+    elif layout == "custom":
+        report = tmp_path / "private-report-ü"
+    elif layout == "nested":
+        report = target / "private-nested-report"
+
+    def bundle(root: Path):
+        directory = root / "evidence" / invocation_id
+        directory.mkdir(parents=True, exist_ok=True)
+        root_identity = _inspect_artifact_directory(root)
+        parent_identity = _inspect_artifact_directory(directory.parent)
+        directory_identity = _inspect_artifact_directory(directory)
+        assert root_identity is not None
+        assert parent_identity is not None
+        assert directory_identity is not None
+        return _EvidenceBundle(
+            root, invocation_id, root_identity, parent_identity, directory_identity
+        )
+
+    target_bundle = bundle(target)
+    report_bundle = bundle(report)
+    csv = target / "evidence" / invocation_id / "check-1.csv"
+    payload = b"synthetic,record\nexample,1\n"
+    csv.write_bytes(payload)
+    identity = _inspect_regular_artifact(csv)
+    project_identity = _inspect_artifact_directory(project)
+    assert identity is not None and project_identity is not None
+    receipt = _CsvReceipt(target_bundle, 1, identity, len(payload), 1)
+    context = _ReportReceiptContext(report_bundle, project, project_identity, (receipt,))
+    return context, csv, report / "evidence" / invocation_id / "report.html"
+
+
+def _link_outcome():
+    check = _planned("first")
+    outcome = _outcome(_plan(check), _result(replace(_passed(check), status=CheckStatus.FAIL)))
+    return replace(
+        outcome,
+        evidence_policy=_parse_evidence_policy(
+            {"report": "optional", "failure-details": "optional"}
+        ),
+    )
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("layout", ("same", "default", "custom", "nested"))
+def test_report_renders_only_safe_verified_links(tmp_path: Path, layout: str) -> None:
+    outcome = _link_outcome()
+    context, csv, report = _receipt_fixture(tmp_path, outcome.run_id, layout)
+    view = projection._prepare_report_view(
+        outcome,
+        projection._prepare_structural_scope(outcome),
+        {1: _ReportDetail("written", "complete", 1)},
+        receipt_context=context,
+    )
+    html = b"".join(_report_fragments(view)).decode("utf-8")
+    parser = _ReportParser()
+    parser.feed(html)
+    external = [href for href in parser.hrefs if not href.startswith("#")]
+    if layout in ("same", "default"):
+        expected = (
+            "check-1.csv"
+            if layout == "same"
+            else f"../../../target/evidence/{outcome.run_id}/check-1.csv"
+        )
+        assert external and set(external) == {expected}
+        assert all(Path(unquote(urlsplit(urljoin(report.as_uri(), href)).path)) == csv
+                   for href in external)
+    else:
+        assert external == []
+        assert f"target: evidence/{outcome.run_id}/check-1.csv" in html
+        assert "configured target root" in html
+    assert str(tmp_path) not in html
+    assert "private-report" not in html
+    assert "private-nested" not in html
+    assert "synthetic,record" not in html
+    assert "run_results.json" not in html
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "fault",
+    (
+        "missing_receipt", "duplicate_receipt", "foreign", "bad_ordinal", "bad_version",
+        "bad_count", "missing_file", "replaced_file", "changed_size", "redirect",
+        "hardlink", "case_collision", "report_replaced",
+    ),
+)
+def test_report_rejects_unverified_receipts(tmp_path: Path, fault: str) -> None:
+    outcome = _link_outcome()
+    context, csv, report = _receipt_fixture(tmp_path, outcome.run_id, "default")
+    receipt = context.csv_receipts[0]
+    if fault == "missing_receipt":
+        context = replace(context, csv_receipts=())
+    elif fault == "duplicate_receipt":
+        context = replace(context, csv_receipts=(receipt, receipt))
+    elif fault == "foreign":
+        context = replace(
+            context,
+            csv_receipts=(replace(receipt, bundle=replace(
+                receipt.bundle, invocation_id="run-" + "f" * 32
+            )),),
+        )
+    elif fault == "bad_ordinal":
+        context = replace(context, csv_receipts=(replace(receipt, check_ref=True),))
+    elif fault == "bad_version":
+        context = replace(context, csv_receipts=(replace(receipt, artifact_version=2),))
+    elif fault == "bad_count":
+        context = replace(context, csv_receipts=(replace(receipt, exported_records=2),))
+    elif fault == "missing_file":
+        csv.unlink()
+    elif fault == "replaced_file":
+        old = csv.with_name("previous.csv")
+        csv.rename(old)
+        csv.write_bytes(old.read_bytes())
+    elif fault == "changed_size":
+        csv.write_bytes(csv.read_bytes() + b"extra")
+    elif fault == "redirect":
+        old = csv.with_name("previous.csv")
+        csv.rename(old)
+        try:
+            csv.symlink_to(old)
+        except OSError:
+            pytest.skip("Symlink creation unavailable on this platform")
+    elif fault == "hardlink":
+        try:
+            csv.with_name("duplicate.csv").hardlink_to(csv)
+        except OSError:
+            pytest.skip("Hardlink creation unavailable on this platform")
+    elif fault == "case_collision":
+        alias = csv.with_name(csv.name.upper())
+        if alias.exists():
+            pytest.skip("Case-insensitive filesystem")
+        alias.write_bytes(csv.read_bytes())
+    else:
+        report.parent.rename(report.parent.with_name("previous"))
+        report.parent.mkdir()
+    with pytest.raises((ValueError, OSError)) as exc:
+        projection._prepare_report_view(
+            outcome,
+            projection._prepare_structural_scope(outcome),
+            {1: _ReportDetail("written", "complete", 1)},
+            receipt_context=context,
+        )
+    assert str(tmp_path) not in str(exc.value)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_report_written_requires_receipt() -> None:
+    outcome = _link_outcome()
+    with pytest.raises((ValueError, OSError)):
+        projection._prepare_report_view(
+            outcome,
+            projection._prepare_structural_scope(outcome),
+            {1: _ReportDetail("written", "complete", 1)},
+        )

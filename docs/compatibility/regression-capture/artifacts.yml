@@ -124,3 +124,27 @@ captures:
       facts; unknown scope is never a pass or a fabricated empty result.
       No future JSON or final command claim. Actual verified receipt and
       rendered browser conformance remain mandatory.
+
+  - id: local-evidence-receipt-and-namespace-lifecycle
+    title: Report navigation requires matching verified local evidence receipts
+    area: artifacts
+    bug_class: evidence
+    owner_surface: artifact_lifecycle
+    severity: P2
+    current_tests:
+      - tests/evidence/test_html_report.py::test_report_renders_only_safe_verified_links
+      - tests/evidence/test_html_report.py::test_report_rejects_unverified_receipts
+      - tests/evidence/test_html_report.py::test_report_written_requires_receipt
+    carryover_gates:
+      - gate: artifact_publication_carryover
+        status: deferred
+        expected_suite: local_evidence_receipt_lifecycle
+        rationale: B09 reference proof, B3 exclusive writer receipt and batch revalidation, and platform matrix remain mandatory.
+    requirement_refs:
+      - docs/planning/milestone-9-2-prework.md: Reference, namespace and receipt candidate
+      - docs/planning/milestone-9-report-design.md: RH05
+    notes: >
+      A written reference requires the actual matching file and bundle identity.
+      Only same-bundle and verified default siblings permit generated links;
+      custom destinations receive generated target-relative text. A prepared
+      report or synthetic fixture is not a durable writer commit receipt.
