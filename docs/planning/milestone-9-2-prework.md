@@ -2613,3 +2613,67 @@ reviewed disabled-only slice; shared primary schema, no duplicate
 live output route. Review-fix: terminal-only and formatting findings
 corrected and validated; B12 cumulative review remains pending.
 No main merge, PR, tag, release or material design decision.
+
+## B3 B12 enabled evidence references checkpoint - 2026-12-10
+
+Continued on isolated B12 audit branch from f956ca6e2b98fe5ca02cd228536ad362e7687a12.
+Feature baseline 2bc3e11dec55ee915e49f573c5020f95219f0985 unchanged.
+Test-first commit 12f50f295ded4eeba4acddd6e203f6b1db87e253:
+[RED run 48636206394](https://github.com/recon-labs/recon-core/actions/runs/48636206394),
+job 149473130895, 23 intended failures for the missing report receipt
+boundary and enabled projection arguments, 153 existing tests passed.
+First implementation 6989b358ecfe2d0c69e4cf2179409594736ec3bd and
+ca0f28d37a1dab454b219f9103901f3c266ecf74:
+[run 48636496174](https://github.com/recon-labs/recon-core/actions/runs/48636496174),
+176 tests passed, formatting required correction, mypy passed.
+
+Fresh review found unverified omission/budget metadata accepted despite
+valid receipt. Test-first review commits 700a34b9b480e0774e0974e5202279dde998408d
+and b80069040a30783da50a354545f402fb6d38a466:
+[RED run 48636650455](https://github.com/recon-labs/recon-core/actions/runs/48636650455)
+2 intended failures, 177 passed;
+[RED run 48636766931](https://github.com/recon-labs/recon-core/actions/runs/48636766931)
+3 intended failures, 177 passed. Corrected by deriving typed omission
+and budget facts from the validated sealed record in
+171831274adfed51b8c5f543430e3bc29c8810b3. Formatting corrections
+284797ef5c0797e0e49bc3441d2f6c5f1f28a85c and
+e55025de2a15ec69b5f6ec60bfca66b9f9d27e8a; 180 tests passed on
+run 48636826345 before final formatting correction. Additional enabled
+schema mutation variants in e738797302629e2df97cf305eacc334d55ac7abe:
+[GREEN run 48637038215](https://github.com/recon-labs/recon-core/actions/runs/48637038215),
+job 149476105571, 188 passed, formatting/lint/type checks passed
+(131 source files). Three existing owners reused: sealed retained
+records, artifact identity/receipt guard, and shared result projection.
+Report-only, CSV-only and combined successful private candidates;
+canonical run/report/CSV order and per-check linkage, matching policy,
+limits and typed omissions. Synthetic filesystem fixtures are not
+production commit receipts. No live v2 publication or new permission
+policy. Renderer, HTML tests, design contract, live finalizer and v1
+writer blobs match the B2 baseline.
+
+Four new concrete regression anchors (two each in existing artifact
+and diagnostic privacy captures), all 554 prior references retained,
+558 total; no gate disposition changes. Regression capture metadata
+added in 9602ad47b1613255ad657216fbd8954d6960b751,
+2d5058fbd1324cd892f135cb264224d633d84db0,
+e49aeebfc488f2c40fbab62803c6ec6b6944da01.
+Cumulative candidate c4cf2dff7e65a1b6af5da43f529230177794e702,
+[run 48637133523](https://github.com/recon-labs/recon-core/actions/runs/48637133523),
+job 149476443718, cumulative evidence/artifact/service/CLI tests,
+format/lint/type checks, capture validation and changed-path advisory.
+Temporary workflow removed at e9188d63853513c7832686b3883e5d54d200451e,
+comparison with pinned candidate confirms only workflow removal.
+Cumulative run remains in progress at checkpoint; no claim of cumulative GREEN or capture-script success. Inspect pinned run logs before acceptance.
+
+B12 not accepted yet. Failed/unavailable report/detail status and
+command-owner diagnostics/requiredness, early/unknown/mixed outcomes,
+and cumulative B12/B13 review remain pending. Do not switch live
+publication or integrate incomplete candidate into feature branch.
+B14-B18 exclusive writer lifecycle, final revalidation and publication,
+and B4 actual integration and platform/browser matrix remain mandatory.
+Split Decision: Follow Existing Split. Anti-pattern check: clear within
+reviewed successful reference slice, reuse existing owners and no
+additional permission responsibility. Review-fix: omission/format
+findings corrected and targeted GREEN; remaining cumulative acceptance
+pending. Local checkout unavailable; approved remote CI fallback.
+No main merge, PR, tag, release or new material decision.
