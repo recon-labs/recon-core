@@ -851,7 +851,9 @@ def test_v2_early_report_with_no_detail_records(tmp_path, scope_kind):
     receipt = _ReportReceipt(report, _inspect_regular_artifact(path), len(payload))
     outcome = replace(
         outcome,
-        evidence_policy=_parse_evidence_policy({"report": "required", "failure-details": "required"}),
+        evidence_policy=_parse_evidence_policy(
+            {"report": "required", "failure-details": "required"}
+        ),
         configured_report_root=report.root,
         result_destination=_ResultDestination(target, identity),
     )
@@ -883,9 +885,9 @@ def test_v2_combined_failure_order_and_shared_detail_facts(
     for receipt in receipts:
         receipt.path.unlink()
     report_receipt.path.unlink()
-    derive = getattr(projection, "_prepare_evidence_details", None)
-    assert callable(derive), "Shared evidence detail owner mapping is not implemented."
-    details = derive(outcome, projection._prepare_structural_scope(outcome), failed_csv_refs=(2,))
+    details = projection._prepare_evidence_details(
+        outcome, projection._prepare_structural_scope(outcome), failed_csv_refs=(2,)
+    )
     assert details == {
         1: _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable", ("unknown",)),
         2: _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",)),
@@ -911,7 +913,9 @@ def test_v2_combined_failure_order_and_shared_detail_facts(
     )
     assert candidate["diagnostics"] == []
     assert candidate["evidence"]["detail_status_counts"] == {
-        **_COUNTS, "unavailable": 1, "failed": 1
+        **_COUNTS,
+        "unavailable": 1,
+        "failed": 1,
     }
     assert len(candidate["artifact_refs"]) == 1
 
@@ -928,9 +932,10 @@ def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_p
     # Coverage changes no bytes in the CSV; the typed owner alone establishes it.
     sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
     outcome = replace(outcome, evidence=sealed)
-    derive = getattr(projection, "_prepare_evidence_details", None)
-    assert callable(derive), "Shared evidence detail owner mapping is not implemented."
-    details = derive(outcome, projection._prepare_structural_scope(outcome))
+    scope = projection._prepare_structural_scope(outcome)
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_evidence_details(outcome, scope)
+    details = projection._prepare_evidence_details(outcome, scope, csv_receipts=receipts)
     assert details[1] == _ReportDetail("written", coverage, 1, total_known=True)
     candidate = _written_candidate(outcome, details, receipts, None)
     detail = candidate["contract_results"][0]["check_results"][0]["evidence"]
