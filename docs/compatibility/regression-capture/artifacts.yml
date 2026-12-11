@@ -60,6 +60,14 @@ captures:
       - tests/services/test_run_result_publication.py::test_structural_projection_failure_does_not_publish_unverified_counts
       - tests/services/test_run_result_publication.py::test_required_publication_failure_preserves_primary_exit_precedence
       - tests/services/test_run_result_publication.py::test_publication_cleanup_uncertainty_is_reported_without_private_error
+      - tests/services/test_run_result_publication.py::test_service_known_foreign_report_bundle_blocks_target_invalidation
+      - tests/services/test_run_result_publication.py::test_service_report_preflight_fault_retained_without_stopping_execution
+      - tests/services/test_run_result_publication.py::test_service_disabled_output_roles_not_inspected
+      - tests/services/test_run_result_publication.py::test_service_revalidates_observed_roots_before_old_snapshot_invalidation
+      - tests/services/test_run_result_publication.py::test_service_target_change_at_writer_entry_preserves_replacement_snapshot
+      - tests/artifacts/test_run_result_writer.py::test_observed_target_rejects_ancestor_replacement_before_invalidation
+      - tests/artifacts/test_run_result_writer.py::test_observed_target_rejects_changed_ancestor_after_mkdir
+      - tests/artifacts/test_run_result_writer.py::test_observed_target_creation_retains_ancestor_identity_for_publication
     carryover_gates:
       - gate: artifact_publication_carryover
         status: covered
