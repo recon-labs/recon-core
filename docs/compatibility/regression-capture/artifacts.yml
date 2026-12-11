@@ -197,6 +197,7 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_shared_namespace_creation_uncertainty_retains_both_roles
       - tests/artifacts/test_evidence_publication.py::test_owned_csv_batch_retains_success_and_combined_failure_facts
       - tests/artifacts/test_evidence_publication.py::test_owned_stage_absence_confirmation_rechecks_destination
+      - tests/artifacts/test_evidence_publication.py::test_owned_csv_receipt_rechecks_leaf_after_final_bundle_verification
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
