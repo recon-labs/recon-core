@@ -1,5 +1,6 @@
 """Live public evidence publication over actual native comparison results."""
 
+import csv
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -8,6 +9,7 @@ import pytest
 
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
+from tests.services.test_evidence_acquisition import _aggregate
 from tests.services._run_service_fixtures import (
     _duckdb_module,
     _key_safety_payload_for,
@@ -24,6 +26,8 @@ _FAMILIES = (
     "duplicate_target_keys",
     "missing_keys",
     "extra_keys",
+    "sum_diff",
+    "grouped_aggregate_diff",
 )
 
 
@@ -49,6 +53,22 @@ def _native_rows(family, failing):
 
 def _native_project(root, family, failing):
     database = root / "warehouse.duckdb"
+    if family in ("sum_diff", "grouped_aggregate_diff"):
+        columns = ("customer_id integer", "month varchar", "revenue bigint")
+        source = ((1, "month", 7),)
+        target = ((1, "month", 3 if failing else 7),)
+        _write_duckdb_key_safety_tables(
+            _duckdb_module(),
+            database,
+            source_rows=source,
+            target_rows=target,
+            source_column_definitions=columns,
+            target_column_definitions=columns,
+        )
+        write_duckdb_key_safety_run_inputs(
+            root, database, checks=[_aggregate(grouped=family == "grouped_aggregate_diff")]
+        )
+        return database
     source, target = _native_rows(family, failing)
     _write_duckdb_key_safety_tables(
         _duckdb_module(), database, source_rows=source, target_rows=target
@@ -139,9 +159,15 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     for field, value in baseline_check.items():
         if field not in ("evidence", "artifact_refs", "execution"):
             assert check[field] == value, field
-    expected_calls = 4 if details and failing and family != "row_count_diff" else 1
+    baseline_calls = baseline_check["execution"]["native_execute_attempts"]
+    if family in ("sum_diff", "grouped_aggregate_diff"):
+        assert type(baseline_calls) is int and baseline_calls > 0
+        expected_calls = baseline_calls
+    else:
+        assert baseline_calls == 1
+        expected_calls = 4 if details and failing and family != "row_count_diff" else 1
     assert _stable_execution(check["execution"], expected_calls) == _stable_execution(
-        baseline_check["execution"], 1
+        baseline_check["execution"], baseline_calls
     )
     status = "written" if details and failing else "skipped" if details else "disabled"
     assert check["evidence"]["status"] == status
@@ -150,9 +176,18 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     run_id = snapshot["invocation_id"]
     assert run_id != baseline["invocation_id"]
     assert run_id in result.message
-    csv = root / "target" / "evidence" / run_id / "check-1.csv"
+    csv_path = root / "target" / "evidence" / run_id / "check-1.csv"
     html = root / "reports" / "evidence" / run_id / "report.html"
-    assert csv.is_file() == (details and failing)
+    assert csv_path.is_file() == (details and failing)
+    if details and failing:
+        with csv_path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == check["evidence"]["exported_records"] == 1
+        assert rows[0]["invocation_id"] == run_id
+        assert rows[0]["check_ref"] == "1"
+        assert rows[0]["encoding_version"] == "1"
+        assert rows[0]["check_type"] == family
+        assert rows[0]["total_failure_units"] == "int:1"
     assert html.is_file() == report
     assert len(snapshot["artifact_refs"]) == 1 + report + (details and failing)
     assert all(ref["invocation_id"] == run_id for ref in snapshot["artifact_refs"])
