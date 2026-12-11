@@ -3351,3 +3351,98 @@ and review failure after commit but before receipt verification.
 B17 final receipt/JSON-last proof and JSON-failure owned rollback,
 B18 abrupt/overlap remain separate; no live v2 until approved B4.
 Complete native and cumulative gates, review-fix before integration.
+
+## B3 B16 actual writer-to-command handoff and cumulative candidate - 2026-12-11
+
+Continued isolated B16 from ee598c538e68643b7202131a9b3a2d7cd4ab74e5;
+feature baseline c28fa6e3ef559b8de2fc56a2a4ea3946715f2793.
+Test-first 8cf32ef63d6cdf2b0d6392ed812e854b90124775:
+[RED run 48808344032](https://github.com/recon-labs/recon-core/actions/runs/48808344032),
+Linux job 150064769389: 16 intended missing-handoff failures,
+seven earlier diagnostic tests passed, 41 artifact fault tests passed.
+Implementation de2095f9e71ee8a7c746cb00d6624c784d6a5016 adds actual
+report result aggregation at existing evidence owner; distinguish
+unavailable safe-view preparation from failed destination/render/write,
+carry cleanup uncertainty, remove only verified empty bundle without
+successful siblings; shared report preserves committed CSVs. Immediate
+post-commit receipt proof failure becomes safe publication failure and
+uncertainty, never remove unverified final entry. Private service helper
+6879066c6303b2a17ffda9934ce8d683e01f198e uses existing trusted retained
+records, batch preflight/ownership, CSV writer, report projection/
+receipt context, renderer and single command owner. No alternate public
+finalizer, JSON commit, post-seal native work or live v2 activation.
+b3b939765c5530039dbe69377701e5aad2d6dbc9 extends report cleanup
+diagnostic proof to unavailable preparation with observed cleanup
+failure, retaining existing approved message/severity and strict
+role/status binding. The caller must supply observed project directory
+and identity for safe report references; actual context-to-finalizer
+handoff remains B17/B4 integration, not fabricated from configured roots.
+Initial run 48808661637: 23 diagnostic/handoff tests, 41 artifact
+fault tests, 602 related cumulative passed; formatting/capture issues
+corrected. No prior assertions removed.
+
+Review expanded actual integration with all CSVs failing, all output
+failing, renderer error and replaced committed CSV leaf
+(222ef21e99758ffb52706e4d48abbe93a6acd125).
+Test-first fe365c5a20b82d7c700ced27eac77218e5245692:
+RED run 48809038295 Linux job 150067159314, one intended
+lost-receipt-proof failure, 41 existing artifact tests and 31
+diagnostic/handoff tests passed. Fix be5218b080e48bfbe5e4f7ff6b36f23e59b68496
+rechecks committed reserved leaf after final bundle identity check,
+using existing guard for CSV and HTML, reports uncertainty without
+deleting replacement. Report-only actual tests 124fedd1df0f3f5e963c503dece4e5a4b482c1bb
+cover disabled/optional/required, known empty/unknown scope and
+preexisting collision, prior validation category retained.
+37 additional cases this slice, 85 total additional Linux B16 cases;
+three new capture anchors this slice, 17 total B16 anchors,
+all 606 B15 references retained, 623 total. Existing test assertions
+in both changed test files preserved (line inventory verified).
+regression_capture_decision: row-added (existing captures extended).
+Cumulative run 48809376502, Linux job 150068339793:
+42 selected artifact fault tests, 43 actual writer/diagnostic tests,
+1461 passed, one Windows junction skip on Linux, 12 warnings, 141.04s
+across evidence/artifacts/services/CLI. Typing 132 source files,
+capture validation, 73 capture tests and advisory GREEN. Formatting
+and line-length test issues only; exact style correction
+b150f02fa8f7460b25f8290cae970bd81322a181. Windows job 150068339768
+42 + 43 passed.
+
+Pinned final candidate b150f02fa8f7460b25f8290cae970bd81322a181,
+[run 48810039259](https://github.com/recon-labs/recon-core/actions/runs/48810039259).
+Actually observed results: [{"name":"cleanup (ubuntu-22.04)","id":150070662154,"status":"completed","conclusion":"success","lines":["42 passed, 94 deselected in 0.63s","43 passed, 138 deselected in 1.08s","1461 passed, 1 skipped, 12 warnings in 149.04s (0:02:29)","All checks passed!","Success: no issues found in 132 source files","Regression capture validation passed.","73 passed in 1.36s","Regression capture decision advisory: no missing decisions found."],"steps":[{"name":"Native B16 stage and directory fault tests","conclusion":"success"},{"name":"Actual writer and cleanup diagnostic validation","conclusion":"success"},{"name":"Related artifact and projection regression suites","conclusion":"success"},{"name":"Format lint and typing","conclusion":"success"},{"name":"Regression capture and advisory","conclusion":"success"}]},{"name":"cleanup (windows-2022)","id":150070662503,"status":"completed","conclusion":"success","lines":["42 passed, 94 deselected in 1.72s","43 passed, 138 deselected in 3.55s"],"steps":[{"name":"Native B16 stage and directory fault tests","conclusion":"success"},{"name":"Actual writer and cleanup diagnostic validation","conclusion":"success"},{"name":"Related artifact and projection regression suites","conclusion":"skipped"},{"name":"Format lint and typing","conclusion":"skipped"},{"name":"Regression capture and advisory","conclusion":"skipped"}]},{"name":"cleanup (macos-15)","id":150070662828,"status":"queued","conclusion":null,"lines":[]}].
+Clean tree 674c82152e1e75c4b5d94512e5b5f16f9d5ecd4a,
+verification child e22c28006be4f9807d2f70a9f3752906802d140e compared
+to tested revision shows temporary workflow removal only. Candidate
+70712e5ff7cb0c2ab1089d2f7bb2c0fd94cef847 parent B15 feature baseline; exact 10 changed blob
+hashes individually verified, inventory exact, no CI workflow
+change in integration candidate. B16 implementation and review checkpoint not yet accepted: final native matrix/cumulative completion not all confirmed. Candidate prepared but feature branch unchanged; temporary workflow retained. Confirm exact pinned run and remove only temporary workflow before leased integration. Do not reimplement or restart B16.
+Approved HTML renderer/tests/design, existing JSON writer, RunService
+entrypoint and private Windows/macOS scratch modules byte-identical
+to B15. Split Decision: Follow Existing Split. Anti-pattern check:
+existing shared stage and artifact ownership, report renderer and
+command owner reused; no duplicate execution/finalizer, retries,
+recursive cleanup, permission policy, or new material design decision.
+Review-fix: latest committed-leaf proof defect reproduced, corrected
+and targeted validation passed; all earlier functional findings retained.
+No hostile race/power-loss guarantee. Local checkout unavailable;
+approved remote CI fallback. No main merge, PR, tag or release.
+
+Next: Complete final pinned B16 CI acceptance, then integrate prepared exact candidate and synchronize acceptance.
+B17 must wire actual project context identity through the existing
+invocation lifecycle and one finalizer as required, verify receipts
+before report and final JSON, handle JSON failure and known-owned
+rollback without claiming success or rewriting prior evidence, preserve
+cooperative last replace semantics. Review report root binding and
+actual independent volume proof within B17. B18 abrupt/overlap and B4
+full native/CLI/browser acceptance remain mandatory. Keep v2 dormant
+until planned B4.
+
+## B3 B16 final acceptance and B17 handoff - 2026-12-11
+
+Final pinned run [48810039259](https://github.com/recon-labs/recon-core/actions/runs/48810039259) on b150f02fa8f7460b25f8290cae970bd81322a181 is completed/success. Rechecked native jobs and logs: Linux 150070662154 (42 artifact + 43 diagnostic tests; 1461 cumulative passed, 1 platform-specific skip, 12 warnings; format/lint, mypy 132 source files, capture validation, 73 capture tests and advisory GREEN), Windows 150070662503 (42 + 43 passed), macOS 150070662828 (42 + 43 passed). Previous macOS queue blocker resolved. All 623 recorded regression references retained. No new tests or behavior in this acceptance-only iteration.
+
+Reverified all ten changed candidate blobs against the tested revision; exact matches. Tested revision differs from candidate inventory only by the temporary workflow. Audit branch cleanup 8bbf93641229f655cd06cdde9483d1f694741204 removes only .github/workflows/m9-2-b16-directories.yml. Maintainer authorized next action; leased fast-forward from c28fa6e3ef559b8de2fc56a2a4ea3946715f2793 to 70712e5ff7cb0c2ab1089d2f7bb2c0fd94cef847 succeeded. B16 accepted within its approved private publication failure/cleanup scope; live v2 remains dormant. No main merge, PR, tag or release. Local checkout unavailable; approved API/CI validation fallback. Acceptance documentation only after the validated product integration.
+
+Split Decision: Follow Existing Split. Anti-pattern check: clear within the acceptance-only scope; exact reviewed product blobs reused, no new owner, execution path, permission policy or renderer change. Review-fix: clean for this acceptance-only checkpoint; final native proof closes the previous pending gate, earlier functional review fixes remain in the candidate. No new material decision or scope reduction. regression_capture_decision: row-added (existing B16 additions retained; no new capture required for documentation-only acceptance).
+
+Next B17: test-first actual project context and identity handoff through the existing invocation lifecycle and single finalizer; revalidate receipt ownership before report and JSON, prove report root binding and independent-volume behavior, JSON-last publication, failure truth and verified owned rollback. B18 abrupt/overlap and B4 full native/CLI/browser acceptance remain mandatory. Preserve prior evidence, v1 behavior and approved HTML design; no live v2 before B4. Review-fix and cumulative validation required.
