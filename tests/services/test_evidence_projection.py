@@ -1864,3 +1864,98 @@ def test_json_last_rejects_late_receipt_loss_and_rolls_back(
     assert "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED" in codes
     assert "RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes
     assert "RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN" not in codes
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+@pytest.mark.parametrize("boundary", ("committed", "json_failure", "detail_handoff"))
+def test_combined_writer_failures_keep_ordered_terminal_diagnostics(
+    tmp_path, monkeypatch, shared, boundary
+):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+    assert synthetic_report is not None
+    for receipt in (*synthetic_csv, synthetic_report):
+        receipt.path.unlink()
+    synthetic_csv[0].bundle.directory.rmdir()
+    synthetic_report.bundle.directory.rmdir()
+    target = outcome.result_destination.directory
+    report = target if shared else outcome.configured_report_root
+    destination, roots = owner._prepare_local_evidence_destination(target, report)
+    outcome = replace(
+        outcome,
+        result_destination=destination,
+        evidence_roots=roots,
+        configured_report_root=report,
+        project_root_observation=_observe_artifact_root(tmp_path.resolve()),
+    )
+    first = target / "evidence" / outcome.run_id / "check-1.csv"
+    second = first.with_name("check-2.csv")
+    html = report / "evidence" / outcome.run_id / "report.html"
+    prior = target / "evidence" / ("run-" + "f" * 32)
+    prior.mkdir()
+    (prior / "keep").write_bytes(b"previous")
+    original_replace = os.replace
+    original_details = publication._prepare_evidence_details
+    attempted = []
+
+    def lose_first():
+        first.rename(first.with_suffix(".moved"))
+        first.write_bytes(b"foreign")
+
+    def commit(stage, final):
+        attempted.append(final.name)
+        if final in (second, html):
+            raise OSError("private-canary")
+        if final == destination.final_path and boundary == "json_failure":
+            lose_first()
+            raise OSError("private-canary")
+        return original_replace(stage, final)
+
+    def details(*args, **kwargs):
+        if boundary == "detail_handoff":
+            lose_first()
+        return original_details(*args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", commit)
+    monkeypatch.setattr(publication, "_prepare_evidence_details", details)
+    primary = outcome.service_result
+    result = publication._finalize_run_publication(
+        outcome, generated_at=_TIMESTAMP, artifact_version=2
+    )
+    assert outcome.service_result is primary
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    actual = [(d.code, d.resource_name, d.severity.value) for d in result.diagnostics]
+    detail = ("RC_EVIDENCE_DETAIL_PUBLICATION_FAILED", "check-2", "error")
+    report_failure = ("RC_EVIDENCE_REPORT_PUBLICATION_FAILED", None, "warning")
+    cleanup = ("RC_EVIDENCE_CLEANUP_UNCERTAIN", "check-1", "error")
+    json_failure = ("RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED", None, "error")
+    expected = (
+        [detail, report_failure]
+        if boundary == "committed"
+        else [cleanup, detail, report_failure, json_failure]
+        if boundary == "json_failure"
+        else [cleanup, detail, json_failure]
+    )
+    assert actual == expected
+    assert (prior / "keep").read_bytes() == b"previous"
+    assert not second.exists() and not html.exists()
+    assert not list(target.rglob("*.tmp"))
+    assert "private-canary" not in repr(result)
+    assert "primary: check_failure" in result.message
+    if boundary == "committed":
+        candidate = json.loads(destination.final_path.read_bytes())
+        assert candidate["invocation"]["exit_code"] == 1
+        assert candidate["command"]["exit_code"] == 3
+        assert candidate["command"]["diagnostics"] == [d.to_dict() for d in result.diagnostics]
+        assert first.is_file()
+    else:
+        assert not destination.final_path.exists()
+        assert first.read_bytes() == b"foreign"
+        assert first.with_suffix(".moved").is_file()
+    assert attempted == (
+        ["check-1.csv", "check-2.csv"]
+        if boundary == "detail_handoff"
+        else ["check-1.csv", "check-2.csv", "report.html", "run_results.json"]
+    )
