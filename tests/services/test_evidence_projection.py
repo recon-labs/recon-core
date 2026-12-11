@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
-from recon_core.artifacts._paths import _inspect_artifact_directory, _inspect_regular_artifact
+from recon_core.artifacts._paths import (
+    _inspect_artifact_directory,
+    _inspect_regular_artifact,
+    _observe_artifact_root,
+)
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import CheckReason, CheckResult, CheckStatus
 from recon_core.config._evidence_policy import _parse_evidence_policy
@@ -1128,6 +1132,7 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
         result_destination=destination,
         evidence_roots=roots,
         configured_report_root=report,
+        project_root_observation=_observe_artifact_root(tmp_path.resolve()),
     )
     prior = target / "evidence" / ("run-" + "f" * 32)
     prior.mkdir()
@@ -1182,11 +1187,7 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
     monkeypatch.setattr(Path, "rmdir", rmdir)
     if fault in ("view", "view_cleanup"):
         monkeypatch.setattr(publication, "_prepare_report_view", prepare_view)
-    facts = prepare(
-        outcome,
-        project_directory=tmp_path.resolve(),
-        project_identity=_inspect_artifact_directory(tmp_path.resolve()),
-    )
+    facts = prepare(outcome)
     report_status = (
         "written"
         if fault in ("none", "csv", "csv_receipt", "all_csv")
@@ -1272,12 +1273,11 @@ def test_actual_report_only_publication_preserves_scope_and_preflight(
         evidence_roots=roots,
         result_destination=destination,
         configured_report_root=configured,
+        project_root_observation=(
+            _observe_artifact_root(project) if requirement != "disabled" else None
+        ),
     )
-    facts = publication._publish_local_evidence(
-        outcome,
-        project_directory=project,
-        project_identity=_inspect_artifact_directory(project),
-    )
+    facts = publication._publish_local_evidence(outcome)
     expected = "disabled" if requirement == "disabled" else "failed" if collision else "written"
     assert facts.report_status == expected
     assert facts.csv_receipts == () and facts.failed_csv_refs == () and facts.details == {}
