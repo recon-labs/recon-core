@@ -1491,3 +1491,95 @@ def test_snapshot_report_receipt_bound_to_preflight_root(tmp_path, variant):
     assert report.path.is_file()
     assert all(receipt.path.is_file() for receipt in receipts)
     assert not outcome.result_destination.final_path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_actual_receipt_revalidation_and_separate_volumes(tmp_path, monkeypatch):
+    import errno
+    import sys
+    from tempfile import TemporaryDirectory
+
+    from recon_core.artifacts import _evidence_publication as owner
+    from recon_core.artifacts.run_result_writer import _publish_v2_result
+
+    # Require an actual independently mounted filesystem, not a lexical
+    # path imitation. The Linux validation lane checks the selected result.
+    shared_memory = Path("/dev/shm")
+    if not sys.platform.startswith("linux") or not shared_memory.is_dir():
+        pytest.skip("Independent-volume fixture unavailable on this platform")
+    if shared_memory.stat().st_dev == tmp_path.stat().st_dev:
+        pytest.skip("No independently mounted fixture")
+    try:
+        external = TemporaryDirectory(prefix="recon-b17-", dir=shared_memory)
+    except OSError:
+        pytest.skip("Independent-volume fixture not writable")
+    with external as directory:
+        report_root = Path(directory)
+        outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+        assert synthetic_report is not None
+        for receipt in (*synthetic_csv, synthetic_report):
+            receipt.path.unlink()
+        synthetic_csv[0].bundle.directory.rmdir()
+        synthetic_report.bundle.directory.rmdir()
+        target = outcome.result_destination.directory
+        destination, roots = owner._prepare_local_evidence_destination(target, report_root)
+        outcome = replace(
+            outcome,
+            result_destination=destination,
+            evidence_roots=roots,
+            configured_report_root=report_root,
+            project_root_observation=_observe_artifact_root(tmp_path.resolve()),
+        )
+        # Negative control: the kernel rejects a cross-device replace.
+        source = target / "volume-control"
+        source.write_bytes(b"control")
+        with pytest.raises(OSError) as error:
+            os.replace(source, report_root / "volume-control")
+        assert error.value.errno == errno.EXDEV
+        assert source.read_bytes() == b"control"
+        assert not (report_root / "volume-control").exists()
+        source.unlink()
+
+        original = os.replace
+        observed = []
+
+        def commit(stage, final):
+            assert stage.parent == final.parent
+            assert stage.stat().st_dev == final.parent.stat().st_dev
+            observed.append((final.name, final.parent.stat().st_dev))
+            return original(stage, final)
+
+        monkeypatch.setattr(os, "replace", commit)
+        facts = publication._publish_local_evidence(outcome)
+        assert facts.report_status == "written"
+        assert facts.report_receipt is not None
+        assert len(facts.csv_receipts) == 2
+        candidate = projection._prepare_v2_run_envelope(
+            outcome,
+            generated_at=_TIMESTAMP,
+            details=facts.details,
+            report_status=facts.report_status,
+            csv_receipts=facts.csv_receipts,
+            report_receipt=facts.report_receipt,
+            failed_csv_refs=facts.failed_csv_refs,
+            command=facts.command,
+        )
+        _publish_v2_result(destination, candidate)
+        target_device = target.stat().st_dev
+        report_device = report_root.stat().st_dev
+        assert target_device != report_device
+        assert observed == [
+            ("check-1.csv", target_device),
+            ("check-2.csv", target_device),
+            ("report.html", report_device),
+            ("run_results.json", target_device),
+        ]
+        assert json.loads(destination.final_path.read_bytes()) == candidate
+        html = facts.report_receipt.path.read_text(encoding="utf-8")
+        assert "use the configured target root" in html
+        assert "target: evidence/" in html
+        assert 'href="check-1.csv"' not in html
+        assert str(report_root) not in html
+        assert str(target) not in html
+        assert not list(report_root.rglob("*.tmp"))
+        assert not list(target.rglob("*.tmp"))
