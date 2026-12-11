@@ -211,3 +211,22 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
     assert '"artifact_version": 1' in snapshot.read_text(encoding="utf-8")
     assert "private-project-canary" not in snapshot.read_text(encoding="utf-8")
     assert not report.exists()
+
+    # The private B17 writer consumes the actual sealed context. Public
+    # execution still writes v1 only until B4 activation.
+    from recon_core.services._run_publication import _publish_local_evidence
+
+    before = snapshot.read_bytes()
+    facts = _publish_local_evidence(outcome)
+    expected = {
+        "none": "written",
+        "replaced": "unavailable",
+        "unavailable": "unavailable",
+        "disabled": "disabled",
+    }[fault]
+    assert facts.report_status == expected
+    assert (facts.report_receipt is not None) == (expected == "written")
+    assert snapshot.read_bytes() == before
+    assert facts.command.result.exit_category is outcome.service_result.exit_category
+    assert "private-project-canary" not in repr(facts)
+
