@@ -233,10 +233,9 @@ def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
             project.original,
             project.chain[-1][1],
             csv.csv_receipts,
+            project_observation=project,
         )
-        view = _prepare_report_view(outcome, scope, details, receipt_context=context)
-        project.verify()
-        return view
+        return _prepare_report_view(outcome, scope, details, receipt_context=context)
 
     report_status = "disabled"
     report_receipt = None
