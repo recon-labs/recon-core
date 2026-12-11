@@ -1,0 +1,39 @@
+name: M9.2 B19 live native activation
+on:
+  push:
+    branches: [audit/m9-2-b19-activation-20261211]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      RECON_REQUIRE_DUCKDB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Actual native public activation
+        run: pytest -q -rs tests/services/test_run_evidence.py
+      - name: Public policy and private receipt regressions
+        if: always()
+        run: pytest -q tests/services/test_evidence_policy_integration.py tests/services/test_evidence_projection.py tests/artifacts/test_evidence_publication.py
+      - name: Formatting lint and typing
+        if: always()
+        run: |
+          status=0
+          ruff format --check tests/services/test_run_evidence.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          ruff check tests/services/test_run_evidence.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          mypy src || status=1
+          exit "$status"
+      - name: Regression capture and advisory
+        if: always()
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/services/test_run_evidence.py
