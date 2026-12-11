@@ -27,10 +27,15 @@ def _discard_output_stage(
         verify()
         current = _inspect_regular_artifact(stage)
         if current is None:
-            return True
+            verify()
+            absent = _inspect_regular_artifact(stage) is None
+            verify()
+            return absent
         if identity is None or current != identity:
             return False
         verify()
+        if _inspect_regular_artifact(stage) != identity:
+            return False
         stage.unlink(missing_ok=True)
         return True
     except (OSError, ValueError):
@@ -55,6 +60,7 @@ def _commit_ordinary_output(
     stage: Path | None = None
     identity: tuple[int, int] | None = None
     fd: int | None = None
+    close_uncertain = False
     try:
         verify()
         if _inspect_regular_artifact(final) is not None and not replace_existing:
@@ -66,10 +72,10 @@ def _commit_ordinary_output(
         verify()
         if _inspect_regular_artifact(stage) != identity:
             raise OSError("Output stage identity changed.")
-        stream = os.fdopen(fd, "wb")
-        fd = None
+        # Keep one descriptor owner even if the stream wrapper fails to
+        # close. Do not retry a close whose result is uncertain.
         count = 0
-        with stream:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
             for chunk in chunks:
                 if type(chunk) is not bytes:
                     raise OSError("Invalid output chunk.")
@@ -84,16 +90,24 @@ def _commit_ordinary_output(
             info = os.fstat(stream.fileno())
             if _regular_artifact_identity(info) != identity or info.st_size != count:
                 raise OSError("Output stage identity or size changed.")
+        closing_fd, fd = fd, None
+        close_uncertain = True
+        os.close(closing_fd)
+        close_uncertain = False
         verify()
         if _inspect_regular_artifact(stage) != identity or stage.lstat().st_size != count:
             raise OSError("Output stage identity or size changed.")
         if _inspect_regular_artifact(final) is not None and not replace_existing:
             raise OSError("Reserved output already exists.")
         verify()
+        if _inspect_regular_artifact(stage) != identity or stage.lstat().st_size != count:
+            raise OSError("Output stage identity or size changed.")
+        if _inspect_regular_artifact(final) is not None and not replace_existing:
+            raise OSError("Reserved output already exists.")
         os.replace(stage, final)
         return identity, count
     except Exception:
-        cleanup_uncertain = False
+        cleanup_uncertain = close_uncertain
         if fd is not None:
             try:
                 os.close(fd)

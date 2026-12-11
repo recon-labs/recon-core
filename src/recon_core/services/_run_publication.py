@@ -1,20 +1,37 @@
 """Finalize public run output without changing the sealed execution outcome."""
 
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from recon_core.artifacts._evidence_publication import (
+    _claim_evidence_namespaces,
+    _CsvReceipt,
+    _EvidenceRootPlan,
+    _OwnedEvidenceNamespace,
+    _preflight_evidence_batch,
+    _publish_owned_csv_batch,
+    _publish_owned_report_result,
+    _ReportReceipt,
+    _ReportReceiptContext,
+)
 from recon_core.artifacts.run_result_writer import (
     _RUN_RESULTS_FILENAME,
     _publish_result,
     _ResultPublicationError,
 )
 from recon_core.check_engine.models import CheckStatus
-from recon_core.config._evidence_policy import _EvidencePolicy, _EvidenceRequirement
+from recon_core.config._evidence_policy import _EvidenceMode, _EvidencePolicy, _EvidenceRequirement
 from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
-from recon_core.evidence._html_report import _ReportDetail
+from recon_core.evidence._html_report import _ReportDetail, _ReportView
 from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services._run_result_projection import (
     _EvidenceCommandFacts,
+    _prepare_evidence_details,
+    _prepare_report_view,
     _prepare_run_envelope,
     _prepare_structural_scope,
+    _trusted_evidence_records,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -47,6 +64,8 @@ def _resolve_evidence_command(
     details: dict[int, _ReportDetail],
     *,
     report_status: str,
+    cleanup_uncertain_csv_refs: tuple[int, ...] = (),
+    report_cleanup_uncertain: bool = False,
 ) -> _EvidenceCommandFacts:
     """Own the command outcome without mutating the sealed comparison result.
 
@@ -68,6 +87,15 @@ def _resolve_evidence_command(
         )
         or type(report_status) is not str
         or report_status not in statuses
+        or type(cleanup_uncertain_csv_refs) is not tuple
+        or any(type(ref) is not int or ref <= 0 for ref in cleanup_uncertain_csv_refs)
+        or tuple(sorted(set(cleanup_uncertain_csv_refs))) != cleanup_uncertain_csv_refs
+        or any(
+            ref not in details or details[ref].status != "failed"
+            for ref in cleanup_uncertain_csv_refs
+        )
+        or type(report_cleanup_uncertain) is not bool
+        or (report_cleanup_uncertain and report_status not in ("failed", "unavailable"))
     ):
         raise ValueError("Invalid run result snapshot.")
 
@@ -80,6 +108,7 @@ def _resolve_evidence_command(
         resource_name: str | None,
         status: str,
         requirement: _EvidenceRequirement,
+        cleanup_uncertain: bool,
     ) -> None:
         nonlocal category
         if status not in ("unavailable", "failed"):
@@ -97,6 +126,19 @@ def _resolve_evidence_command(
             hint=hint,
         )
         diagnostics.append(_with_run_projection(diag, diag))
+        if cleanup_uncertain:
+            cleanup = Diagnostic(
+                code="RC_EVIDENCE_CLEANUP_UNCERTAIN",
+                severity=diag.severity,
+                message="Evidence file cleanup could not be confirmed.",
+                resource_type=resource_type,
+                resource_name=resource_name,
+                hint=(
+                    "Inspect the configured evidence destination locally; "
+                    "do not remove unverified files."
+                ),
+            )
+            diagnostics.append(_with_run_projection(cleanup, cleanup))
         if required and category not in {
             ExitCategory.VALIDATION_ERROR,
             ExitCategory.CONFIGURATION_ERROR,
@@ -104,13 +146,116 @@ def _resolve_evidence_command(
             category = ExitCategory.RUNTIME_ERROR
 
     for ref, status in detail_statuses:
-        failure("failure_details", f"check-{ref}", status, policy.failure_details)
-    failure("html_report", None, report_status, policy.report)
+        failure(
+            "failure_details",
+            f"check-{ref}",
+            status,
+            policy.failure_details,
+            ref in cleanup_uncertain_csv_refs,
+        )
+    failure("html_report", None, report_status, policy.report, report_cleanup_uncertain)
     result = ServiceResult(category, diagnostics=tuple(diagnostics))
-    facts = _EvidenceCommandFacts(outcome, detail_statuses, report_status, result)
+    facts = _EvidenceCommandFacts(
+        outcome,
+        detail_statuses,
+        report_status,
+        result,
+        cleanup_uncertain_csv_refs,
+        report_cleanup_uncertain,
+    )
     # As with run diagnostic provenance, dataclasses.replace drops owner proof.
     object.__setattr__(facts, "_owner_result", result)
     return facts
+
+
+@dataclass(frozen=True, slots=True)
+class _LocalEvidenceFacts:
+    """Actual evidence publication facts for the later required JSON commit."""
+
+    details: dict[int, _ReportDetail] = field(repr=False)
+    csv_receipts: tuple[_CsvReceipt, ...] = field(repr=False)
+    failed_csv_refs: tuple[int, ...]
+    report_status: str
+    report_receipt: _ReportReceipt | None = field(repr=False)
+    command: _EvidenceCommandFacts = field(repr=False)
+
+
+def _publish_local_evidence(
+    outcome: _InvocationOutcome,
+    *,
+    project_directory: Path,
+    project_identity: tuple[int, int],
+) -> _LocalEvidenceFacts:
+    """Use the sealed owner facts, not a second execution or public finalizer.
+
+    The caller supplies the observed project identity for verified report links.
+    Public activation and the required JSON commit are later lifecycle steps.
+    """
+    policy = outcome.evidence_policy
+    roots = outcome.evidence_roots
+    destination = outcome.result_destination
+    if (
+        type(policy) is not _EvidencePolicy
+        or policy.mode is not _EvidenceMode.LOCAL_ARTIFACTS
+        or type(roots) is not _EvidenceRootPlan
+        or destination is None
+    ):
+        raise ValueError("Invalid run result snapshot.")
+    report_enabled = policy.report is not _EvidenceRequirement.DISABLED
+    if report_enabled:
+        if (
+            outcome.configured_report_root is None
+            or (
+                roots.report is not None and roots.report.original != outcome.configured_report_root
+            )
+            or (roots.report is None and not roots.report_failed)
+        ):
+            raise ValueError("Invalid run result snapshot.")
+    elif roots.report is not None or roots.report_failed:
+        raise ValueError("Invalid run result snapshot.")
+
+    scope = _prepare_structural_scope(outcome)
+    records = _trusted_evidence_records(outcome, scope, policy)
+    sealed = outcome.evidence if records else None
+    plan = _preflight_evidence_batch(roots, destination, outcome.run_id, sealed)
+    batch = _claim_evidence_namespaces(plan)
+    csv = _publish_owned_csv_batch(batch, sealed)
+    details = _prepare_evidence_details(
+        outcome,
+        scope,
+        failed_csv_refs=csv.failed_csv_refs,
+        csv_receipts=csv.csv_receipts,
+    )
+
+    def prepare_view(namespace: _OwnedEvidenceNamespace) -> _ReportView:
+        assert namespace.report is not None
+        context = _ReportReceiptContext(
+            namespace.report,
+            csv.csv_receipts[0].bundle if csv.csv_receipts else None,
+            project_directory,
+            project_identity,
+            csv.csv_receipts,
+        )
+        return _prepare_report_view(outcome, scope, details, receipt_context=context)
+
+    report_status = "disabled"
+    report_receipt = None
+    report_uncertain = False
+    if report_enabled:
+        report = _publish_owned_report_result(batch, csv, prepare_view)
+        report_status = report.status
+        report_receipt = report.receipt
+        report_uncertain = report.cleanup_uncertain
+    command = _resolve_evidence_command(
+        outcome,
+        details,
+        report_status=report_status,
+        cleanup_uncertain_csv_refs=csv.cleanup_uncertain_csv_refs,
+        report_cleanup_uncertain=report_uncertain,
+    )
+    return _LocalEvidenceFacts(
+        details, csv.csv_receipts, csv.failed_csv_refs, report_status, report_receipt, command
+    )
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:

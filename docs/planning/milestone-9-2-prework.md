@@ -3164,3 +3164,190 @@ identity-loss/cleanup uncertainty faults, B17 receipt and JSON-last
 truth, B18 overlap/abrupt exit, B4 actual native platform/CLI/browser
 acceptance. No hostile concurrent writer guarantee. Local checkout
 unavailable; approved remote CI fallback. No main merge, PR, tag or release.
+
+## B3 B16 stage fault and cleanup checkpoint - 2026-12-11
+
+B16 in progress; isolated branch `audit/m9-2-b16-faults-20261211`
+from B15 feature head c28fa6e3ef559b8de2fc56a2a4ea3946715f2793.
+Verified P5 readiness/implementation approval and prior permission
+boundary in public/companion prework; no material change.
+Test-first 6317410541ebfdd79dd1a6199a47cbd846adb763:
+[RED run 48751870402](https://github.com/recon-labs/recon-core/actions/runs/48751870402),
+job 149869372953, three intended failures, 134 passed, one Linux
+Windows-junction skip. Seven injected IO points (exclusive open denied,
+fdopen, ENOSPC write, short write, flush, stream close, replace) and
+four cleanup uncertainty cases (replaced leaf, hardlink, replaced
+parent, denied unlink) initially passed. Three failures reproduced
+a changed stage before cleanup, changed stage before commit and
+late foreign final leaf before commit. Fix f825934247929d2bd249f4ce33854002484782ac:
+repeat owned stage/final inspection after final destination check,
+without claiming atomic compare-and-delete or hostile race protection.
+Formatting correction 7fdef073d59ed940c03b2558953502d6865f6ac6.
+[GREEN run 48752028041](https://github.com/recon-labs/recon-core/actions/runs/48752028041),
+job 149869905180: 137 passed, one skip, formatting/lint/mypy GREEN.
+
+Fresh review found stream close before releasing handle can leak a
+descriptor and a descriptor-close fault can bypass confirmation.
+Test-first e8b8ea44f475347dba69cc73be1251b311d6344f:
+[RED run 48752199298](https://github.com/recon-labs/recon-core/actions/runs/48752199298),
+job 149870493018: two intended failures, 137 passed, one skip.
+Fix bd386a5291f130b7062f6443b548c448fbb44b50 retains single descriptor
+ownership with closefd=False, closes explicitly once, does not retry an
+uncertain close, and preserves cleanup uncertainty. Test style
+correction 641158e6353095869978d697e91d17b9c3791bd0.
+
+Pinned cumulative checkpoint fb7fed0bfa7da88309d0acb17b1e60ffeb9f81a1:
+[GREEN run 48752394950](https://github.com/recon-labs/recon-core/actions/runs/48752394950),
+job 149871146830: 554 passed, one Windows junction skip on Ubuntu,
+4.08s across artifacts, HTML, service projection/publication/policy.
+Formatting/lint clean, mypy 132 sources, capture validation and
+73 capture-script tests passed, advisory clear. 16 new test cases,
+six new capture anchors, prior 606 references preserved, 612 total.
+regression_capture_decision: row-added (existing capture extended).
+Temporary workflow removed at 3c1d78285c8bfd58b81b6da84bbe6cc55133cade,
+removal-only comparison. Feature branch unchanged; only shared stage
+source, existing artifact tests and capture metadata changed.
+Split Decision: Follow Existing Split. Anti-pattern check: existing
+stage/path/receipt owners, no permission policy or v1 writer changes.
+Review-fix: five functional findings reproduced, fixed and revalidated;
+format/lint findings fixed. B16 cumulative acceptance not yet complete.
+
+Remaining B16: actual directory creation failures and verified
+invocation-residue cleanup; complete file identity/open/handle failure
+matrix and compound cleanup failures (including actual buffered stream
+closure semantics, non-retry uncertainty, failure before ownership
+proof); keep safe fault facts through owned namespace/CSV/report
+publication and command diagnostic handoff. Preserve committed siblings
+and prior/foreign bundles, no recursive cleanup. Native Windows/macOS
+fault tests, cumulative affected suites and review-fix mandatory.
+B17 receipt/JSON-last, B18 abrupt/overlap and B4 full validation remain.
+No live v2 activation or integration of partial B16. Local checkout
+unavailable; approved remote CI fallback. No merge to main, PR, tag or
+release. No material design or permission-management decision changed.
+
+## B3 B16 directory creation failures and verified residue cleanup checkpoint - 2026-12-11
+
+Continued isolated B16 branch at eb078bb939e7b0b78e90bc29f8b2941d801c74b4.
+Feature baseline c28fa6e3ef559b8de2fc56a2a4ea3946715f2793 unchanged.
+Test-first 1dffd4366f9f19d14e6c2d80acab31525ae2b26b,
+[RED run 48804434201](https://github.com/recon-labs/recon-core/actions/runs/48804434201),
+job 150050841403: ten intended missing-behavior failures, 139 passed,
+one Windows junction skip on Ubuntu. Injected mkdir access denial,
+ENOSPC, post-mkdir proof loss, handoff failure and denied cleanup.
+Verified empty-owned invocation removal, preservation of nonempty
+foreign or committed content, replaced directory and prior bundle.
+Implementation 34c0c0b340079ac3e6bbe19e48fe62b48d8bc2c2 and
+dc794cf76cc19ab26efbd8813361cceaed84436e distinguishes creation fault
+before successful mkdir from uncertainty after mkdir; claims failed
+namespace cleanup only with verified parent and owned invocation identity.
+Nonrecursive rmdir only; never remove configured roots or reusable
+evidence parents. Empty-owned namespace cleanup seam is for use after
+all applicable writers fail; retained successes are not rolled back here.
+Role-specific safe cleanup-uncertainty facts carried in owned batch;
+independent report/CSV groups remain eligible. Actual finalizer wiring
+and JSON-failure rollback not implemented here.
+GREEN run 48804674716, job 150051698706: 149 passed, one skip,
+format/lint/mypy GREEN.
+
+Fresh review reproduced two late parent replacement defects (present
+invocation child transplanted to changed parent, false confirmed absence
+after parent replacement). Test-first a1b3076e75bbd7712043afcebdfbd74d644bd070,
+RED run 48804901865, job 150052489334: two intended failures,
+150 passed, one skip; shared-alias role uncertainty sibling passed.
+Fix 61e83634b60a94f66fb29e839fd07b8c319fc012 revalidates parent after
+reserved-entry inspections before rmdir or confirmed absence; test lint
+fix 194ba5cd7404d22b81bd128cf545da326d6a4d4c.
+Thirteen additional cases, four new capture anchors; all previous
+612 references retained, 616 total. regression_capture_decision:
+row-added (existing capture extended).
+
+Pinned checkpoint 61b9630be1db9d4d6bb6c2686aadd3c77a4fb82b,
+[run 48805127017](https://github.com/recon-labs/recon-core/actions/runs/48805127017).
+Native and cumulative results actually observed: [{"name":"cleanup (windows-2022)","id":150053289195,"status":"completed","conclusion":"success","lines":["29 passed, 94 deselected in 0.86s"]},{"name":"cleanup (macos-15)","id":150053289800,"status":"queued","conclusion":null,"lines":[]},{"name":"cleanup (ubuntu-22.04)","id":150053289860,"status":"completed","conclusion":"success","lines":["29 passed, 94 deselected in 0.37s","567 passed, 1 skipped in 2.97s","All checks passed!","Success: no issues found in 132 source files","Regression capture validation passed.","73 passed in 1.03s","Regression capture decision advisory: no missing decisions found."]}].
+Linux cumulative and Windows native checks GREEN; remaining native result not yet confirmed. Temporary branch-filtered workflow retained until all native outcomes are reviewed; do not claim full native acceptance.
+B16 remains in progress. Split Decision: Follow Existing Split.
+Anti-pattern check: existing filesystem guards, evidence namespace
+owner and stage owner retained; no recursive cleanup, retry, copy,
+permission changes or extra publication path. Review-fix: two new
+functional defects corrected and validated on Linux; test style fixed.
+No new material permission or design decision. Local checkout unavailable;
+approved remote CI fallback. Existing feature branch and live v1
+unchanged; approved HTML untouched. No main merge, PR, tag or release.
+
+Next: complete compound stage/open/handle/cleanup faults and actual
+owned publication result aggregation, retain per-role failure and
+cleanup uncertainty through the one finalizer's diagnostic handoff,
+prove successful sibling/independent publications preserved. Validate
+all remaining B16 native and cumulative gates and review-fix before
+feature integration; B17 final receipt/JSON-last truth and B18 overlap
+remain separate. Do not activate public v2 before B4.
+
+## B3 B16 compound CSV publication and cleanup diagnostic checkpoint - 2026-12-11
+
+Continued isolated B16 from aa644fe4e6cdc0ed545d1b09e1df6f4b2798bae0.
+Feature baseline c28fa6e3ef559b8de2fc56a2a4ea3946715f2793 unchanged.
+Previously queued macOS 15 directory/stage run 48805127017, job
+150053289800, completed GREEN 29 passed. Previous three-platform
+stage/directory checkpoint fully verified.
+
+Test-first commits 319b2caa07b0b45bbebc55e7157c499d1d6bfa79 and
+75a9b1c68d1a68f69743aa8477f6d1072ca3bb03. RED run 48805900510
+macOS job 150056023154 nine intended failures, 29 passed. Independent
+RED run 48806055530, Linux job 150056582407, nine artifact failures
+(29 passed) and seven intended missing cleanup diagnostic failures.
+Missing batch aggregate and absent-stage false confirmation reproduced.
+Fix 982d9820530ac7acc6717c767624b2f6720fba1c revalidates destination
+during absent-stage cleanup. 5367d32f7a52bb5e6a6f1221c81a0a6fc0690c9d
+adds owned CSV batch publication facts (verified receipts, ordered
+failed refs and cleanup-uncertain refs), continues independent records
+once each, retains successful committed siblings, removes empty
+CSV-only invocation bundle after all writes fail where verified, keeps
+shared report namespace available. Compound replace/cleanup failures
+and unknown handle identity preserve unverified stage residue.
+Existing sealed outcome/command owner extended at
+69225f0439494d4bdb20b691d8ab384ea468f4aa and
+25675799086dfd55bfcc641c508f9907a359ff25: fixed safe
+RC_EVIDENCE_CLEANUP_UNCERTAIN diagnostics adjacent to failed role,
+required/optional severity and prior primary category preserved.
+Reject uncertainty for nonfailed, foreign, duplicate, bool or disabled
+role. Strict projection command owner binding and count extended.
+No actual public v2 activation, no full report writer aggregation
+or finalizer invocation yet. GREEN functionality run 48806228505:
+Linux 38 artifact, seven diagnostic and 583 cumulative tests passed,
+Windows selected tests GREEN. Formatting/lint/capture corrections
+required. Existing capture extended; no removed assertions.
+
+Fresh review expanded existing artifact test at
+6967e838bbecdd14af6aa2aa8a58a18d217fd3a6:
+one-shot partial write then denied cleanup, sibling preserved (two
+new variants), and late parent replacement during second absent-stage
+inspection. RED run 48806795529 Linux job 150059225330: one intended
+failure, 40 passed, seven diagnostic passed. Corrected final
+destination verification at 224db58ad56f4ba4c3582e2f9e7d5f8a8ab3e05e.
+Formatting/lint corrections applied, retained existing detail lookup
+instead of repeated dictionary construction for cleanup ref validation.
+No change to safe wording. 19 additional cases (12 artifact, seven
+diagnostic); four new capture anchors, all 616 previous references
+preserved, 620 total. regression_capture_decision: row-added.
+
+Pinned checkpoint f0b7d566f5f383ded0f71c9655cf42005e4055e8,
+[run 48806997376](https://github.com/recon-labs/recon-core/actions/runs/48806997376).
+Observed actual results: [{"name":"cleanup (windows-2022)","id":150059949171,"status":"completed","conclusion":"success","lines":["41 passed, 94 deselected in 1.19s"]},{"name":"cleanup (macos-15)","id":150059949553,"status":"queued","conclusion":null,"lines":[]},{"name":"cleanup (ubuntu-22.04)","id":150059949765,"status":"completed","conclusion":"success","lines":["41 passed, 94 deselected in 0.65s","7 passed, 138 deselected in 0.42s","586 passed, 1 skipped in 4.08s","All checks passed!","Success: no issues found in 132 source files","Regression capture validation passed.","73 passed in 1.57s","Regression capture decision advisory: no missing decisions found."]}].
+Linux cumulative, selected Windows and diagnostic gates GREEN; current macOS revision pending. Earlier macOS stage/directory matrix GREEN. Temporary branch-filtered workflow remains for validation; do not claim current matrix complete.
+Split Decision: Follow Existing Split. Anti-pattern check: existing
+stage, namespace, command/projection ownership retained, no duplicate
+writer or diagnostic path; no permission policy, approved HTML or
+live v1 change. Review-fix: initial absent-stage false confirmation
+and second-inspection residual defect reproduced and corrected,
+style issues corrected and validated. Local checkout unavailable;
+approved remote CI fallback. No main merge, PR, tag or release.
+B16 remains isolated and in progress, not full acceptance.
+
+Next: complete report publication outcome aggregation and actual
+writer-to-command diagnostic handoff (including shared CSV/report
+failure and cleanup uncertainty and report prepare vs write failure).
+Keep successful committed siblings, verify no receipt for failed file,
+and review failure after commit but before receipt verification.
+B17 final receipt/JSON-last proof and JSON-failure owned rollback,
+B18 abrupt/overlap remain separate; no live v2 until approved B4.
+Complete native and cumulative gates, review-fix before integration.

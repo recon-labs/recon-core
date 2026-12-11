@@ -6,11 +6,12 @@ uses ordinary destination creation; this owner controls evidence roles.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
-from recon_core.artifacts._output_stage import _commit_ordinary_output
+from recon_core.artifacts._output_stage import _commit_ordinary_output, _OutputPublicationError
 from recon_core.artifacts._paths import (
     _create_output_directory,
     _inspect_artifact_directory,
@@ -18,6 +19,7 @@ from recon_core.artifacts._paths import (
     _matching_artifact_entries_batch,
     _observe_artifact_root,
     _ObservedArtifactRoot,
+    _OutputDirectoryCreationError,
     _regular_artifact_identity,
     _UnverifiedRootAliasError,
     _verify_root_extension,
@@ -401,6 +403,75 @@ class _OwnedEvidenceBatch:
     report_failed: bool
     eligible: tuple[_RetainedCheckEvidence, ...] = field(repr=False)
     csv_invalid: bool
+    cleanup_uncertain_csv_refs: tuple[int, ...] = ()
+    report_cleanup_uncertain: bool = False
+
+
+class _NamespaceClaimError(OSError):
+    """Safe namespace failure facts without destination or exception text."""
+
+    def __init__(self, *, cleanup_uncertain: bool) -> None:
+        super().__init__("Local evidence namespace creation failed.")
+        self.cleanup_uncertain = cleanup_uncertain
+
+
+def _discard_owned_invocation_directory(
+    parent: _ObservedArtifactRoot, invocation_id: str, identity: _Identity
+) -> bool:
+    """Remove only the exact proved empty invocation directory, never ancestors."""
+    if parent.missing or not _valid_invocation(invocation_id) or not _valid_identity(identity):
+        return False
+    directory = parent.original / invocation_id
+    try:
+        parent.verify()
+        _matching_artifact_entries(parent.original)
+        if not _matching_artifact_entries(directory):
+            parent.verify()
+            absent = not _matching_artifact_entries(directory)
+            parent.verify()
+            return absent
+        if _inspect_artifact_directory(directory) != identity:
+            return False
+        parent.verify()
+        _matching_artifact_entries(directory)
+        if _inspect_artifact_directory(directory) != identity:
+            return False
+        parent.verify()
+        if _inspect_artifact_directory(directory) != identity:
+            return False
+        # rmdir is deliberately non-recursive and fails on nonempty directories.
+        directory.rmdir()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _discard_empty_owned_namespace(namespace: _OwnedEvidenceNamespace) -> bool:
+    """After all writers fail, attempt cleanup of their single empty owned bundle.
+
+    Callers with successful receipts retain the bundle instead. Configured
+    roots and reusable evidence parents are never removed by this operation.
+    """
+    try:
+        bundles = tuple(bundle for bundle in (namespace.target, namespace.report) if bundle)
+        if not bundles:
+            return False
+        first = bundles[0]
+        for bundle in bundles:
+            bundle.verify(first.invocation_id)
+            if bundle.directory_identity != first.directory_identity:
+                return False
+        parent = _observe_artifact_root(first.directory.parent)
+        if parent.missing or parent.chain[-1][1] != first.parent_identity:
+            return False
+        if first.observed is None:
+            return False
+        first.observed.verify()
+        return _discard_owned_invocation_directory(
+            parent, first.invocation_id, first.directory_identity
+        )
+    except (OSError, ValueError):
+        return False
 
 
 def _refresh_namespace(
@@ -434,14 +505,17 @@ def _materialize_configured_root(
         # Authored components are not generated reserved names. Do not impose
         # a case-insensitive spelling policy on otherwise valid configured roots.
         child.mkdir(mode=0o777)
-        identity = _inspect_artifact_directory(child)
-        if identity is None or _inspect_artifact_directory(prefix) != parent_identity:
-            raise _unsafe_destination()
-        updated = _observe_artifact_root(root.original)
-        _verify_root_extension(root, updated, created=frozenset((identity,)))
-        if len(updated.missing) != len(root.missing) - 1:
-            raise _unsafe_destination()
-        updated.verify()
+        try:
+            identity = _inspect_artifact_directory(child)
+            if identity is None or _inspect_artifact_directory(prefix) != parent_identity:
+                raise _unsafe_destination()
+            updated = _observe_artifact_root(root.original)
+            _verify_root_extension(root, updated, created=frozenset((identity,)))
+            if len(updated.missing) != len(root.missing) - 1:
+                raise _unsafe_destination()
+            updated.verify()
+        except (OSError, ValueError):
+            raise _OutputDirectoryCreationError() from None
         created.add(identity)
         root = updated
     return root
@@ -466,26 +540,32 @@ def _claim_namespace(
     parent_identity = plan.parents[0].chain[-1][1]
     reserved.add((parent_identity, plan.invocation_id))
     directory_identity = _create_output_directory(plan.directory, parent_identity=parent_identity)
-    bundles = []
-    for root, parent in zip(plan.roots, plan.parents, strict=True):
-        root.verify()
-        parent.verify()
-        observation = _observe_artifact_root(parent.original / plan.invocation_id)
-        if observation.missing or observation.chain[-1][1] != directory_identity:
-            raise _unsafe_destination()
-        bundle = _EvidenceBundle(
-            root.original,
-            plan.invocation_id,
-            root.chain[-1][1],
-            parent.chain[-1][1],
-            directory_identity,
-            observation,
+    try:
+        bundles = []
+        for root, parent in zip(plan.roots, plan.parents, strict=True):
+            root.verify()
+            parent.verify()
+            observation = _observe_artifact_root(parent.original / plan.invocation_id)
+            if observation.missing or observation.chain[-1][1] != directory_identity:
+                raise _unsafe_destination()
+            bundle = _EvidenceBundle(
+                root.original,
+                plan.invocation_id,
+                root.chain[-1][1],
+                parent.chain[-1][1],
+                directory_identity,
+                observation,
+            )
+            bundle.verify(plan.invocation_id)
+            bundles.append(bundle)
+        target = bundles[0] if plan.csv_refs else None
+        report = bundles[-1] if plan.report else None
+        return _OwnedEvidenceNamespace(target, report, plan.csv_refs)
+    except (OSError, ValueError):
+        confirmed = _discard_owned_invocation_directory(
+            plan.parents[0], plan.invocation_id, directory_identity
         )
-        bundle.verify(plan.invocation_id)
-        bundles.append(bundle)
-    target = bundles[0] if plan.csv_refs else None
-    report = bundles[-1] if plan.report else None
-    return _OwnedEvidenceNamespace(target, report, plan.csv_refs)
+        raise _NamespaceClaimError(cleanup_uncertain=not confirmed) from None
 
 
 def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch:
@@ -500,18 +580,25 @@ def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch
     failed = set(batch.failed_csv_refs)
     report_failed = batch.report_failed
     owned: list[_OwnedEvidenceNamespace] = []
+    uncertain: set[int] = set()
+    report_uncertain = False
     for plan in batch.namespaces:
         try:
-            namespace = _claim_namespace(plan, created, reserved)
             eligible = tuple(
                 record for record in batch.eligible if record.check_ref in plan.csv_refs
             )
             if tuple(record.check_ref for record in eligible) != plan.csv_refs:
                 raise _unsafe_destination()
+            namespace = _claim_namespace(plan, created, reserved)
             owned.append(replace(namespace, eligible=eligible))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             failed.update(plan.csv_refs)
             report_failed |= plan.report
+            if isinstance(error, _OutputDirectoryCreationError) or (
+                isinstance(error, _NamespaceClaimError) and error.cleanup_uncertain
+            ):
+                uncertain.update(plan.csv_refs)
+                report_uncertain |= plan.report
     verified = []
     for namespace in owned:
         try:
@@ -521,10 +608,18 @@ def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch
         except (OSError, ValueError):
             failed.update(namespace.csv_refs)
             report_failed |= namespace.report is not None
+            uncertain.update(namespace.csv_refs)
+            report_uncertain |= namespace.report is not None
         else:
             verified.append(namespace)
     return _OwnedEvidenceBatch(
-        tuple(verified), tuple(sorted(failed)), report_failed, batch.eligible, batch.csv_invalid
+        tuple(verified),
+        tuple(sorted(failed)),
+        report_failed,
+        batch.eligible,
+        batch.csv_invalid,
+        tuple(sorted(uncertain)),
+        report_uncertain,
     )
 
 
@@ -591,6 +686,20 @@ class _ReportReceipt:
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
 
 
+def _verify_committed_receipt(receipt: _CsvReceipt | _ReportReceipt) -> None:
+    """A commit with lost proof is not a successful receipt."""
+    try:
+        receipt.bundle.verify(receipt.bundle.invocation_id)
+        _matching_artifact_entries(receipt.path)
+        receipt._verify_file()
+        receipt.bundle.verify(receipt.bundle.invocation_id)
+        _matching_artifact_entries(receipt.path)
+        receipt._verify_file()
+    except (OSError, ValueError):
+        # Do not delete or rewrite a final entry after losing its proof.
+        raise _OutputPublicationError(cleanup_uncertain=True) from None
+
+
 def _publish_owned_csv(
     namespace: _OwnedEvidenceNamespace,
     sealed: _SealedEvidence,
@@ -612,8 +721,7 @@ def _publish_owned_csv(
         expected_bytes=record.encoded_bytes,
     )
     receipt = _CsvReceipt(bundle, record.check_ref, identity, count, len(record.detail.units))
-    bundle.verify(sealed.invocation_id)
-    receipt._verify_file()
+    _verify_committed_receipt(receipt)
     return receipt
 
 
@@ -628,9 +736,99 @@ def _publish_owned_report(namespace: _OwnedEvidenceNamespace, view: _ReportView)
         chunks=_report_fragments(view),
     )
     receipt = _ReportReceipt(bundle, identity, count)
-    bundle.verify(view.invocation_id)
-    receipt._verify_file()
+    _verify_committed_receipt(receipt)
     return receipt
+
+
+@dataclass(frozen=True, slots=True)
+class _CsvPublicationFacts:
+    csv_receipts: tuple[_CsvReceipt, ...] = field(repr=False)
+    failed_csv_refs: tuple[int, ...]
+    cleanup_uncertain_csv_refs: tuple[int, ...]
+
+
+def _publish_owned_csv_batch(
+    batch: _OwnedEvidenceBatch, sealed: _SealedEvidence | None
+) -> _CsvPublicationFacts:
+    """Attempt each preflight-authorized CSV once; preserve independent successes."""
+    receipts: list[_CsvReceipt] = []
+    failed = set(batch.failed_csv_refs)
+    uncertain = set(batch.cleanup_uncertain_csv_refs)
+    for namespace in batch.namespaces:
+        if not namespace.csv_refs:
+            continue
+        written = False
+        for record in namespace.eligible:
+            try:
+                if sealed is None:
+                    raise _invalid_receipt()
+                receipt = _publish_owned_csv(namespace, sealed, record)
+            except (OSError, ValueError) as error:
+                failed.add(record.check_ref)
+                if isinstance(error, _OutputPublicationError) and error.cleanup_uncertain:
+                    uncertain.add(record.check_ref)
+            else:
+                receipts.append(receipt)
+                written = True
+        # A shared report writer still needs its namespace. Only a CSV-only
+        # bundle with no successful publication is eligible for empty cleanup.
+        if (
+            not written
+            and namespace.report is None
+            and not _discard_empty_owned_namespace(namespace)
+        ):
+            uncertain.update(namespace.csv_refs)
+    return _CsvPublicationFacts(tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain)))
+
+
+@dataclass(frozen=True, slots=True)
+class _ReportPublicationFacts:
+    status: Literal["written", "failed", "unavailable"]
+    receipt: _ReportReceipt | None = field(default=None, repr=False)
+    cleanup_uncertain: bool = False
+
+
+def _publish_owned_report_result(
+    batch: _OwnedEvidenceBatch,
+    csv: _CsvPublicationFacts,
+    prepare_view: Callable[[_OwnedEvidenceNamespace], _ReportView],
+) -> _ReportPublicationFacts:
+    """Preserve successful sibling files; report only actual writer outcomes."""
+    if batch.report_failed:
+        return _ReportPublicationFacts("failed", cleanup_uncertain=batch.report_cleanup_uncertain)
+    namespaces = tuple(namespace for namespace in batch.namespaces if namespace.report is not None)
+    if len(namespaces) != 1:
+        raise _invalid_receipt()
+    namespace = namespaces[0]
+    bundle = namespace.report
+    assert bundle is not None
+
+    def failure(
+        status: Literal["failed", "unavailable"], uncertain: bool = False
+    ) -> _ReportPublicationFacts:
+        has_csv = any(
+            receipt.bundle.directory_identity == bundle.directory_identity
+            for receipt in csv.csv_receipts
+        )
+        if not has_csv and not _discard_empty_owned_namespace(namespace):
+            uncertain = True
+        return _ReportPublicationFacts(status, cleanup_uncertain=uncertain)
+
+    try:
+        bundle.verify(bundle.invocation_id)
+    except (OSError, ValueError):
+        return failure("failed")
+    try:
+        view = prepare_view(namespace)
+    except Exception:
+        return failure("unavailable")
+    try:
+        receipt = _publish_owned_report(namespace, view)
+    except Exception as error:
+        return failure(
+            "failed", isinstance(error, _OutputPublicationError) and error.cleanup_uncertain
+        )
+    return _ReportPublicationFacts("written", receipt)
 
 
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
