@@ -543,6 +543,8 @@ def test_json_last_commit_and_evidence_failures(
     actual = []
     staged = []
     outcomes = []
+    results = []
+    original_execute = RunService.execute
     original_replace = os.replace
     original_unlink = Path.unlink
     original_invoke = RunService._execute_invocation
@@ -551,6 +553,11 @@ def test_json_last_commit_and_evidence_failures(
         outcome = original_invoke(service, **kwargs)
         outcomes.append(outcome)
         return outcome
+
+    def execute(service, **kwargs):
+        result = original_execute(service, **kwargs)
+        results.append(result)
+        return result
 
     def commit(stage, destination):
         assert stage.parent == destination.parent
@@ -579,11 +586,13 @@ def test_json_last_commit_and_evidence_failures(
         return original_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(RunService, "_execute_invocation", invoke)
+    monkeypatch.setattr(RunService, "execute", execute)
     monkeypatch.setattr(os, "replace", commit)
     monkeypatch.setattr(Path, "unlink", unlink)
-    service = RunService(start_path=root)
-    result = service.execute()
-    assert len(outcomes) == len(staged) == 1
+    monkeypatch.chdir(root)
+    cli = CliRunner().invoke(main, ["run"])
+    assert len(outcomes) == len(staged) == len(results) == 1
+    result = results[0]
     outcome = outcomes[0]
     candidate = staged[0]
     assert actual == ["check-1.csv", "check-2.csv", "report.html", "run_results.json"]
@@ -678,7 +687,17 @@ def test_json_last_commit_and_evidence_failures(
         )
     assert result.to_dict()["diagnostics"] == candidate["diagnostics"] + expected
     expected_code = 3 if fail_json else candidate["command"]["exit_code"]
-    assert result.to_dict()["exit_code"] == expected_code
+    assert cli.exit_code == result.to_dict()["exit_code"] == expected_code
+    positions = []
+    for item in expected:
+        code = f"Code: {item['code']}"
+        assert cli.output.count(code) == 1
+        positions.append(cli.output.index(code))
+        label = "Warning" if item["severity"] == "warning" else "Message"
+        assert f"{label}: {item['message']}" in cli.output
+        assert f"Hint: {item['hint']}" in cli.output
+    assert positions == sorted(positions)
+    assert result.message in cli.output
     run_id = candidate["invocation_id"]
     first = target / "evidence" / run_id / "check-1.csv"
     second = first.with_name("check-2.csv")
@@ -697,7 +716,7 @@ def test_json_last_commit_and_evidence_failures(
     assert not list(reports.rglob("*.tmp"))
     assert all(path.read_bytes() == b"previous" for path in prior)
     assert database.read_bytes() == before
-    for surface in (json.dumps(candidate), repr(result.to_dict())):
+    for surface in (cli.output, json.dumps(candidate), repr(result.to_dict())):
         assert "private-combined-canary" not in surface
         assert str(root) not in surface
 

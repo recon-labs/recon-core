@@ -100,21 +100,22 @@ def test_public_evidence_policy_and_preflight(
 
 
 @pytest.mark.parametrize("early_stop", [False, True])
+@pytest.mark.parametrize("evidence_enabled", (False, True), ids=("original", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_untrusted_configuration_preserves_existing_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, early_stop: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, early_stop: bool, evidence_enabled: bool
 ) -> None:
     write_project(tmp_path)
     config = tmp_path / "recon_project.yml"
-    config.write_text(
-        config.read_text(encoding="utf-8")
-        + (
+    if evidence_enabled:
+        settings = (
             "evidence: {report: required, failure-details: required}\n"
             if early_stop
             else "evidence: {report: required, permissions: PRIVATE_CANARY}\n"
-        ),
-        encoding="utf-8",
-    )
+        )
+    else:
+        settings = "" if early_stop else "evidence: {permissions: private}\n"
+    config.write_text(config.read_text(encoding="utf-8") + settings, encoding="utf-8")
     target = tmp_path / "target"
     target.mkdir()
     result_path = target / "run_results.json"

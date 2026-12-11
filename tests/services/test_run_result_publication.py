@@ -53,16 +53,18 @@ def test_public_run_publishes_current_missing_compiled_failure(tmp_path: Path) -
 
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("evidence_enabled", (False, True), ids=("default", "required"))
 def test_public_run_preflight_failure_blocks_compiled_loading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence_enabled: bool
 ) -> None:
     write_project(tmp_path)
-    config = tmp_path / "recon_project.yml"
-    config.write_text(
-        config.read_text(encoding="utf-8")
-        + "evidence: {report: required, failure-details: required}\n",
-        encoding="utf-8",
-    )
+    if evidence_enabled:
+        config = tmp_path / "recon_project.yml"
+        config.write_text(
+            config.read_text(encoding="utf-8")
+            + "evidence: {report: required, failure-details: required}\n",
+            encoding="utf-8",
+        )
     final = tmp_path / "target" / "run_results.json"
     final.mkdir(parents=True)
     sentinel = final / "keep"
