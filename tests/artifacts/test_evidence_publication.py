@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
@@ -1239,10 +1240,8 @@ def test_owned_stage_descriptor_closed_when_stream_close_fails_before_releasing_
         assert not list(parent.iterdir())
     finally:
         for stream in streams:
-            try:
+            with suppress(OSError):
                 stream.close()
-            except OSError:
-                pass
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
