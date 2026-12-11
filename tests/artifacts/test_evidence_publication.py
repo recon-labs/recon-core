@@ -1286,3 +1286,123 @@ def test_owned_stage_does_not_retry_uncertain_descriptor_close(
     assert not (parent / "check-1.csv").exists()
     with pytest.raises(OSError):
         os.fstat(descriptors[0])
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("fault", ("parent_denied", "bundle_full", "post_mkdir", "handoff", "cleanup_denied"))
+def test_owned_namespace_creation_failure_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    import errno
+
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    paths = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    parent = target / "evidence"
+    directory = parent / _RUN
+    prior = target / "unrelated"
+    prior.write_bytes(b"previous")
+    original_mkdir = Path.mkdir
+    original_inspect = paths._inspect_artifact_directory
+    original_observe = owner._observe_artifact_root
+    original_rmdir = Path.rmdir
+    created = False
+    attempts = []
+
+    def mkdir(path, *args, **kwargs):
+        nonlocal created
+        if path == parent and fault == "parent_denied":
+            attempts.append(path)
+            raise PermissionError("private-canary")
+        if path == directory and fault == "bundle_full":
+            attempts.append(path)
+            raise OSError(errno.ENOSPC, "private-canary")
+        original_mkdir(path, *args, **kwargs)
+        if path == directory:
+            created = True
+            attempts.append(path)
+
+    def inspect(path, **kwargs):
+        if fault == "post_mkdir" and created and path == directory:
+            raise OSError("private-canary")
+        return original_inspect(path, **kwargs)
+
+    def observe(path):
+        if fault in ("handoff", "cleanup_denied") and created and path == directory:
+            raise OSError("private-canary")
+        return original_observe(path)
+
+    def rmdir(path):
+        if fault == "cleanup_denied" and path == directory:
+            raise PermissionError("private-canary")
+        return original_rmdir(path)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    monkeypatch.setattr(paths, "_inspect_artifact_directory", inspect)
+    monkeypatch.setattr(owner, "_observe_artifact_root", observe)
+    monkeypatch.setattr(Path, "rmdir", rmdir)
+    result = _claim(batch)
+    assert result.failed_csv_refs == (1, 3)
+    assert not result.report_failed
+    assert len(result.namespaces) == 1
+    assert result.namespaces[0].report is not None
+    assert result.cleanup_uncertain_csv_refs == (
+        (1, 3) if fault in ("post_mkdir", "cleanup_denied") else ()
+    )
+    assert not result.report_cleanup_uncertain
+    assert directory.exists() is (fault in ("post_mkdir", "cleanup_denied"))
+    assert len(attempts) == 1
+    assert prior.read_bytes() == b"previous"
+    assert (report / "evidence" / _RUN).is_dir()
+    assert "private-canary" not in repr(result)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("variant", ("empty", "foreign", "replaced", "denied", "committed"))
+def test_empty_owned_namespace_cleanup_preserves_unrelated_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str
+) -> None:
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    root = tmp_path.resolve()
+    target = root / "target"
+    roots = _preflight(target, target)
+    destination = _prepare_result_destination(target)
+    sealed = _sealed()
+    owned = _claim(_batch(roots, destination, sealed))
+    namespace = owned.namespaces[0]
+    bundle = namespace.target
+    directory = bundle.directory
+    prior = directory.parent / _OLD
+    prior.mkdir()
+    (prior / "keep").write_bytes(b"prior")
+    cleanup = getattr(owner, "_discard_empty_owned_namespace", None)
+    assert callable(cleanup), "Owned empty directory cleanup is not implemented."
+    if variant == "foreign":
+        (directory / "foreign").write_bytes(b"foreign")
+    elif variant == "replaced":
+        directory.rename(directory.with_name("moved"))
+        directory.mkdir()
+    elif variant == "denied":
+        original = Path.rmdir
+
+        def rmdir(path):
+            if path == directory:
+                raise PermissionError("private-canary")
+            return original(path)
+
+        monkeypatch.setattr(Path, "rmdir", rmdir)
+    elif variant == "committed":
+        receipt = owner._publish_owned_csv(namespace, sealed, sealed.records[0])
+    assert cleanup(namespace) is (variant == "empty")
+    assert directory.exists() is (variant != "empty")
+    assert (prior / "keep").read_bytes() == b"prior"
+    assert target.is_dir() and directory.parent.is_dir()
+    if variant == "foreign":
+        assert (directory / "foreign").read_bytes() == b"foreign"
+    elif variant == "committed":
+        receipt._verify_file()
