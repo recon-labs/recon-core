@@ -426,11 +426,16 @@ def _discard_owned_invocation_directory(
         _matching_artifact_entries(parent.original)
         if not _matching_artifact_entries(directory):
             parent.verify()
-            return not _matching_artifact_entries(directory)
+            absent = not _matching_artifact_entries(directory)
+            parent.verify()
+            return absent
         if _inspect_artifact_directory(directory) != identity:
             return False
         parent.verify()
         _matching_artifact_entries(directory)
+        if _inspect_artifact_directory(directory) != identity:
+            return False
+        parent.verify()
         if _inspect_artifact_directory(directory) != identity:
             return False
         # rmdir is deliberately non-recursive and fails on nonempty directories.
