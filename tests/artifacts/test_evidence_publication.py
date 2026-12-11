@@ -711,3 +711,101 @@ def test_ordinary_output_directory_refuses_changed_identity_at_handoff(
         owner._create_output_directory(path, parent_identity=identity)
     assert changed
     assert (path / "foreign").read_bytes() == b"keep"
+
+
+def _claim(batch):
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    claim = getattr(owner, "_claim_evidence_namespaces", None)
+    assert callable(claim), "Verified namespace ownership is not implemented."
+    return claim(batch)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "relation", ("same", "alias", "distinct", "nested", "reverse_nested", "evidence_parent")
+)
+def test_owned_namespace_creation_preserves_verified_roles(tmp_path: Path, relation: str) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    (target / "ordinary").mkdir(parents=True)
+    report = {
+        "same": target,
+        "alias": target / "ordinary" / "..",
+        "distinct": root / "reports",
+        "nested": target / "ordinary" / "reports",
+        "reverse_nested": root,
+        "evidence_parent": target / "evidence",
+    }[relation]
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == ()
+    assert not owned.report_failed
+    assert len(owned.namespaces) == (1 if relation in ("same", "alias") else 2)
+    csv = owned.namespaces[0].target
+    html = owned.namespaces[-1].report
+    assert csv is not None and html is not None
+    assert csv.root == target and html.root == report
+    assert csv.directory.is_dir() and html.directory.is_dir()
+    assert (csv.directory_identity == html.directory_identity) is (relation in ("same", "alias"))
+    csv.verify(_RUN)
+    html.verify(_RUN)
+    assert not list(csv.directory.iterdir())
+    assert not list(html.directory.iterdir())
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_handles_report_parent_created_by_csv(tmp_path: Path) -> None:
+    target = tmp_path.resolve() / "target"
+    report = target / "evidence" / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == () and not owned.report_failed
+    assert len(owned.namespaces) == 2
+    assert (report / "evidence" / _RUN).is_dir()
+    assert (target / "evidence" / _RUN).is_dir()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+def test_owned_namespace_creation_never_adopts_late_foreign_bundle(tmp_path: Path, shared: bool):
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = target if shared else root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    foreign = target / "evidence" / _RUN
+    foreign.mkdir(parents=True)
+    (foreign / "keep").write_bytes(b"foreign")
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == (1, 3)
+    assert owned.report_failed is shared
+    assert len(owned.namespaces) == (0 if shared else 1)
+    assert (foreign / "keep").read_bytes() == b"foreign"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_uses_destination_permissions(destination_access_fixture) -> None:
+    parent, _ = destination_access_fixture
+    previous = _output_access(parent)
+    target = parent / "target"
+    report = target / "evidence"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == () and not owned.report_failed
+    control = parent / "control"
+    control.mkdir()
+    for _ in range(3):
+        control /= "ordinary"
+        control.mkdir()
+    assert _output_access(target) == _output_access(parent / "control")
+    assert _output_access(report) == _output_access(parent / "control" / "ordinary")
+    assert _output_access(target / "evidence" / _RUN) == _output_access(control.parent)
+    assert _output_access(report / "evidence" / _RUN) == _output_access(control)
+    assert _output_access(parent) == previous
