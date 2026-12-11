@@ -693,6 +693,8 @@ def _verify_committed_receipt(receipt: _CsvReceipt | _ReportReceipt) -> None:
         _matching_artifact_entries(receipt.path)
         receipt._verify_file()
         receipt.bundle.verify(receipt.bundle.invocation_id)
+        _matching_artifact_entries(receipt.path)
+        receipt._verify_file()
     except (OSError, ValueError):
         # Do not delete or rewrite a final entry after losing its proof.
         raise _OutputPublicationError(cleanup_uncertain=True) from None
