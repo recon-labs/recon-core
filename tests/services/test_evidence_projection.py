@@ -1244,3 +1244,71 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
         assert not csv_final.parent.exists()
     assert "private-canary" not in repr(facts.command)
     assert "private-" not in json.dumps(candidate)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("known_empty", (False, True))
+@pytest.mark.parametrize("requirement", ("disabled", "optional", "required"))
+@pytest.mark.parametrize("collision", (False, True))
+def test_actual_report_only_publication_preserves_scope_and_preflight(
+    tmp_path, known_empty, requirement, collision
+):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome = _outcome(None, None, known_empty=known_empty, category=ExitCategory.VALIDATION_ERROR)
+    project = tmp_path.resolve()
+    target = project / "target"
+    report = project / "reports"
+    bundle = report / "evidence" / outcome.run_id
+    if collision:
+        bundle.mkdir(parents=True)
+        (bundle / "keep").write_bytes(b"previous")
+    policy = _parse_evidence_policy({"report": requirement})
+    configured = None if requirement == "disabled" else report
+    destination, roots = owner._prepare_local_evidence_destination(target, configured)
+    outcome = replace(
+        outcome,
+        evidence_policy=policy,
+        evidence_roots=roots,
+        result_destination=destination,
+        configured_report_root=configured,
+    )
+    facts = publication._publish_local_evidence(
+        outcome,
+        project_directory=project,
+        project_identity=_inspect_artifact_directory(project),
+    )
+    expected = (
+        "disabled" if requirement == "disabled" else "failed" if collision else "written"
+    )
+    assert facts.report_status == expected
+    assert facts.csv_receipts == () and facts.failed_csv_refs == () and facts.details == {}
+    candidate = projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=facts.details,
+        report_status=facts.report_status,
+        report_receipt=facts.report_receipt,
+        command=facts.command,
+    )
+    assert candidate["invocation"]["exit_code"] == candidate["command"]["exit_code"] == 2
+    assert candidate["evidence"]["detail_status_counts"] == (_COUNTS if known_empty else None)
+    assert not (target / "evidence").exists()
+    assert not destination.final_path.exists()
+    if collision:
+        assert (bundle / "keep").read_bytes() == b"previous"
+    if expected == "written":
+        assert facts.report_receipt is not None
+        assert facts.report_receipt.path == bundle / "report.html"
+        assert facts.report_receipt.path.is_file()
+        assert candidate["command"]["diagnostics"] == []
+    else:
+        assert facts.report_receipt is None
+        assert not (bundle / "report.html").exists()
+        diagnostics = candidate["command"]["diagnostics"]
+        if expected == "failed":
+            assert [d["code"] for d in diagnostics] == ["RC_EVIDENCE_REPORT_PUBLICATION_FAILED"]
+            assert diagnostics[0]["severity"] == ("error" if requirement == "required" else "warning")
+        else:
+            assert diagnostics == []
+            assert report.exists() is collision
