@@ -34,8 +34,12 @@ def test_public_run_publishes_current_missing_compiled_failure(tmp_path: Path) -
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     snapshot = json.loads(final.read_text(encoding="utf-8"))
-    assert snapshot["artifact_version"] == 1
+    assert snapshot["artifact_version"] == 2
     assert snapshot["publication"]["status"] == "written"
+    assert snapshot["command"]["exit_code"] == snapshot["invocation"]["exit_code"]
+    assert snapshot["command"]["diagnostics"] == []
+    assert snapshot["evidence"]["report_status"] == "disabled"
+    assert snapshot["evidence"]["failure_details_policy"] == "disabled"
     assert snapshot["invocation"]["exit_code"] == 3
     assert snapshot["invocation"]["stage"] == "compiled_checks"
     assert snapshot["scope"]["planned_check_count"] is None
@@ -121,8 +125,12 @@ def test_public_native_run_publishes_matching_outcome(
     assert result.exit_category is category
     final = tmp_path / "target" / "run_results.json"
     snapshot = json.loads(final.read_text(encoding="utf-8"))
-    assert snapshot["artifact_version"] == 1
+    assert snapshot["artifact_version"] == 2
     assert snapshot["publication"]["status"] == "written"
+    assert snapshot["command"]["exit_code"] == snapshot["invocation"]["exit_code"]
+    assert snapshot["command"]["diagnostics"] == []
+    assert snapshot["evidence"]["report_status"] == "disabled"
+    assert snapshot["evidence"]["failure_details_policy"] == "disabled"
     assert snapshot["invocation"]["exit_code"] == exit_code
     assert snapshot["invocation"]["exit_category"] == category.value
     assert snapshot["reconciliation_status"] == status
