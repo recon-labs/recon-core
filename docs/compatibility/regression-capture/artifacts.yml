@@ -160,6 +160,7 @@ captures:
       - tests/services/test_evidence_projection.py::test_snapshot_report_receipt_bound_to_preflight_root
       - tests/services/test_evidence_projection.py::test_actual_receipt_revalidation_and_separate_volumes
       - tests/services/test_evidence_projection.py::test_final_receipt_guard_rejects_replaced_bundle_with_preserved_leaves
+      - tests/services/test_evidence_projection.py::test_json_last_finalizer_and_owned_rollback
       - tests/artifacts/test_evidence_publication.py::test_verified_root_and_namespace_conflicts
       - tests/artifacts/test_evidence_publication.py::test_report_inside_reserved_target_bundle_fails_report_only
       - tests/artifacts/test_evidence_publication.py::test_target_inside_reserved_report_bundle_preserves_existing_snapshot
