@@ -965,7 +965,8 @@ def test_ordinary_output_stage_never_writes_beyond_expected_bytes(
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize(
-    "fault", ("open_denied", "fdopen", "write_disk_full", "short_write", "flush", "close", "replace")
+    "fault",
+    ("open_denied", "fdopen", "write_disk_full", "short_write", "flush", "close", "replace"),
 )
 def test_owned_publication_faults_and_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
@@ -985,7 +986,9 @@ def test_owned_publication_faults_and_cleanup(
 
     def fail(*args, **kwargs):
         calls.append(fault)
-        raise OSError(errno.ENOSPC if fault == "write_disk_full" else errno.EACCES, "private-canary")
+        raise OSError(
+            errno.ENOSPC if fault == "write_disk_full" else errno.EACCES, "private-canary"
+        )
 
     class Stream:
         def __init__(self, stream):
@@ -1050,7 +1053,9 @@ def test_owned_publication_faults_and_cleanup(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("change", ("leaf_replaced", "hardlink", "parent_replaced", "unlink_denied"))
+@pytest.mark.parametrize(
+    "change", ("leaf_replaced", "hardlink", "parent_replaced", "unlink_denied")
+)
 def test_owned_stage_cleanup_never_removes_unverified_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
