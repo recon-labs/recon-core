@@ -1096,8 +1096,18 @@ def test_v2_cleanup_uncertainty_requires_matching_failed_role(tmp_path, refs, re
 @pytest.mark.parametrize(
     "fault",
     (
-        "none", "csv", "report", "both", "report_cleanup", "view", "view_cleanup",
-        "report_receipt", "csv_receipt", "all_csv", "all", "render",
+        "none",
+        "csv",
+        "report",
+        "both",
+        "report_cleanup",
+        "view",
+        "view_cleanup",
+        "report_receipt",
+        "csv_receipt",
+        "all_csv",
+        "all",
+        "render",
     ),
 )
 def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, fault):
