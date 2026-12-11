@@ -1599,3 +1599,40 @@ def test_owned_stage_absence_confirmation_rechecks_destination(
 
     monkeypatch.setattr(owner, "_inspect_regular_artifact", inspect)
     assert not owner._discard_output_stage(stage, (1, 1), verify)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_csv_receipt_rechecks_leaf_after_final_bundle_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    stage_owner = import_module("recon_core.artifacts._output_stage")
+    target = tmp_path.resolve() / "target"
+    destination = _prepare_result_destination(target)
+    sealed = _sealed()
+    namespace = _claim(_batch(_preflight(target, None), destination, sealed)).namespaces[0]
+    receipt_verified = False
+    changed = False
+    original_receipt = owner._CsvReceipt._verify_file
+    original_bundle = owner._EvidenceBundle.verify
+    final = namespace.target.directory / "check-1.csv"
+
+    def verify_file(receipt):
+        nonlocal receipt_verified
+        original_receipt(receipt)
+        receipt_verified = True
+
+    def verify_bundle(bundle, invocation_id):
+        nonlocal changed
+        original_bundle(bundle, invocation_id)
+        if receipt_verified and not changed:
+            changed = True
+            final.rename(final.with_suffix(".moved"))
+            final.write_bytes(b"foreign")
+
+    monkeypatch.setattr(owner._CsvReceipt, "_verify_file", verify_file)
+    monkeypatch.setattr(owner._EvidenceBundle, "verify", verify_bundle)
+    with pytest.raises(stage_owner._OutputPublicationError) as error:
+        owner._publish_owned_csv(namespace, sealed, sealed.records[0])
+    assert changed and error.value.cleanup_uncertain
+    assert final.read_bytes() == b"foreign"
