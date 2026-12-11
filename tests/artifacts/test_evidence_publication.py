@@ -1,5 +1,6 @@
 """Test-first local evidence namespace preflight; never adopt prior output."""
 
+import json
 import os
 import stat
 import subprocess
@@ -859,3 +860,67 @@ def test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff(
     assert not owned.report_failed
     assert len(owned.namespaces) == 1 and owned.namespaces[0].report is not None
     assert (directory / "foreign").read_bytes() == b"keep"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_publishes_ordinary_output(
+    destination_access_fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recon_core.evidence._failure_csv import _failure_csv_chunks
+    from recon_core.evidence._html_report import _report_fragments
+    from recon_core.services._run_result_projection import _prepare_report_view, _prepare_structural_scope
+    from tests.services.test_run_result_projection import _outcome
+
+    parent, _ = destination_access_fixture
+    before = _output_access(parent)
+    target = parent / "target"
+    report = target
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    sealed = _sealed()
+    owned = _claim(_batch(roots, destination, sealed))
+    namespace = owned.namespaces[0]
+    assert namespace.target is not None and namespace.report is not None
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    csv = getattr(owner, "_publish_owned_csv", None)
+    html = getattr(owner, "_publish_owned_report", None)
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    publish_json = getattr(writer, "_publish_v2_result", None)
+    assert callable(csv) and callable(html) and callable(publish_json)
+    control = namespace.target.directory / "ordinary-control"
+    control.write_bytes(b"control")
+    json_control = target / "ordinary-control"
+    json_control.write_bytes(b"control")
+    original = os.replace
+    observed = []
+
+    def commit(stage, final):
+        oracle = json_control if final.name == "run_results.json" else control
+        assert stage.parent == final.parent
+        assert _output_access(stage) == _output_access(oracle)
+        observed.append(final)
+        return original(stage, final)
+
+    monkeypatch.setattr(os, "replace", commit)
+    receipt = csv(namespace, sealed, sealed.records[0])
+    assert receipt.path.read_bytes() == b"".join(_failure_csv_chunks(sealed, sealed.records[0]))
+    assert receipt.encoded_bytes == sealed.records[0].encoded_bytes
+    receipt._verify_file()
+    outcome = replace(
+        _outcome(None, None, known_empty=True),
+        run_id=_RUN,
+        evidence_policy=_parse_evidence_policy({"report": "optional"}),
+    )
+    view = _prepare_report_view(outcome, _prepare_structural_scope(outcome), {})
+    report_receipt = html(namespace, view)
+    assert report_receipt.path.read_bytes() == b"".join(_report_fragments(view))
+    report_receipt._verify_file()
+    snapshot = {"artifact_version": 2, "invocation_id": _RUN}
+    publish_json(destination, snapshot)
+    assert json.loads(destination.final_path.read_bytes()) == snapshot
+    assert observed == [receipt.path, report_receipt.path, destination.final_path]
+    assert _output_access(receipt.path) == _output_access(control)
+    assert _output_access(report_receipt.path) == _output_access(control)
+    assert _output_access(destination.final_path) == _output_access(json_control)
+    assert _output_access(parent) == before
+    assert not list(target.rglob("*.tmp"))
