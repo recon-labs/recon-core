@@ -117,7 +117,8 @@ def _resolve_evidence_command(
                 resource_type=resource_type,
                 resource_name=resource_name,
                 hint=(
-                    "Inspect the configured evidence destination locally; do not remove unverified files."
+                    "Inspect the configured evidence destination locally; "
+                    "do not remove unverified files."
                 ),
             )
             diagnostics.append(_with_run_projection(cleanup, cleanup))
