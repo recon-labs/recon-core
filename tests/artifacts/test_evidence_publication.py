@@ -1479,7 +1479,8 @@ def test_shared_namespace_creation_uncertainty_retains_both_roles(
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize(
-    "failure", ("one_shot", "persistent", "cleanup_denied", "identity_unknown")
+    "failure",
+    ("one_shot", "persistent", "cleanup_denied", "identity_unknown", "write_cleanup_denied"),
 )
 @pytest.mark.parametrize("report_enabled", (False, True))
 def test_owned_csv_batch_retains_success_and_combined_failure_facts(
@@ -1503,6 +1504,7 @@ def test_owned_csv_batch_retains_success_and_combined_failure_facts(
     original_unlink = Path.unlink
     original_open = stage_owner._open_output_stage
     original_fstat = os.fstat
+    original_chunks = owner._failure_csv_chunks
     attempted = []
     unknown_fds = set()
 
@@ -1513,7 +1515,9 @@ def test_owned_csv_batch_retains_success_and_combined_failure_facts(
         return original_replace(stage, final)
 
     def unlink(path, *args, **kwargs):
-        if failure == "cleanup_denied" and path.name.startswith(".check-1.csv."):
+        if failure in ("cleanup_denied", "write_cleanup_denied") and path.name.startswith(
+            ".check-1.csv."
+        ):
             raise PermissionError("private-canary")
         return original_unlink(path, *args, **kwargs)
 
@@ -1529,20 +1533,31 @@ def test_owned_csv_batch_retains_success_and_combined_failure_facts(
             raise OSError("private-canary")
         return original_fstat(fd)
 
+    def chunks(sealed, record):
+        for chunk in original_chunks(sealed, record):
+            yield chunk
+            if failure == "write_cleanup_denied" and record.check_ref == 1:
+                raise OSError(28, "private-canary")
+
+    monkeypatch.setattr(owner, "_failure_csv_chunks", chunks)
     monkeypatch.setattr(os, "replace", commit)
     monkeypatch.setattr(Path, "unlink", unlink)
     monkeypatch.setattr(stage_owner, "_open_output_stage", open_stage)
     monkeypatch.setattr(os, "fstat", fstat)
     result = publish(batch, sealed)
     failed = (1, 3) if failure == "persistent" else (1,)
-    uncertain = (1,) if failure in ("cleanup_denied", "identity_unknown") else ()
+    uncertain = (1,) if failure in (
+        "cleanup_denied", "identity_unknown", "write_cleanup_denied"
+    ) else ()
     assert result.failed_csv_refs == failed
     assert result.cleanup_uncertain_csv_refs == uncertain
     assert tuple(receipt.check_ref for receipt in result.csv_receipts) == (
         () if failure == "persistent" else (3,)
     )
     assert attempted == (
-        ["check-3.csv"] if failure == "identity_unknown" else ["check-1.csv", "check-3.csv"]
+        ["check-3.csv"]
+        if failure in ("identity_unknown", "write_cleanup_denied")
+        else ["check-1.csv", "check-3.csv"]
     )
     assert (old / "keep").read_bytes() == b"previous"
     assert not (directory / "check-1.csv").exists()
@@ -1555,8 +1570,9 @@ def test_owned_csv_batch_retains_success_and_combined_failure_facts(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("replace_on", (1, 2))
 def test_owned_stage_absence_confirmation_rechecks_destination(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace_on: int
 ) -> None:
     owner = import_module("recon_core.artifacts._output_stage")
     paths = import_module("recon_core.artifacts._paths")
@@ -1566,15 +1582,19 @@ def test_owned_stage_absence_confirmation_rechecks_destination(
     identity = paths._inspect_artifact_directory(parent)
     stage = parent / ".stage.tmp"
     original = owner._inspect_regular_artifact
+    inspections = 0
 
     def verify():
         if paths._inspect_artifact_directory(parent) != identity:
             raise OSError("private-canary")
 
     def inspect(path):
+        nonlocal inspections
         result = original(path)
-        parent.rename(root / "moved")
-        parent.mkdir()
+        inspections += 1
+        if inspections == replace_on:
+            parent.rename(root / "moved")
+            parent.mkdir()
         return result
 
     monkeypatch.setattr(owner, "_inspect_regular_artifact", inspect)
