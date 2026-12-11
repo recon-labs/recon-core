@@ -1788,3 +1788,77 @@ def test_json_last_finalizer_and_owned_rollback(tmp_path, monkeypatch, shared, f
     if not shared:
         assert not report_bundle.exists()
     assert bool(list(target.glob(".run_results.json.*.tmp"))) is (fault == "json_stage")
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("boundary", ("detail_handoff", "json_stage"))
+@pytest.mark.parametrize("shared", (False, True))
+def test_json_last_rejects_late_receipt_loss_and_rolls_back(tmp_path, monkeypatch, boundary, shared):
+    from recon_core.artifacts import _evidence_publication as owner
+    from recon_core.artifacts import _output_stage
+
+    outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+    assert synthetic_report is not None
+    for receipt in (*synthetic_csv, synthetic_report):
+        receipt.path.unlink()
+    synthetic_csv[0].bundle.directory.rmdir()
+    synthetic_report.bundle.directory.rmdir()
+    target = outcome.result_destination.directory
+    report = target if shared else outcome.configured_report_root
+    destination, roots = owner._prepare_local_evidence_destination(target, report)
+    outcome = replace(
+        outcome,
+        result_destination=destination,
+        evidence_roots=roots,
+        configured_report_root=report,
+        project_root_observation=_observe_artifact_root(tmp_path.resolve()),
+    )
+    first = target / "evidence" / outcome.run_id / "check-1.csv"
+    second = first.with_name("check-2.csv")
+    html = report / "evidence" / outcome.run_id / "report.html"
+    prior = target / "evidence" / ("run-" + "f" * 32)
+    prior.mkdir()
+    (prior / "keep").write_bytes(b"previous")
+    changed = False
+    original_details = publication._prepare_evidence_details
+    original_open = _output_stage._open_output_stage
+
+    def change():
+        nonlocal changed
+        assert first.is_file() and second.is_file()
+        first.rename(first.with_suffix(".moved"))
+        first.write_bytes(b"foreign")
+        changed = True
+
+    def details(*args, **kwargs):
+        if boundary == "detail_handoff":
+            change()
+        return original_details(*args, **kwargs)
+
+    def open_stage(path, **kwargs):
+        fd = original_open(path, **kwargs)
+        if boundary == "json_stage" and path.name.startswith(".run_results.json."):
+            change()
+        return fd
+
+    monkeypatch.setattr(publication, "_prepare_evidence_details", details)
+    monkeypatch.setattr(_output_stage, "_open_output_stage", open_stage)
+    result = publication._finalize_run_publication(
+        outcome, generated_at=_TIMESTAMP, artifact_version=2
+    )
+    assert changed
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert "Run result not written" in result.message
+    assert not destination.final_path.exists()
+    assert not second.exists()
+    assert not html.exists()
+    assert first.read_bytes() == b"foreign"
+    assert first.with_suffix(".moved").is_file()
+    assert (prior / "keep").read_bytes() == b"previous"
+    assert not list(target.glob(".run_results.json.*.tmp"))
+    if not shared:
+        assert not html.parent.exists()
+    codes = [diag.code for diag in result.diagnostics]
+    assert "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED" in codes
+    assert "RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes
+    assert "RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN" not in codes
