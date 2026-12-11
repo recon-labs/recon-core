@@ -390,7 +390,7 @@ def _count_label(value: int | None) -> str:
 def _finalize_run_publication(
     outcome: _InvocationOutcome, *, generated_at: str, artifact_version: Literal[1, 2] = 1
 ) -> ServiceResult:
-    """One finalizer; the private v2 path remains dormant until public activation."""
+    """Finalize the approved public v2 path and retain the historical v1 test seam."""
     primary = outcome.service_result
     category = primary.exit_category
     diagnostics = primary.diagnostics
