@@ -256,6 +256,11 @@ def _create_output_directory(path: Path, *, parent_identity: tuple[int, int]) ->
     if identity is None or _inspect_artifact_directory(path.parent) != parent_identity:
         raise OSError("Local output directory identity changed.")
     _matching_artifact_entries(path)
+    if (
+        _inspect_artifact_directory(path) != identity
+        or _inspect_artifact_directory(path.parent) != parent_identity
+    ):
+        raise OSError("Local output directory identity changed.")
     return identity
 
 
