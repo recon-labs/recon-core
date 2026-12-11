@@ -1,0 +1,149 @@
+"""Live public evidence publication over actual native comparison results."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from recon_core.services import RunService
+from recon_core.services.results import ExitCategory
+from tests.services._run_service_fixtures import (
+    _duckdb_module,
+    _key_safety_payload_for,
+    _write_duckdb_key_safety_tables,
+    write_duckdb_key_safety_run_inputs,
+    write_duckdb_row_count_run_inputs,
+)
+
+_FAMILIES = (
+    "row_count_diff",
+    "null_source_keys",
+    "null_target_keys",
+    "duplicate_source_keys",
+    "duplicate_target_keys",
+    "missing_keys",
+    "extra_keys",
+)
+
+
+def _native_rows(family, failing):
+    source = ((1, "a"),)
+    target = source
+    if not failing:
+        return source, target
+    if family in ("row_count_diff", "missing_keys"):
+        source += ((2, "b"),)
+    elif family == "extra_keys":
+        target += ((2, "b"),)
+    elif family == "null_source_keys":
+        source += ((None, "b"),)
+    elif family == "null_target_keys":
+        target += ((None, "b"),)
+    elif family == "duplicate_source_keys":
+        source += ((1, "b"),)
+    elif family == "duplicate_target_keys":
+        target += ((1, "b"),)
+    return source, target
+
+
+def _native_project(root, family, failing):
+    database = root / "warehouse.duckdb"
+    source, target = _native_rows(family, failing)
+    _write_duckdb_key_safety_tables(
+        _duckdb_module(), database, source_rows=source, target_rows=target
+    )
+    if family == "row_count_diff":
+        write_duckdb_row_count_run_inputs(root, database)
+    else:
+        write_duckdb_key_safety_run_inputs(
+            root, database, checks=[_key_safety_payload_for(family)]
+        )
+    return database
+
+
+def _read_snapshot(root):
+    return json.loads((root / "target" / "run_results.json").read_bytes())
+
+
+def _single_check(snapshot):
+    contracts = snapshot["contract_results"]
+    assert len(contracts) == 1
+    checks = contracts[0]["check_results"]
+    assert len(checks) == 1
+    return checks[0]
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("family", _FAMILIES)
+@pytest.mark.parametrize("failing", (False, True), ids=("pass", "fail"))
+@pytest.mark.parametrize("mode", ("disabled", "report", "details", "both"))
+def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, failing, mode):
+    root = tmp_path.resolve()
+    database = _native_project(root, family, failing)
+    original_database = database.read_bytes()
+    configuration = root / "recon_project.yml"
+    original_config = configuration.read_text(encoding="utf-8")
+    service = RunService(start_path=root)
+    expected = ExitCategory.CHECK_FAILURE if failing else ExitCategory.SUCCESS
+
+    baseline_result = service.execute()
+    assert baseline_result.exit_category is expected, baseline_result
+    baseline = _read_snapshot(root)
+    baseline_check = _single_check(baseline)
+    assert baseline_check["executed"]
+    assert baseline_check["status"] == ("fail" if failing else "pass")
+    assert not (root / "reports").exists()
+    assert not (root / "target" / "evidence").exists()
+
+    report = mode in ("report", "both")
+    details = mode in ("details", "both")
+    configuration.write_text(
+        original_config
+        + "evidence: {report: "
+        + ("required" if report else "disabled")
+        + ", failure-details: "
+        + ("required" if details else "disabled")
+        + "}\n",
+        encoding="utf-8",
+    )
+    result = service.execute()
+    assert result.exit_category is expected, result
+    snapshot = _read_snapshot(root)
+    assert snapshot["artifact_version"] == 2
+    assert snapshot["invocation"]["exit_code"] == (1 if failing else 0)
+    assert snapshot["command"]["exit_code"] == (1 if failing else 0)
+    assert snapshot["scope"] == baseline["scope"]
+    assert snapshot["summary"] == baseline["summary"]
+    assert snapshot["reconciliation_status"] == baseline["reconciliation_status"]
+    assert snapshot["execution"]["attempted_check_count"] == baseline["execution"][
+        "attempted_check_count"
+    ]
+    check = _single_check(snapshot)
+    for field, value in baseline_check.items():
+        if field not in ("evidence", "artifact_refs"):
+            assert check[field] == value, field
+    status = "written" if details and failing else "skipped" if details else "disabled"
+    assert check["evidence"]["status"] == status
+    assert snapshot["evidence"]["detail_status_counts"][status] == 1
+    assert snapshot["evidence"]["report_status"] == ("written" if report else "disabled")
+    run_id = snapshot["invocation_id"]
+    assert run_id != baseline["invocation_id"]
+    assert run_id in result.message
+    csv = root / "target" / "evidence" / run_id / "check-1.csv"
+    html = root / "reports" / "evidence" / run_id / "report.html"
+    assert csv.is_file() == (details and failing)
+    assert html.is_file() == report
+    assert len(snapshot["artifact_refs"]) == 1 + report + (details and failing)
+    assert all(ref["invocation_id"] == run_id for ref in snapshot["artifact_refs"])
+    for ref in snapshot["artifact_refs"]:
+        base = root / ("reports" if ref["root"] == "report" else "target")
+        assert (base / ref["path"]).is_file()
+    assert not (root / "target" / "evidence").exists() if not (details and failing) else True
+    assert not (root / "reports").exists() if not report else True
+    assert database.read_bytes() == original_database
+    assert str(root) not in json.dumps(snapshot)
+    assert not list((root / "target").rglob("*.tmp"))
+    if report:
+        rendered = html.read_text(encoding="utf-8")
+        assert run_id in rendered
+        assert str(root) not in rendered
