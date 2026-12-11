@@ -1396,8 +1396,9 @@ def test_receipt_revalidation_after_final_context_guard(tmp_path, monkeypatch, b
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("guard", (1, 2))
 @pytest.mark.parametrize("drift", ("none", "missing", "replaced"))
-def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypatch, drift):
+def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypatch, guard, drift):
     from recon_core.artifacts import _evidence_publication as owner
     from recon_core.artifacts._paths import _ObservedArtifactRoot
 
@@ -1418,15 +1419,15 @@ def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypa
     )
     leaf = target / "evidence" / outcome.run_id / "check-1.csv"
     original = _ObservedArtifactRoot.verify
-    observed = False
+    observed = 0
     changed = False
 
     def verify(observation):
         nonlocal observed, changed
         original(observation)
         if observation is project:
-            observed = True
-            if drift != "none" and not changed:
+            observed += 1
+            if observed == guard and drift != "none":
                 changed = True
                 leaf.rename(leaf.with_suffix(".moved"))
                 if drift == "replaced":
@@ -1434,7 +1435,7 @@ def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypa
 
     monkeypatch.setattr(_ObservedArtifactRoot, "verify", verify)
     facts = publication._publish_local_evidence(outcome)
-    assert observed
+    assert observed >= guard
     assert changed is (drift != "none")
     assert facts.report_status == ("written" if drift == "none" else "unavailable")
     assert (facts.report_receipt is not None) is (drift == "none")
