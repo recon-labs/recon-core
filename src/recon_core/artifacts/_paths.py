@@ -90,16 +90,15 @@ def _artifact_identity(info: stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-
-def _directory_component_identity(path: Path) -> tuple[int, int]:
+def _inspect_directory_component(path: Path) -> stat_result:
     info = path.lstat()
     if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
         raise OSError("Unsafe artifact directory.")
-    return _artifact_identity(info)
+    return info
 
 
-class _UnverifiedRootAlias(ValueError):
-    """Missing intermediate directories prevent proof of a parent traversal."""
+def _directory_component_identity(path: Path) -> tuple[int, int]:
+    return _artifact_identity(_inspect_directory_component(path))
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,16 +114,35 @@ class _ObservedArtifactRoot:
         if _observe_artifact_root(self.original) != self:
             raise OSError("Artifact root observation changed.")
 
-    def suffix_under(self, parent: "_ObservedArtifactRoot") -> tuple[str, ...] | None:
-        """Match an actual ancestor identity, then its planned missing suffix."""
+    def suffix_under(
+        self, parent: "_ObservedArtifactRoot", *, ambiguous_case: bool = False
+    ) -> tuple[str, ...] | None:
+        """Match an actual ancestor identity, then its planned missing suffix.
+
+        Casefold comparison is only for rejecting unproven optional relations;
+        it must never authorize sharing a configured root.
+        """
         anchor = parent.chain[-1][1]
         for index in range(len(self.chain) - 1, -1, -1):
             if self.chain[index][1] != anchor:
                 continue
             suffix = tuple(path.name for path, _ in self.chain[index + 1 :]) + self.missing
-            if suffix[: len(parent.missing)] == parent.missing:
+            prefix = suffix[: len(parent.missing)]
+            if prefix == parent.missing or (
+                ambiguous_case
+                and tuple(part.casefold() for part in prefix)
+                == tuple(part.casefold() for part in parent.missing)
+            ):
                 return suffix[len(parent.missing) :]
         return None
+
+
+class _UnverifiedRootAlias(ValueError):
+    """A parent traversal could not be verified; retain the known prefix."""
+
+    def __init__(self, prefix: _ObservedArtifactRoot) -> None:
+        super().__init__("Artifact root alias could not be verified.")
+        self.prefix = prefix
 
 
 def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
@@ -136,17 +154,19 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
     visited = [first]
     missing: list[str] = []
     for part in original.parts[1:]:
+        if part == "..":
+            prefix = _ObservedArtifactRoot(current, tuple(chain), tuple(missing), tuple(visited))
+            if missing:
+                raise _UnverifiedRootAlias(prefix)
         current /= part
         if missing:
-            if part == "..":
-                raise _UnverifiedRootAlias("Artifact root alias could not be verified.")
             missing.append(part)
             continue
         try:
             identity = _directory_component_identity(current)
         except FileNotFoundError:
             if part == "..":
-                raise _UnverifiedRootAlias("Artifact root alias could not be verified.") from None
+                raise _UnverifiedRootAlias(prefix) from None
             missing.append(part)
             continue
         visited.append((current, identity))
@@ -154,7 +174,7 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
             if len(chain) > 1:
                 chain.pop()
             if chain[-1][1] != identity:
-                raise _UnverifiedRootAlias("Artifact root alias could not be verified.")
+                raise _UnverifiedRootAlias(prefix)
         else:
             chain.append((current, identity))
     return _ObservedArtifactRoot(original, tuple(chain), tuple(missing), tuple(visited))
@@ -166,13 +186,13 @@ def _inspect_artifact_directory(
     """Inspect components without resolving filesystem redirects."""
     for component in (*reversed(path.parents), path):
         try:
-            identity = _directory_component_identity(component)
+            info = _inspect_directory_component(component)
         except FileNotFoundError:
             if allow_missing:
                 continue
             raise
         if component == path:
-            return identity
+            return _artifact_identity(info)
     return None
 
 
