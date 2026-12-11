@@ -1408,3 +1408,71 @@ def test_empty_owned_namespace_cleanup_preserves_unrelated_entries(
         assert (directory / "foreign").read_bytes() == b"foreign"
     elif variant == "committed":
         receipt._verify_file()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("present", (True, False))
+def test_owned_directory_cleanup_rechecks_parent_after_reserved_entry_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, present: bool
+) -> None:
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    target = tmp_path.resolve() / "target"
+    roots = _preflight(target, None)
+    destination = _prepare_result_destination(target)
+    namespace = _claim(_batch(roots, destination, _sealed())).namespaces[0]
+    bundle = namespace.target
+    directory = bundle.directory
+    parent = directory.parent
+    observation = owner._observe_artifact_root(parent)
+    if not present:
+        directory.rmdir()
+    original = owner._matching_artifact_entries
+    checks = 0
+
+    def inspect(path):
+        nonlocal checks
+        entries = original(path)
+        if path == directory:
+            checks += 1
+            if checks == 2:
+                parent.rename(target / "moved")
+                parent.mkdir()
+                if present:
+                    (target / "moved" / _RUN).rename(directory)
+        return entries
+
+    monkeypatch.setattr(owner, "_matching_artifact_entries", inspect)
+    assert not owner._discard_owned_invocation_directory(
+        observation, _RUN, bundle.directory_identity
+    )
+    assert checks == 2
+    assert directory.exists() is present
+    assert (target / "moved").is_dir()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_shared_namespace_creation_uncertainty_retains_both_roles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    paths = import_module("recon_core.artifacts._paths")
+    target = tmp_path.resolve() / "target"
+    (target / "ordinary").mkdir(parents=True)
+    roots = _preflight(target, target / "ordinary" / "..")
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    directory = target / "evidence" / _RUN
+    original = paths._inspect_artifact_directory
+
+    def inspect(path, **kwargs):
+        if path == directory and directory.exists():
+            raise OSError("private-canary")
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(paths, "_inspect_artifact_directory", inspect)
+    result = _claim(batch)
+    assert result.namespaces == ()
+    assert result.failed_csv_refs == result.cleanup_uncertain_csv_refs == (1, 3)
+    assert result.report_failed and result.report_cleanup_uncertain
+    assert directory.is_dir()
+    assert "private-canary" not in repr(result)
