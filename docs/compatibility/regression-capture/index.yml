@@ -590,6 +590,11 @@ path_surface_routing:
         - artifact_lifecycle
         - generated_artifacts
         - run_results
+    - path: tests/artifacts/test_evidence_publication.py
+      surfaces:
+        - artifact_lifecycle
+        - evidence
+        - source_target_privacy
     - path: tests/services/test_run_result_publication.py
       surfaces:
         - artifact_lifecycle
