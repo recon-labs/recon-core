@@ -166,3 +166,54 @@ def test_root_observation_rejects_redirect_before_dotdot(tmp_path: Path) -> None
     with pytest.raises(ValueError, match="Unsafe local evidence destination"):
         _preflight(redirect / ".." / "target", root / "reports")
     assert not (root / "reports").exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_unverified_parent_traversal_inside_known_reserved_bundle(tmp_path: Path) -> None:
+    report = tmp_path.resolve() / "reports"
+    prior = report / "evidence" / _OLD
+    prior.mkdir(parents=True)
+    keep = prior / "report.html"
+    keep.write_bytes(b"keep")
+    target = prior / "absent" / ".." / "target"
+    with pytest.raises(ValueError, match="Unsafe local evidence destination"):
+        _preflight(target, report)
+    assert keep.read_bytes() == b"keep"
+    assert not (prior / "absent").exists()
+    assert not (prior / "target").exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_unverified_ordinary_target_alias_preserves_v1_owner(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    target = root / "absent" / ".." / "target"
+    report = root / "reports"
+    plan = _preflight(target, report)
+    assert plan.target is None
+    assert plan.report is None and plan.report_failed
+    assert not (root / "absent").exists()
+    assert not report.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_ambiguous_missing_root_case_does_not_authorize_report(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = root / "TARGET" / "evidence" / _OLD
+    plan = _preflight(target, report)
+    assert plan.report_failed and plan.report is None
+    assert not target.exists()
+    assert not report.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_observed_alias_revalidates_traversed_component(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    ordinary = target / "ordinary"
+    ordinary.mkdir(parents=True)
+    plan = _preflight(target, ordinary / "..")
+    ordinary.rename(target / "moved")
+    ordinary.mkdir()
+    with pytest.raises(ValueError, match="Unsafe local evidence destination"):
+        plan.verify_observed()
