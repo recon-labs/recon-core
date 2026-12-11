@@ -1278,9 +1278,7 @@ def test_actual_report_only_publication_preserves_scope_and_preflight(
         project_directory=project,
         project_identity=_inspect_artifact_directory(project),
     )
-    expected = (
-        "disabled" if requirement == "disabled" else "failed" if collision else "written"
-    )
+    expected = "disabled" if requirement == "disabled" else "failed" if collision else "written"
     assert facts.report_status == expected
     assert facts.csv_receipts == () and facts.failed_csv_refs == () and facts.details == {}
     candidate = projection._prepare_v2_run_envelope(
@@ -1308,7 +1306,9 @@ def test_actual_report_only_publication_preserves_scope_and_preflight(
         diagnostics = candidate["command"]["diagnostics"]
         if expected == "failed":
             assert [d["code"] for d in diagnostics] == ["RC_EVIDENCE_REPORT_PUBLICATION_FAILED"]
-            assert diagnostics[0]["severity"] == ("error" if requirement == "required" else "warning")
+            assert diagnostics[0]["severity"] == (
+                "error" if requirement == "required" else "warning"
+            )
         else:
             assert diagnostics == []
             assert report.exists() is collision
