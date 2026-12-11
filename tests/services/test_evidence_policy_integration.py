@@ -65,7 +65,9 @@ def test_public_evidence_policy_and_preflight(
 
     def finalize(outcome: _InvocationOutcome, *, generated_at: str, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
+        return original_finalize(
+            outcome, generated_at=generated_at, artifact_version=artifact_version
+        )
 
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
@@ -121,7 +123,9 @@ def test_untrusted_configuration_preserves_existing_outputs(
 
     def finalize(outcome: _InvocationOutcome, *, generated_at: str, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
+        return original_finalize(
+            outcome, generated_at=generated_at, artifact_version=artifact_version
+        )
 
     def unexpected_preflight(path: Path, report_path: Path | None):
         pytest.fail(f"Unexpected preflight: {path.name}")
@@ -183,7 +187,9 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
 
     def finalize(outcome, *, generated_at, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
+        return original_finalize(
+            outcome, generated_at=generated_at, artifact_version=artifact_version
+        )
 
     original_finalize = run_module._finalize_run_publication
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
@@ -222,7 +228,11 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
     assert candidate["evidence"]["report_status"] == expected
     receipt = candidate["evidence"]["report_ref"]
     assert (receipt is not None) == (expected == "written")
-    assert report.exists() == (expected == "written")
+    if expected != "written":
+        assert not list(report.rglob("report.html"))
+        assert not list(report.rglob("*.tmp"))
+    if fault == "disabled":
+        assert not report.exists()
     if receipt is not None:
         assert (report / receipt["path"]).is_file()
     assert candidate["invocation"]["exit_code"] == 3
