@@ -23,6 +23,9 @@ jobs:
       - name: Public policy and private receipt regressions
         if: always()
         run: pytest -q tests/services/test_evidence_policy_integration.py tests/services/test_evidence_projection.py tests/artifacts/test_evidence_publication.py
+      - name: Live CLI privacy and migrated publication regressions
+        if: always()
+        run: pytest -q --tb=short tests/services/test_evidence_acquisition.py -k private_evidence_actual_cli_and_committed_v1_privacy
       - name: Cumulative public v2 migration inventory
         if: always()
         run: pytest -q -rs --tb=short tests/evidence tests/artifacts tests/services tests/cli
@@ -30,8 +33,8 @@ jobs:
         if: always()
         run: |
           status=0
-          ruff format --check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
-          ruff check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          ruff format --check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py tests/services/_run_service_fixtures.py tests/services/test_run_result_publication.py tests/services/test_evidence_acquisition.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          ruff check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py tests/services/_run_service_fixtures.py tests/services/test_run_result_publication.py tests/services/test_evidence_acquisition.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
           mypy src || status=1
           exit "$status"
       - name: Regression capture and advisory
@@ -39,4 +42,4 @@ jobs:
         run: |
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture
-          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py tests/services/_run_service_fixtures.py tests/services/test_run_result_publication.py tests/services/test_evidence_acquisition.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py
