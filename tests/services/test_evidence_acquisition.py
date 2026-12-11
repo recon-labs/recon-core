@@ -1660,6 +1660,71 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
     assert records[1].detail.units == () and records[1].encoded_bytes == 0
     assert outcome.service_result.exit_category == baseline.service_result.exit_category
 
+    # Extend the existing private proof through the actual public finalizer.
+    # Mixed requiredness must not treat a blocked check as missing evidence.
+    original_database = (project / "warehouse.duckdb").read_bytes()
+    initial_config = config.read_text(encoding="utf-8").split("evidence: {", 1)[0]
+    for report_policy, detail_policy in (("required", "optional"), ("optional", "required")):
+        config.write_text(
+            initial_config
+            + f"evidence: {{report: {report_policy}, failure-details: {detail_policy}, "
+            + "limits: {rows-per-run: 1}}\n",
+            encoding="utf-8",
+        )
+        observed.clear()
+        result = service.execute()
+        expected = (
+            ExitCategory.RUNTIME_ERROR if detail_policy == "required" else ExitCategory.CHECK_FAILURE
+        )
+        assert result.exit_category is expected
+        assert observed == ["duplicate_source_keys"]
+        snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
+        assert snapshot["artifact_version"] == 2
+        assert snapshot["invocation"]["exit_code"] == 1
+        assert snapshot["command"]["exit_code"] == (3 if detail_policy == "required" else 1)
+        actual = snapshot["contract_results"][0]["check_results"]
+        assert [check["status"] for check in actual] == ["pass", "pass", "fail", "blocked", "fail"]
+        assert [check["executed"] for check in actual] == [True, True, True, False, True]
+        assert actual[3]["blocked_by_refs"] == [3]
+        assert actual[3]["evidence"] == {
+            "status": "skipped",
+            "coverage": "not_applicable",
+            "exported_records": 0,
+            "omissions": [],
+            "reason_code": "not_executed",
+            "artifact_ref": None,
+        }
+        assert actual[3]["artifact_refs"] == []
+        assert snapshot["execution"]["attempted_check_count"] == 4
+        evidence = snapshot["evidence"]
+        assert evidence["report_policy"] == report_policy
+        assert evidence["failure_details_policy"] == detail_policy
+        assert evidence["report_status"] == "written"
+        assert evidence["detail_status_counts"] == {
+            "disabled": 0,
+            "skipped": 3,
+            "unavailable": 1,
+            "written": 1,
+            "failed": 0,
+        }
+        run_id = snapshot["invocation_id"]
+        csv_paths = sorted((project / "target" / "evidence" / run_id).glob("*.csv"))
+        assert [path.name for path in csv_paths] == ["check-3.csv"]
+        report = project / "reports" / "evidence" / run_id / "report.html"
+        rendered = report.read_text(encoding="utf-8")
+        assert "BLOCKED" in rendered
+        assert 'href="#check-3">Check 3</a>' in rendered
+        assert "private-canary" not in rendered
+        assert "private-canary" not in json.dumps(snapshot)
+        diagnostics = snapshot["command"]["diagnostics"]
+        assert [diagnostic["code"] for diagnostic in diagnostics] == [
+            "RC_EVIDENCE_DETAIL_UNAVAILABLE"
+        ]
+        assert diagnostics[0]["severity"] == (
+            "error" if detail_policy == "required" else "warning"
+        )
+        assert (project / "warehouse.duckdb").read_bytes() == original_database
+
 
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 @pytest.mark.parametrize("fault", ("none", "malformed", "native_error"))
