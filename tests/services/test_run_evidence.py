@@ -1,6 +1,7 @@
 """Live public evidence publication over actual native comparison results."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,23 @@ def _single_check(snapshot):
     return checks[0]
 
 
+def _stable_execution(execution, expected_calls):
+    # Compare every stable execution fact, including admission and release.
+    # Auto memory assignments legitimately depend on the host at run time.
+    stable = deepcopy(execution)
+    memory = stable["native_controls"]["memory"]
+    adjusted = memory.pop("adjusted")
+    assigned = memory.pop("assignment")
+    assert type(adjusted) is int and adjusted > 0
+    assert assigned == adjusted
+    assert memory["reported_lower"] <= assigned <= memory["reported_upper"]
+    # M9.1 bounded acquisition uses the existing key-safety reader; row-count
+    # summary evidence reuses comparison values without another native query.
+    assert stable.pop("native_execute_attempts") == expected_calls
+    assert stable.pop("native_fetch_attempts") == expected_calls
+    return stable
+
+
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.parametrize("family", _FAMILIES)
 @pytest.mark.parametrize("failing", (False, True), ids=("pass", "fail"))
@@ -119,8 +137,12 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     )
     check = _single_check(snapshot)
     for field, value in baseline_check.items():
-        if field not in ("evidence", "artifact_refs"):
+        if field not in ("evidence", "artifact_refs", "execution"):
             assert check[field] == value, field
+    expected_calls = 4 if details and family != "row_count_diff" else 1
+    assert _stable_execution(check["execution"], expected_calls) == _stable_execution(
+        baseline_check["execution"], 1
+    )
     status = "written" if details and failing else "skipped" if details else "disabled"
     assert check["evidence"]["status"] == status
     assert snapshot["evidence"]["detail_status_counts"][status] == 1
