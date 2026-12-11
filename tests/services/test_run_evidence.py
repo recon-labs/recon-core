@@ -2,22 +2,30 @@
 
 import csv
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
+
+import recon_core.services._run_publication as publication
 
 from recon_core.adapters.duckdb import _bound_execution as binding
+from recon_core.cli.main import main
 from recon_core.services import RunService
 from recon_core.services._run_lifecycle import _InvocationOutcome, _RunInvocation
+from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _aggregate_check_payload,
     _duckdb_module,
     _key_safety_payload_for,
     _write_duckdb_key_safety_tables,
+    write_compiled_checks,
     write_duckdb_key_safety_run_inputs,
     write_duckdb_row_count_run_inputs,
+    write_project,
 )
 
 _FAMILIES = (
@@ -334,3 +342,156 @@ def test_real_native_evidence_preserves_comparison(
         rendered = html.read_text(encoding="utf-8")
         assert run_id in rendered
         assert str(root) not in rendered
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize(
+    ("primary", "primary_code"),
+    (
+        ("pass", 0),
+        ("fail", 1),
+        ("missing", 3),
+        ("empty", 3),
+        ("profile", 4),
+    ),
+)
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("fault", ("prepare", "write"))
+def test_command_precedence_and_publication_diagnostics(
+    tmp_path, monkeypatch, primary, primary_code, requirement, fault
+):
+    root = tmp_path.resolve()
+    if primary in ("pass", "fail", "profile"):
+        database = _native_project(root, "row_count_diff", primary == "fail")
+    else:
+        database = None
+        write_project(root)
+        if primary == "empty":
+            write_compiled_checks(root, checks=[])
+    config = root / "recon_project.yml"
+    contents = config.read_text(encoding="utf-8")
+    if primary == "profile":
+        assert "profile: local" in contents
+        contents = contents.replace("profile: local", "profile: missing")
+    config.write_text(
+        contents + f"evidence: {{report: {requirement}, failure-details: required}}\n",
+        encoding="utf-8",
+    )
+    target = root / "target"
+    target.mkdir(exist_ok=True)
+    prior_csv = target / "evidence" / ("run-" + "f" * 32) / "check-1.csv"
+    prior_report = root / "reports" / "evidence" / ("run-" + "f" * 32) / "report.html"
+    for path in (prior_csv, prior_report):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"prior-bundle")
+    before = database.read_bytes() if database is not None else None
+    outcomes = []
+    results = []
+    attempts = []
+    original_invoke = RunService._execute_invocation
+    original_execute = RunService.execute
+    original_replace = os.replace
+
+    def observe_invocation(service, **kwargs):
+        outcome = original_invoke(service, **kwargs)
+        outcomes.append(outcome)
+        return outcome
+
+    def observe_execute(service, **kwargs):
+        result = original_execute(service, **kwargs)
+        results.append(result)
+        return result
+
+    def prepare(*args, **kwargs):
+        attempts.append("prepare")
+        raise OSError("private-publication-canary")
+
+    def replace_file(stage, final, *args, **kwargs):
+        if Path(final).name == "report.html":
+            attempts.append("write")
+            raise OSError("private-publication-canary")
+        return original_replace(stage, final, *args, **kwargs)
+
+    monkeypatch.setattr(RunService, "_execute_invocation", observe_invocation)
+    monkeypatch.setattr(RunService, "execute", observe_execute)
+    if fault == "prepare":
+        monkeypatch.setattr(publication, "_prepare_report_view", prepare)
+    else:
+        monkeypatch.setattr(os, "replace", replace_file)
+    monkeypatch.chdir(root)
+    cli = CliRunner().invoke(main, ["run"])
+    expected = 3 if requirement == "required" and primary_code in (0, 1) else primary_code
+    assert cli.exit_code == expected, cli.output
+    assert attempts == [fault]
+    assert len(outcomes) == len(results) == 1
+    outcome = outcomes[0]
+    result = results[0]
+    snapshot = _read_snapshot(root)
+    original = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+    assert outcome.service_result.to_dict()["exit_code"] == primary_code
+    assert snapshot["invocation"]["exit_code"] == primary_code
+    assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected
+    assert snapshot["artifact_version"] == 2
+    for key, value in original.items():
+        if key not in ("artifact_version", "artifact_refs", "contract_results"):
+            assert snapshot[key] == value, key
+    code, message, hint = (
+        (
+            "RC_EVIDENCE_REPORT_UNAVAILABLE",
+            "Requested report could not be prepared from verified outcome facts.",
+            "Inspect the invocation diagnostics locally.",
+        )
+        if fault == "prepare"
+        else (
+            "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+            "Report publication failed.",
+            "Inspect the configured report destination and available storage locally.",
+        )
+    )
+    diagnostic = {
+        "code": code,
+        "severity": "warning" if requirement == "optional" else "error",
+        "message": message,
+        "resource_type": "html_report",
+        "resource_name": None,
+        "path": None,
+        "line": None,
+        "column": None,
+        "hint": hint,
+    }
+    assert snapshot["command"]["diagnostics"] == [diagnostic]
+    assert result.to_dict()["diagnostics"] == snapshot["diagnostics"] + [diagnostic]
+    assert cli.output.count(f"Code: {code}") == 1
+    assert f"Hint: {hint}" in cli.output
+    assert message in cli.output
+    assert "run_results.json written" in cli.output
+    assert snapshot["evidence"]["report_status"] == (
+        "unavailable" if fault == "prepare" else "failed"
+    )
+    assert snapshot["evidence"]["report_ref"] is None
+    run_id = snapshot["invocation_id"]
+    assert not (root / "reports" / "evidence" / run_id / "report.html").exists()
+    if primary == "fail":
+        check = _single_check(snapshot)
+        assert check["status"] == "fail"
+        assert check["evidence"]["status"] == "written"
+        assert (target / "evidence" / run_id / "check-1.csv").is_file()
+        assert len(snapshot["artifact_refs"]) == 2
+    else:
+        assert len(snapshot["artifact_refs"]) == 1
+        assert not (target / "evidence" / run_id).exists()
+    if primary in ("missing", "empty"):
+        assert snapshot["scope"]["planned_check_count"] == (0 if primary == "empty" else None)
+        assert snapshot["evidence"]["detail_status_counts"] == (
+            {"disabled": 0, "skipped": 0, "unavailable": 0, "failed": 0, "written": 0}
+            if primary == "empty"
+            else None
+        )
+    assert prior_csv.read_bytes() == prior_report.read_bytes() == b"prior-bundle"
+    assert not list(target.rglob("*.tmp"))
+    assert not list((root / "reports").rglob("*.tmp"))
+    if database is not None:
+        assert database.read_bytes() == before
+    for surface in (cli.output, json.dumps(snapshot), repr(result.to_dict())):
+        assert "private-publication-canary" not in surface
+        assert str(root) not in surface

@@ -30,6 +30,9 @@ jobs:
       - name: Remaining primary status publication and blocked mixed policy
         if: always()
         run: pytest -q --tb=short tests/services/test_run_service.py tests/services/test_run_service_bound_execution.py tests/services/test_evidence_acquisition.py -k 'test_run_invocation_preserves_outcome_and_private_values or test_preflight_never_opens_session or test_passing_and_blocked_checks_do_not_consume_evidence'
+      - name: B20 required JSON precedence and cleanup
+        if: always()
+        run: pytest -q --tb=short tests/services/test_run_result_publication.py -k 'test_required_publication_failure_preserves_primary_exit_precedence or test_publication_cleanup_uncertainty_is_reported_without_private_error'
       - name: Cumulative public v2 migration inventory
         if: always()
         run: pytest -q -rs --tb=short tests/evidence tests/artifacts tests/services tests/cli

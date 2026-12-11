@@ -161,12 +161,14 @@ def test_public_native_run_publishes_matching_outcome(
     ],
 )
 @pytest.mark.parametrize("fault", ("prepare", "write"))
+@pytest.mark.parametrize("artifact_version", (1, 2), ids=("v1", "v2"))
 def test_required_publication_failure_preserves_primary_exit_precedence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     primary: ExitCategory,
     expected: ExitCategory,
     fault: str,
+    artifact_version: int,
 ) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path)
@@ -182,13 +184,13 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
     def fail_publication(*args: object, **kwargs: object) -> None:
         raise OSError("private writer path and payload")
 
+    prepare = "_prepare_run_envelope" if artifact_version == 1 else "_prepare_v2_run_envelope"
+    publish = "_publish_result" if artifact_version == 1 else "_publish_v2_result"
     monkeypatch.setattr(
-        run_publication_module,
-        "_prepare_run_envelope" if fault == "prepare" else "_publish_result",
-        fail_publication,
+        run_publication_module, prepare if fault == "prepare" else publish, fail_publication
     )
     result = run_publication_module._finalize_run_publication(
-        outcome, generated_at=outcome.finished_at
+        outcome, generated_at=outcome.finished_at, artifact_version=artifact_version
     )
 
     assert result.exit_category is expected
@@ -215,8 +217,9 @@ def test_required_publication_failure_preserves_primary_exit_precedence(
 
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("artifact_version", (1, 2), ids=("v1", "v2"))
 def test_publication_cleanup_uncertainty_is_reported_without_private_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, artifact_version: int
 ) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path)
@@ -228,9 +231,10 @@ def test_publication_cleanup_uncertainty_is_reported_without_private_error(
     def fail_cleanup(*args: object, **kwargs: object) -> None:
         raise run_publication_module._ResultPublicationError(cleanup_uncertain=True)
 
-    monkeypatch.setattr(run_publication_module, "_publish_result", fail_cleanup)
+    publish = "_publish_result" if artifact_version == 1 else "_publish_v2_result"
+    monkeypatch.setattr(run_publication_module, publish, fail_cleanup)
     result = run_publication_module._finalize_run_publication(
-        outcome, generated_at=outcome.finished_at
+        outcome, generated_at=outcome.finished_at, artifact_version=artifact_version
     )
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR

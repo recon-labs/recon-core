@@ -55,6 +55,7 @@ captures:
       - tests/services/test_evidence_policy_integration.py::test_public_evidence_policy_and_preflight
       - tests/services/test_evidence_policy_integration.py::test_project_identity_is_retained_before_publication_preflight
       - tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison
+      - tests/services/test_run_evidence.py::test_command_precedence_and_publication_diagnostics
       - tests/services/test_run_service.py::test_run_invocation_preserves_outcome_and_private_values
       - tests/services/test_run_service_bound_execution.py::test_preflight_never_opens_session
       - tests/services/test_evidence_policy_integration.py::test_untrusted_configuration_preserves_existing_outputs
