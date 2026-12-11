@@ -1,6 +1,7 @@
 """Test-first v2 candidate schema and sealed primary truth; no live publication."""
 
 import json
+import os
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -1088,3 +1089,125 @@ def test_v2_cleanup_uncertainty_requires_matching_failed_role(tmp_path, refs, re
             cleanup_uncertain_csv_refs=refs,
             report_cleanup_uncertain=report_uncertain,
         )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("shared", (False, True))
+@pytest.mark.parametrize(
+    "fault",
+    ("none", "csv", "report", "both", "report_cleanup", "view", "view_cleanup", "report_receipt"),
+)
+def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, fault):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+    # Remove only this test's synthetic receipts; the actual writer must
+    # establish fresh exclusive namespace ownership.
+    for receipt in (*synthetic_csv, synthetic_report):
+        receipt.path.unlink()
+    synthetic_csv[0].bundle.directory.rmdir()
+    synthetic_report.bundle.directory.rmdir()
+    target = outcome.result_destination.directory
+    report = target if shared else outcome.configured_report_root
+    destination, roots = owner._prepare_local_evidence_destination(target, report)
+    outcome = replace(
+        outcome,
+        result_destination=destination,
+        evidence_roots=roots,
+        configured_report_root=report,
+    )
+    prior = target / "evidence" / ("run-" + "f" * 32)
+    prior.mkdir()
+    (prior / "keep").write_bytes(b"prior")
+    prepare = getattr(publication, "_publish_local_evidence", None)
+    assert callable(prepare), "Actual evidence writer handoff is not implemented."
+    original_replace = os.replace
+    original_unlink = Path.unlink
+    original_rmdir = Path.rmdir
+    attempted = []
+    report_final = report / "evidence" / outcome.run_id / "report.html"
+
+    def commit(stage, final):
+        attempted.append(final.name)
+        if final.name == "check-1.csv" and fault in ("csv", "both"):
+            raise OSError("private-canary")
+        if final == report_final and fault in ("report", "both", "report_cleanup"):
+            raise OSError("private-canary")
+        original_replace(stage, final)
+        if final == report_final and fault == "report_receipt":
+            final.rename(final.with_suffix(".moved"))
+            final.write_bytes(b"foreign")
+
+    def unlink(path, *args, **kwargs):
+        if fault == "report_cleanup" and path.name.startswith(".report.html."):
+            raise PermissionError("private-canary")
+        return original_unlink(path, *args, **kwargs)
+
+    def rmdir(path):
+        if fault == "view_cleanup" and path == report_final.parent:
+            raise PermissionError("private-canary")
+        return original_rmdir(path)
+
+    def prepare_view(*args, **kwargs):
+        raise ValueError("private-canary")
+
+    monkeypatch.setattr(os, "replace", commit)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(Path, "rmdir", rmdir)
+    if fault in ("view", "view_cleanup"):
+        monkeypatch.setattr(publication, "_prepare_report_view", prepare_view)
+    facts = prepare(
+        outcome,
+        project_directory=tmp_path.resolve(),
+        project_identity=_inspect_artifact_directory(tmp_path.resolve()),
+    )
+    report_status = (
+        "written" if fault in ("none", "csv")
+        else "unavailable" if fault in ("view", "view_cleanup")
+        else "failed"
+    )
+    assert facts.report_status == report_status
+    assert tuple(receipt.check_ref for receipt in facts.csv_receipts) == (
+        (2,) if fault in ("csv", "both") else (1, 2)
+    )
+    assert (facts.report_receipt is not None) == (report_status == "written")
+    assert facts.failed_csv_refs == ((1,) if fault in ("csv", "both") else ())
+    assert attempted == (
+        ["check-1.csv", "check-2.csv"]
+        if fault in ("view", "view_cleanup")
+        else ["check-1.csv", "check-2.csv", "report.html"]
+    )
+    candidate = projection._prepare_v2_run_envelope(
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=facts.details,
+        report_status=facts.report_status,
+        csv_receipts=facts.csv_receipts,
+        report_receipt=facts.report_receipt,
+        failed_csv_refs=facts.failed_csv_refs,
+        command=facts.command,
+    )
+    codes = [d["code"] for d in candidate["command"]["diagnostics"]]
+    if fault in ("csv", "both"):
+        assert codes[0] == "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED"
+    if report_status != "written":
+        assert (
+            "RC_EVIDENCE_REPORT_UNAVAILABLE" if report_status == "unavailable"
+            else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED"
+        ) in codes
+    assert ("RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes) is (
+        fault in ("report_cleanup", "report_receipt")
+        or (fault == "view_cleanup" and not shared)
+    )
+    assert candidate["command"]["exit_code"] == (3 if fault in ("csv", "both") else 1)
+    assert candidate["invocation"]["exit_code"] == 1
+    assert not destination.final_path.exists()
+    assert (prior / "keep").read_bytes() == b"prior"
+    if fault == "report_receipt":
+        assert report_final.read_bytes() == b"foreign"
+    elif report_status != "written":
+        assert not report_final.exists()
+    if fault in ("view", "report") and not shared:
+        assert not report_final.parent.exists()
+    assert "private-canary" not in repr(facts.command)
+    assert "private-" not in json.dumps(candidate)
