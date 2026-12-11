@@ -185,6 +185,12 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff
       - tests/artifacts/test_evidence_publication.py::test_owned_namespace_publishes_ordinary_output
       - tests/artifacts/test_evidence_publication.py::test_ordinary_output_stage_never_writes_beyond_expected_bytes
+      - tests/artifacts/test_evidence_publication.py::test_owned_publication_faults_and_cleanup
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_cleanup_never_removes_unverified_entry
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_cleanup_rechecks_leaf_after_destination_verification
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_rechecks_reserved_entries_after_last_destination_verification
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_descriptor_closed_when_stream_close_fails_before_releasing_handle
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_does_not_retry_uncertain_descriptor_close
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
