@@ -17,7 +17,7 @@ from recon_core.artifacts._paths import (
     _observe_artifact_root,
     _ObservedArtifactRoot,
     _regular_artifact_identity,
-    _UnverifiedRootAlias,
+    _UnverifiedRootAliasError,
 )
 from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME, _ResultDestination
 
@@ -84,7 +84,7 @@ def _preflight_evidence_roots(target_path: Path, report_path: Path | None) -> _E
     unverified: _ObservedArtifactRoot | None = None
     try:
         target = _observe_artifact_root(target_path)
-    except _UnverifiedRootAlias as error:
+    except _UnverifiedRootAliasError as error:
         # Preserve known conflicts even if the full target alias is unproved.
         target = None
         unverified = error.prefix
