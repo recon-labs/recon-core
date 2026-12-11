@@ -543,7 +543,9 @@ _OUTPUT_CASES = (
 
 
 @pytest.fixture(params=_OUTPUT_CASES)
-def destination_access_fixture(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[Path, str]]:
+def destination_access_fixture(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> Iterator[tuple[Path, str]]:
     """Configure test destinations only; the product must not set access policy."""
     case = request.param
     parent = tmp_path.resolve() / "destination"
@@ -557,12 +559,21 @@ def destination_access_fixture(tmp_path: Path, request: pytest.FixtureRequest) -
         if case == "shared":
             subprocess.run(
                 ["icacls", str(parent), "/grant", "*S-1-1-0:(OI)(CI)RX"],
-                check=True, capture_output=True, timeout=15,
+                check=True,
+                capture_output=True,
+                timeout=15,
             )
         elif case == "inherited_acl":
             subprocess.run(
-                ["chmod", "+a", "everyone allow list,search,readattr,readsecurity,file_inherit,directory_inherit", str(parent)],
-                check=True, capture_output=True, timeout=15,
+                [
+                    "chmod",
+                    "+a",
+                    "everyone allow list,search,readattr,readsecurity,file_inherit,directory_inherit",
+                    str(parent),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=15,
             )
         elif case == "setgid":
             parent.chmod(0o2750)
@@ -643,7 +654,9 @@ def test_ordinary_output_creation_is_exclusive_and_identity_bound(
     tmp_path: Path, kind: str, collision: str
 ) -> None:
     owner = import_module("recon_core.artifacts._paths")
-    create = getattr(owner, "_create_output_directory" if kind == "directory" else "_open_output_stage", None)
+    create = getattr(
+        owner, "_create_output_directory" if kind == "directory" else "_open_output_stage", None
+    )
     assert callable(create)
     parent = tmp_path.resolve() / "parent"
     parent.mkdir()
