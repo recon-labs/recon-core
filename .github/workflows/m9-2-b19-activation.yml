@@ -27,8 +27,8 @@ jobs:
         if: always()
         run: |
           status=0
-          ruff format --check tests/services/test_run_evidence.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
-          ruff check tests/services/test_run_evidence.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          ruff format --check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
+          ruff check tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py || status=1
           mypy src || status=1
           exit "$status"
       - name: Regression capture and advisory
@@ -36,4 +36,4 @@ jobs:
         run: |
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture
-          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/services/test_run_evidence.py
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/services/test_run_evidence.py tests/services/test_evidence_policy_integration.py src/recon_core/services/run.py src/recon_core/services/_run_publication.py
