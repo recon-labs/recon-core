@@ -1584,3 +1584,88 @@ def test_actual_receipt_revalidation_and_separate_volumes(tmp_path, monkeypatch)
         assert str(target) not in html
         assert not list(report_root.rglob("*.tmp"))
         assert not list(target.rglob("*.tmp"))
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("boundary", ("snapshot_csv", "snapshot_report", "report_link"))
+@pytest.mark.parametrize("drift", (False, True))
+def test_final_receipt_guard_rejects_replaced_bundle_with_preserved_leaves(
+    tmp_path, monkeypatch, boundary, drift
+):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome, details, receipts, report = _written_fixture(tmp_path)
+    assert report is not None
+    bundle = report.bundle if boundary == "snapshot_report" else receipts[0].bundle
+    project = tmp_path.resolve()
+    context = owner._ReportReceiptContext(
+        report.bundle,
+        receipts[0].bundle,
+        project,
+        _inspect_artifact_directory(project),
+        receipts,
+    )
+    original_csv = owner._CsvReceipt._verify_file
+    original_report = owner._ReportReceipt._verify_file
+    original_destination = _ResultDestination.verify
+    original_directory = owner._inspect_artifact_directory
+    observed = False
+    changed = False
+
+    def verify_csv(receipt):
+        nonlocal observed
+        original_csv(receipt)
+        if receipt.bundle is bundle:
+            observed = True
+
+    def verify_report(receipt):
+        nonlocal observed
+        original_report(receipt)
+        if receipt.bundle is bundle:
+            observed = True
+
+    def change_bundle():
+        nonlocal changed
+        if observed and drift and not changed:
+            changed = True
+            # Moving the original leaves back preserves every file identity,
+            # size and name, but cannot establish the original bundle identity.
+            old = bundle.directory.with_name("moved-bundle")
+            bundle.directory.rename(old)
+            bundle.directory.mkdir()
+            for leaf in old.iterdir():
+                leaf.rename(bundle.directory / leaf.name)
+
+    def verify_destination(destination):
+        original_destination(destination)
+        if boundary != "report_link":
+            change_bundle()
+
+    def inspect_directory(path):
+        identity = original_directory(path)
+        if boundary == "report_link" and path == project:
+            change_bundle()
+        return identity
+
+    monkeypatch.setattr(owner._CsvReceipt, "_verify_file", verify_csv)
+    monkeypatch.setattr(owner._ReportReceipt, "_verify_file", verify_report)
+    monkeypatch.setattr(_ResultDestination, "verify", verify_destination)
+    monkeypatch.setattr(owner, "_inspect_artifact_directory", inspect_directory)
+
+    def verify():
+        if boundary == "report_link":
+            return owner._verified_report_references(context, outcome.run_id, {1: 1, 2: 1})
+        return _written_candidate(outcome, details, receipts, report)
+
+    if drift:
+        with pytest.raises(ValueError, match="Invalid"):
+            verify()
+        assert changed
+        assert _inspect_artifact_directory(bundle.directory) != bundle.directory_identity
+    else:
+        assert verify()
+        assert not changed
+    assert observed
+    for receipt in (*receipts, report):
+        assert _inspect_regular_artifact(receipt.path) == receipt.identity
+    assert not outcome.result_destination.final_path.exists()
