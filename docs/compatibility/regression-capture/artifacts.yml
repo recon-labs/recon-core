@@ -191,6 +191,10 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_owned_stage_rechecks_reserved_entries_after_last_destination_verification
       - tests/artifacts/test_evidence_publication.py::test_owned_stage_descriptor_closed_when_stream_close_fails_before_releasing_handle
       - tests/artifacts/test_evidence_publication.py::test_owned_stage_does_not_retry_uncertain_descriptor_close
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_failure_cleanup
+      - tests/artifacts/test_evidence_publication.py::test_empty_owned_namespace_cleanup_preserves_unrelated_entries
+      - tests/artifacts/test_evidence_publication.py::test_owned_directory_cleanup_rechecks_parent_after_reserved_entry_inspection
+      - tests/artifacts/test_evidence_publication.py::test_shared_namespace_creation_uncertainty_retains_both_roles
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
