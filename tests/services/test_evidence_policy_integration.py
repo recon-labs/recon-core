@@ -149,3 +149,65 @@ def test_public_invocation_does_not_use_private_policy_override(tmp_path: Path) 
     assert outcome.evidence_policy.mode.value == "terminal_only"
     assert outcome.result_destination is None
     assert not (tmp_path / "target").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("fault", ("none", "replaced", "unavailable", "disabled"))
+def test_project_identity_is_retained_before_publication_preflight(tmp_path, monkeypatch, fault):
+    from recon_core.artifacts._paths import _inspect_artifact_directory
+
+    project = tmp_path.resolve() / "private-project"
+    project.mkdir()
+    write_project(project)
+    config = project / "recon_project.yml"
+    report = tmp_path.resolve() / "independent-reports"
+    target = tmp_path.resolve() / "independent-target"
+    requirement = "disabled" if fault == "disabled" else "optional"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        .replace("target-path: target", f"target-path: {target.as_posix()}")
+        .replace("report-path: reports", f"report-path: {report.as_posix()}")
+        + f"evidence: {{report: {requirement}}}\n",
+        encoding="utf-8",
+    )
+    initial = _inspect_artifact_directory(project)
+    original = run_module._prepare_local_evidence_destination
+    captured = []
+
+    def preflight(path, report_path):
+        if fault == "replaced":
+            project.rename(project.with_name("moved-project"))
+            project.mkdir()
+        return original(path, report_path)
+
+    def finalize(outcome, *, generated_at):
+        captured.append(outcome)
+        return original_finalize(outcome, generated_at=generated_at)
+
+    original_finalize = run_module._finalize_run_publication
+    monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
+    monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
+    if fault in ("unavailable", "disabled"):
+        def observe(path):
+            if fault == "disabled":
+                pytest.fail("Disabled report inspected project identity")
+            raise OSError("private-project-canary")
+
+        monkeypatch.setattr(run_module, "_observe_artifact_root", observe, raising=False)
+    result = RunService(start_path=project).execute()
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert len(captured) == 1
+    outcome = captured[0]
+    if fault in ("unavailable", "disabled"):
+        assert outcome.project_root_observation is None
+    else:
+        observation = outcome.project_root_observation
+        assert observation is not None
+        assert observation.original == project
+        assert observation.chain[-1][1] == initial
+        assert not observation.missing
+    snapshot = target / "run_results.json"
+    assert snapshot.is_file()
+    assert '"artifact_version": 1' in snapshot.read_text(encoding="utf-8")
+    assert "private-project-canary" not in snapshot.read_text(encoding="utf-8")
+    assert not report.exists()
