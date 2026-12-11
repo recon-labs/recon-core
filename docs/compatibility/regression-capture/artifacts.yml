@@ -154,6 +154,7 @@ captures:
       - tests/evidence/test_html_report.py::test_report_rejects_malformed_reference_categories
       - tests/services/test_evidence_projection.py::test_v2_rejects_unverified_written_receipts
       - tests/services/test_evidence_projection.py::test_v2_rejects_mutated_written_references
+      - tests/services/test_evidence_projection.py::test_receipt_revalidation_after_final_context_guard
       - tests/artifacts/test_evidence_publication.py::test_verified_root_and_namespace_conflicts
       - tests/artifacts/test_evidence_publication.py::test_report_inside_reserved_target_bundle_fails_report_only
       - tests/artifacts/test_evidence_publication.py::test_target_inside_reserved_report_bundle_preserves_existing_snapshot
