@@ -1095,7 +1095,10 @@ def test_v2_cleanup_uncertainty_requires_matching_failed_role(tmp_path, refs, re
 @pytest.mark.parametrize("shared", (False, True))
 @pytest.mark.parametrize(
     "fault",
-    ("none", "csv", "report", "both", "report_cleanup", "view", "view_cleanup", "report_receipt"),
+    (
+        "none", "csv", "report", "both", "report_cleanup", "view", "view_cleanup",
+        "report_receipt", "csv_receipt", "all_csv", "all", "render",
+    ),
 )
 def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, fault):
     from recon_core.artifacts import _evidence_publication as owner
@@ -1126,15 +1129,22 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
     original_rmdir = Path.rmdir
     attempted = []
     report_final = report / "evidence" / outcome.run_id / "report.html"
+    csv_final = target / "evidence" / outcome.run_id / "check-1.csv"
+    csv_failed = fault in ("csv", "both", "csv_receipt", "all_csv", "all")
+    all_csv_failed = fault in ("all_csv", "all")
 
     def commit(stage, final):
         attempted.append(final.name)
-        if final.name == "check-1.csv" and fault in ("csv", "both"):
+        if (final == csv_final and fault in ("csv", "both")) or (
+            final.suffix == ".csv" and all_csv_failed
+        ):
             raise OSError("private-canary")
-        if final == report_final and fault in ("report", "both", "report_cleanup"):
+        if final == report_final and fault in ("report", "both", "report_cleanup", "all"):
             raise OSError("private-canary")
         original_replace(stage, final)
-        if final == report_final and fault == "report_receipt":
+        if (final == report_final and fault == "report_receipt") or (
+            final == csv_final and fault == "csv_receipt"
+        ):
             final.rename(final.with_suffix(".moved"))
             final.write_bytes(b"foreign")
 
@@ -1151,6 +1161,12 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
     def prepare_view(*args, **kwargs):
         raise ValueError("private-canary")
 
+    def render(view):
+        yield b"<!doctype html>"
+        raise RuntimeError("private-canary")
+
+    if fault == "render":
+        monkeypatch.setattr(owner, "_report_fragments", render)
     monkeypatch.setattr(os, "replace", commit)
     monkeypatch.setattr(Path, "unlink", unlink)
     monkeypatch.setattr(Path, "rmdir", rmdir)
@@ -1163,20 +1179,20 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
     )
     report_status = (
         "written"
-        if fault in ("none", "csv")
+        if fault in ("none", "csv", "csv_receipt", "all_csv")
         else "unavailable"
         if fault in ("view", "view_cleanup")
         else "failed"
     )
     assert facts.report_status == report_status
     assert tuple(receipt.check_ref for receipt in facts.csv_receipts) == (
-        (2,) if fault in ("csv", "both") else (1, 2)
+        () if all_csv_failed else (2,) if csv_failed else (1, 2)
     )
     assert (facts.report_receipt is not None) == (report_status == "written")
-    assert facts.failed_csv_refs == ((1,) if fault in ("csv", "both") else ())
+    assert facts.failed_csv_refs == ((1, 2) if all_csv_failed else (1,) if csv_failed else ())
     assert attempted == (
         ["check-1.csv", "check-2.csv"]
-        if fault in ("view", "view_cleanup")
+        if fault in ("view", "view_cleanup", "render")
         else ["check-1.csv", "check-2.csv", "report.html"]
     )
     candidate = projection._prepare_v2_run_envelope(
@@ -1190,7 +1206,7 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
         command=facts.command,
     )
     codes = [d["code"] for d in candidate["command"]["diagnostics"]]
-    if fault in ("csv", "both"):
+    if csv_failed:
         assert codes[0] == "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED"
     if report_status != "written":
         assert (
@@ -1199,17 +1215,22 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
             else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED"
         ) in codes
     assert ("RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes) is (
-        fault in ("report_cleanup", "report_receipt") or (fault == "view_cleanup" and not shared)
+        fault in ("report_cleanup", "report_receipt", "csv_receipt")
+        or (fault == "view_cleanup" and not shared)
     )
-    assert candidate["command"]["exit_code"] == (3 if fault in ("csv", "both") else 1)
+    assert candidate["command"]["exit_code"] == (3 if csv_failed else 1)
     assert candidate["invocation"]["exit_code"] == 1
     assert not destination.final_path.exists()
     assert (prior / "keep").read_bytes() == b"prior"
+    if fault == "csv_receipt":
+        assert csv_final.read_bytes() == b"foreign"
     if fault == "report_receipt":
         assert report_final.read_bytes() == b"foreign"
     elif report_status != "written":
         assert not report_final.exists()
-    if fault in ("view", "report") and not shared:
+    if (fault in ("view", "report", "render") and not shared) or fault == "all":
         assert not report_final.parent.exists()
+    if fault == "all":
+        assert not csv_final.parent.exists()
     assert "private-canary" not in repr(facts.command)
     assert "private-" not in json.dumps(candidate)
