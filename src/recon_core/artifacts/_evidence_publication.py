@@ -700,6 +700,53 @@ def _verify_committed_receipt(receipt: _CsvReceipt | _ReportReceipt) -> None:
         raise _OutputPublicationError(cleanup_uncertain=True) from None
 
 
+def _rollback_unpublished_receipts(
+    invocation_id: str,
+    csv_receipts: tuple[_CsvReceipt, ...],
+    report_receipt: _ReportReceipt | None,
+) -> tuple[tuple[int, ...], bool]:
+    """Remove only still-proved current receipts after required JSON failure.
+
+    Never inspect or remove the authoritative JSON or a previous bundle.
+    Independent receipts remain individually eligible even if a sibling
+    loses proof. Empty-directory cleanup is nonrecursive.
+    """
+    groups: dict[_Identity, list[_CsvReceipt | _ReportReceipt]] = {}
+    for receipt in (*csv_receipts, *((report_receipt,) if report_receipt else ())):
+        groups.setdefault(receipt.bundle.directory_identity, []).append(receipt)
+    uncertain_csv: set[int] = set()
+    uncertain_report = False
+
+    def uncertain(receipt: _CsvReceipt | _ReportReceipt) -> None:
+        nonlocal uncertain_report
+        if isinstance(receipt, _CsvReceipt):
+            uncertain_csv.add(receipt.check_ref)
+        else:
+            uncertain_report = True
+
+    for receipts in groups.values():
+        complete = True
+        for receipt in receipts:
+            try:
+                if receipt.bundle.invocation_id != invocation_id or receipt.bundle.observed is None:
+                    raise _invalid_receipt()
+                _verify_committed_receipt(receipt)
+                receipt.path.unlink()
+                receipt.bundle.verify(invocation_id)
+                if _matching_artifact_entries(receipt.path):
+                    raise _invalid_receipt()
+            except (OSError, ValueError):
+                complete = False
+                uncertain(receipt)
+        if complete:
+            first = receipts[0].bundle
+            namespace = _OwnedEvidenceNamespace(first, None, ())
+            if not _discard_empty_owned_namespace(namespace):
+                for receipt in receipts:
+                    uncertain(receipt)
+    return tuple(sorted(uncertain_csv)), uncertain_report
+
+
 def _publish_owned_csv(
     namespace: _OwnedEvidenceNamespace,
     sealed: _SealedEvidence,
