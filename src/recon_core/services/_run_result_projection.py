@@ -618,6 +618,7 @@ def _prepare_evidence_details(
             {ref: records[ref].encoded_bytes for ref in written},
             csv_receipts,
             None,
+            roots=outcome.evidence_roots,
         )
     except ValueError:
         raise ValueError("Invalid run result snapshot.") from None
@@ -730,6 +731,7 @@ def _prepare_v2_run_envelope(
             encoded_bytes,
             csv_receipts,
             report_receipt,
+            roots=outcome.evidence_roots,
         )
     except ValueError:
         raise ValueError("Invalid run result snapshot.") from None
