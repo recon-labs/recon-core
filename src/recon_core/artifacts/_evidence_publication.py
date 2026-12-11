@@ -20,8 +20,8 @@ from recon_core.artifacts._paths import (
     _UnverifiedRootAliasError,
 )
 from recon_core.artifacts.run_result_writer import (
-    _prepare_result_destination,
     _RUN_RESULTS_FILENAME,
+    _prepare_result_destination,
     _ResultDestination,
 )
 from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
