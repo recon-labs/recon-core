@@ -1,5 +1,6 @@
 """Project evidence policy at the public run boundary."""
 
+import json
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from threading import Event
@@ -62,9 +63,9 @@ def test_public_evidence_policy_and_preflight(
         assert report_path == (reports if report != "disabled" else None)
         return original_preflight(path, report_path)
 
-    def finalize(outcome: _InvocationOutcome, *, generated_at: str):
+    def finalize(outcome: _InvocationOutcome, *, generated_at: str, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at)
+        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
 
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
@@ -118,9 +119,9 @@ def test_untrusted_configuration_preserves_existing_outputs(
     captured: list[_InvocationOutcome] = []
     original_finalize = run_module._finalize_run_publication
 
-    def finalize(outcome: _InvocationOutcome, *, generated_at: str):
+    def finalize(outcome: _InvocationOutcome, *, generated_at: str, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at)
+        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
 
     def unexpected_preflight(path: Path, report_path: Path | None):
         pytest.fail(f"Unexpected preflight: {path.name}")
@@ -180,9 +181,9 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
             project.mkdir()
         return original(path, report_path)
 
-    def finalize(outcome, *, generated_at):
+    def finalize(outcome, *, generated_at, artifact_version=1):
         captured.append(outcome)
-        return original_finalize(outcome, generated_at=generated_at)
+        return original_finalize(outcome, generated_at=generated_at, artifact_version=artifact_version)
 
     original_finalize = run_module._finalize_run_publication
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
@@ -209,24 +210,21 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
         assert not observation.missing
     snapshot = target / "run_results.json"
     assert snapshot.is_file()
-    assert '"artifact_version": 1' in snapshot.read_text(encoding="utf-8")
+    candidate = json.loads(snapshot.read_text(encoding="utf-8"))
+    assert candidate["artifact_version"] == 2
     assert "private-project-canary" not in snapshot.read_text(encoding="utf-8")
-    assert not report.exists()
-
-    # The private B17 writer consumes the actual sealed context. Public
-    # execution still writes v1 only until B4 activation.
-    from recon_core.services._run_publication import _publish_local_evidence
-
-    before = snapshot.read_bytes()
-    facts = _publish_local_evidence(outcome)
     expected = {
         "none": "written",
         "replaced": "unavailable",
         "unavailable": "unavailable",
         "disabled": "disabled",
     }[fault]
-    assert facts.report_status == expected
-    assert (facts.report_receipt is not None) == (expected == "written")
-    assert snapshot.read_bytes() == before
-    assert facts.command.result.exit_category is outcome.service_result.exit_category
-    assert "private-project-canary" not in repr(facts)
+    assert candidate["evidence"]["report_status"] == expected
+    receipt = candidate["evidence"]["report_ref"]
+    assert (receipt is not None) == (expected == "written")
+    assert report.exists() == (expected == "written")
+    if receipt is not None:
+        assert (report / receipt["path"]).is_file()
+    assert candidate["invocation"]["exit_code"] == 3
+    assert result.exit_category is outcome.service_result.exit_category
+    assert "private-project-canary" not in repr(result)
