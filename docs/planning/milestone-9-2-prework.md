@@ -2939,3 +2939,93 @@ Anti-pattern check: clear within validated read-only batch scope,
 reuse path/CSV/receipt owners. Review-fix: two reproduced handoff defects
 and formatting/lint findings corrected and revalidated; B14 cumulative
 acceptance pending. No main merge, PR, tag or release.
+
+## B3 B14 service preflight and cumulative acceptance - 2026-12-11
+
+Continued isolated B14 branch from 5ebeb66ee98e25768ae804410d9f3b1232e6d5e7.
+Test-first service commit 02a466268b709079bba20e29a466011329cb7884:
+[RED run 48739486698](https://github.com/recon-labs/recon-core/actions/runs/48739486698),
+job 149827926550, 13 intended missing-handoff failures, 104 passed,
+one Windows junction skip. Implementation ae81f7cda26be60080970768508c2677ade02f34,
+4f2c7edbb2a6f6d77c67c02e30ff0be14a18a52c and
+821b2350095cf70f86f87ff5d7c63b54cde4f9ec connects actual run preflight
+to existing mandatory target preparation before compiled loading and
+retains private observed root/report failure facts in sealed invocation.
+Known foreign report-bundle conflict stops mandatory target preparation;
+ordinary report-only fault does not stop comparison. Disabled report,
+terminal-only and execution-only roles stay uninspected where applicable.
+Initial run 48739666637: 117 passed, one skip, style corrections needed.
+
+Fresh review reproduced an observed target replacement at writer entry
+could remove a foreign replacement snapshot before post-preparation
+proof. Test-first a5452481c40a97dc9f19d2dfcd35317afe521345:
+[RED run 48743248789](https://github.com/recon-labs/recon-core/actions/runs/48743248789),
+job 149840427306: one intended failure, 117 passed.
+Corrections 003380490647715789e887c1d1b00af2e406f1a3,
+38f7d409a0b6beecea4ac373b235187a3b2894d7,
+d0ba72411f29714228af7c8fa449b85ab7eeb34b and
+fda3cd49186b5fe145871d0fec9ae7e5c64f376f reuse shared root transition
+proof inside the existing mandatory writer, before mkdir/invalidation
+and across later publication; observed ancestor changes rejected without
+removing replacement output. GREEN run 48743408209, 118 passed.
+Three additional writer tests prove ancestor changes before/after mkdir
+and later publication, including unchanged target inode.
+
+Cumulative run 48743603977: 1333 passed, seven failed due to existing
+policy regression instrumentation referencing the prior private service
+entry point, one Windows skip. No assertions removed; migrated the
+instrumentation to actual new entry point and added explicit enabled
+report path assertion (6501d331b0611476a99bc7f5226553ff2e133fd6).
+Fresh namespace consistency review test commit
+4d03adef2a33a4d6c99b29b622425528ee314759:
+[RED run 48743872440](https://github.com/recon-labs/recon-core/actions/runs/48743872440),
+seven intended failures, 121 passed; actual shared parent relation,
+canonical invocation, strict ordered positive ordinals and nonempty
+role/root shape enforced in acf8f1d7c3f117dff0fec54e6b792a36e07dfd06.
+[GREEN run 48744114180](https://github.com/recon-labs/recon-core/actions/runs/48744114180),
+136 passed, format/lint/mypy/capture/advisory and 73 capture tests passed.
+
+Final cumulative candidate bfd8885367996d70452a881d184a1792883004cb:
+[GREEN run 48744240244](https://github.com/recon-labs/recon-core/actions/runs/48744240244),
+job 149843760433: 1347 passed, one skipped (Windows junction on Ubuntu),
+12 warnings, 140.27s, across evidence/artifacts/services/CLI.
+Nine changed Python files formatted, lint clean, mypy 131 source files
+clean, regression capture validation and 73 capture-script tests passed,
+changed-path advisory clear. All 567 B12/B13 references preserved,
+28 new B14 anchors, 595 total; 82 additional B14 test cases.
+No existing policy assertion removed. Approved HTML renderer, HTML tests,
+design contract, v2 projection and live finalizer blobs unchanged.
+Temporary workflow removed at f47fcdf645794451a0de186cb3df4687658289d8;
+cleanup diff workflow-only. Clean integration tree
+26fe04e534527da7c323afaebffd4a0fed593ef5 verified via child commit
+58710dfa63c7d24f216c39a1cbc1529f2cb1c833 (workflow-only difference).
+Divergent commit comparison uses merge base, not direct tree comparison;
+all 12 changed integration blobs individually verified against tested
+candidate, inventory exact. Leased feature integration
+1c331dcfe5fb85b8af3e98c5f326a51b11376917 from prior feature head
+b6f3b43b1056f5b15535fcb551496892cd1ecbf4 verified.
+
+B14 preflight implementation accepted and integrated. Cumulative
+review of the bounded preflight scope complete; no claim of hostile
+race isolation or complete B3/B4. Actual exclusive directory creation,
+shared-parent/nested creation transition, staged file creation and
+receipt issuance remain B15/B16 writer responsibilities; B17-B18
+final proof and B4 actual platform/CLI/native/browser gates mandatory.
+No live v2 evidence publication yet; existing v1 writer behavior
+retained with verified destination hardening. Windows junction
+and actual platform-specific alias/permission proof remain assigned
+to required platform validation. No new permission policy, no material
+design decision, no extra native query. Local checkout unavailable;
+approved remote CI fallback. Split Decision: Follow Existing Split.
+Anti-pattern check: clear within accepted preflight scope; existing
+filesystem, service, CSV and receipt owners reused. Review-fix: targeted
+and cumulative review findings corrected and revalidated; all affected
+gates executed here GREEN. No main merge, PR, tag or release.
+
+Next B15: implement ordinary destination-managed permission inheritance
+for persistent evidence output creation, using approved actual normal
+directory and exclusive file creation semantics. No chmod/chown/ACL
+copying or management, no global umask changes, no weakening private
+scratch protections. Actual inherited-mode/ACL comparisons required,
+including restrictive and shared destinations. B16 exclusive writer
+lifecycle/fault handling follows; do not prematurely activate v2.
