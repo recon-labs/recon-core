@@ -3281,3 +3281,73 @@ prove successful sibling/independent publications preserved. Validate
 all remaining B16 native and cumulative gates and review-fix before
 feature integration; B17 final receipt/JSON-last truth and B18 overlap
 remain separate. Do not activate public v2 before B4.
+
+## B3 B16 compound CSV publication and cleanup diagnostic checkpoint - 2026-12-11
+
+Continued isolated B16 from aa644fe4e6cdc0ed545d1b09e1df6f4b2798bae0.
+Feature baseline c28fa6e3ef559b8de2fc56a2a4ea3946715f2793 unchanged.
+Previously queued macOS 15 directory/stage run 48805127017, job
+150053289800, completed GREEN 29 passed. Previous three-platform
+stage/directory checkpoint fully verified.
+
+Test-first commits 319b2caa07b0b45bbebc55e7157c499d1d6bfa79 and
+75a9b1c68d1a68f69743aa8477f6d1072ca3bb03. RED run 48805900510
+macOS job 150056023154 nine intended failures, 29 passed. Independent
+RED run 48806055530, Linux job 150056582407, nine artifact failures
+(29 passed) and seven intended missing cleanup diagnostic failures.
+Missing batch aggregate and absent-stage false confirmation reproduced.
+Fix 982d9820530ac7acc6717c767624b2f6720fba1c revalidates destination
+during absent-stage cleanup. 5367d32f7a52bb5e6a6f1221c81a0a6fc0690c9d
+adds owned CSV batch publication facts (verified receipts, ordered
+failed refs and cleanup-uncertain refs), continues independent records
+once each, retains successful committed siblings, removes empty
+CSV-only invocation bundle after all writes fail where verified, keeps
+shared report namespace available. Compound replace/cleanup failures
+and unknown handle identity preserve unverified stage residue.
+Existing sealed outcome/command owner extended at
+69225f0439494d4bdb20b691d8ab384ea468f4aa and
+25675799086dfd55bfcc641c508f9907a359ff25: fixed safe
+RC_EVIDENCE_CLEANUP_UNCERTAIN diagnostics adjacent to failed role,
+required/optional severity and prior primary category preserved.
+Reject uncertainty for nonfailed, foreign, duplicate, bool or disabled
+role. Strict projection command owner binding and count extended.
+No actual public v2 activation, no full report writer aggregation
+or finalizer invocation yet. GREEN functionality run 48806228505:
+Linux 38 artifact, seven diagnostic and 583 cumulative tests passed,
+Windows selected tests GREEN. Formatting/lint/capture corrections
+required. Existing capture extended; no removed assertions.
+
+Fresh review expanded existing artifact test at
+6967e838bbecdd14af6aa2aa8a58a18d217fd3a6:
+one-shot partial write then denied cleanup, sibling preserved (two
+new variants), and late parent replacement during second absent-stage
+inspection. RED run 48806795529 Linux job 150059225330: one intended
+failure, 40 passed, seven diagnostic passed. Corrected final
+destination verification at 224db58ad56f4ba4c3582e2f9e7d5f8a8ab3e05e.
+Formatting/lint corrections applied, retained existing detail lookup
+instead of repeated dictionary construction for cleanup ref validation.
+No change to safe wording. 19 additional cases (12 artifact, seven
+diagnostic); four new capture anchors, all 616 previous references
+preserved, 620 total. regression_capture_decision: row-added.
+
+Pinned checkpoint f0b7d566f5f383ded0f71c9655cf42005e4055e8,
+[run 48806997376](https://github.com/recon-labs/recon-core/actions/runs/48806997376).
+Observed actual results: [{"name":"cleanup (windows-2022)","id":150059949171,"status":"completed","conclusion":"success","lines":["41 passed, 94 deselected in 1.19s"]},{"name":"cleanup (macos-15)","id":150059949553,"status":"queued","conclusion":null,"lines":[]},{"name":"cleanup (ubuntu-22.04)","id":150059949765,"status":"completed","conclusion":"success","lines":["41 passed, 94 deselected in 0.65s","7 passed, 138 deselected in 0.42s","586 passed, 1 skipped in 4.08s","All checks passed!","Success: no issues found in 132 source files","Regression capture validation passed.","73 passed in 1.57s","Regression capture decision advisory: no missing decisions found."]}].
+Linux cumulative, selected Windows and diagnostic gates GREEN; current macOS revision pending. Earlier macOS stage/directory matrix GREEN. Temporary branch-filtered workflow remains for validation; do not claim current matrix complete.
+Split Decision: Follow Existing Split. Anti-pattern check: existing
+stage, namespace, command/projection ownership retained, no duplicate
+writer or diagnostic path; no permission policy, approved HTML or
+live v1 change. Review-fix: initial absent-stage false confirmation
+and second-inspection residual defect reproduced and corrected,
+style issues corrected and validated. Local checkout unavailable;
+approved remote CI fallback. No main merge, PR, tag or release.
+B16 remains isolated and in progress, not full acceptance.
+
+Next: complete report publication outcome aggregation and actual
+writer-to-command diagnostic handoff (including shared CSV/report
+failure and cleanup uncertainty and report prepare vs write failure).
+Keep successful committed siblings, verify no receipt for failed file,
+and review failure after commit but before receipt verification.
+B17 final receipt/JSON-last proof and JSON-failure owned rollback,
+B18 abrupt/overlap remain separate; no live v2 until approved B4.
+Complete native and cumulative gates, review-fix before integration.
