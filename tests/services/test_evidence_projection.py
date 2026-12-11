@@ -328,7 +328,9 @@ def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = Fals
         evidence=_SealedEvidence(outcome.run_id, policy, records),
         result_destination=_ResultDestination(target.root, target.root_identity),
         configured_report_root=report.root if mode != "csv" else None,
-        evidence_roots=_preflight_evidence_roots(target.root, report.root if mode != "csv" else None),
+        evidence_roots=_preflight_evidence_roots(
+            target.root, report.root if mode != "csv" else None
+        ),
     )
     report_receipt = None
     if mode != "csv":
@@ -1482,9 +1484,8 @@ def test_snapshot_report_receipt_bound_to_preflight_root(tmp_path, variant):
         outcome = replace(outcome, evidence_roots=None)
 
     if variant == "unchanged":
-        assert _written_candidate(outcome, details, receipts, report)["evidence"]["report_status"] == (
-            "written"
-        )
+        candidate = _written_candidate(outcome, details, receipts, report)
+        assert candidate["evidence"]["report_status"] == "written"
     else:
         with pytest.raises(ValueError, match="Invalid run result snapshot"):
             _written_candidate(outcome, details, receipts, report)
