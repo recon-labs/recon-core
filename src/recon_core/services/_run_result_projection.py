@@ -420,6 +420,8 @@ class _EvidenceCommandFacts:
     detail_statuses: tuple[tuple[int, str], ...]
     report_status: str
     result: ServiceResult
+    cleanup_uncertain_csv_refs: tuple[int, ...] = ()
+    report_cleanup_uncertain: bool = False
     _owner_result: ServiceResult | None = field(default=None, init=False, repr=False, compare=False)
 
 
@@ -447,7 +449,14 @@ def _project_evidence_command(
             and command.result.message is None
             and type(command.result.exit_category) is ExitCategory
             and type(command.result.diagnostics) is tuple
-            and len(command.result.diagnostics) == failures
+            and type(command.cleanup_uncertain_csv_refs) is tuple
+            and all(type(ref) is int and ref > 0 for ref in command.cleanup_uncertain_csv_refs)
+            and tuple(sorted(set(command.cleanup_uncertain_csv_refs))) == command.cleanup_uncertain_csv_refs
+            and all(dict(statuses).get(ref) == "failed" for ref in command.cleanup_uncertain_csv_refs)
+            and type(command.report_cleanup_uncertain) is bool
+            and (not command.report_cleanup_uncertain or report_status == "failed")
+            and len(command.result.diagnostics)
+            == failures + len(command.cleanup_uncertain_csv_refs) + int(command.report_cleanup_uncertain)
             and all(
                 type(diag) is Diagnostic
                 and diag._run_public is not None
