@@ -22,7 +22,7 @@ jobs:
       - run: python -m pip install -e ".[dev,duckdb]"
       - name: Native B16 stage and directory fault tests
         run: pytest -q tests/artifacts/test_evidence_publication.py -k "owned_publication_faults or owned_stage or owned_namespace_creation_failure_cleanup or empty_owned_namespace_cleanup or owned_directory_cleanup or shared_namespace_creation_uncertainty or owned_csv_batch"
-      - name: Cleanup diagnostic RED proof
+      - name: Cleanup diagnostic validation
         if: always() && runner.os == 'Linux'
         run: pytest -q tests/services/test_evidence_projection.py -k cleanup_uncertainty
       - name: Related artifact and projection regression suites
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py tests/artifacts/test_evidence_publication.py tests/services/test_evidence_projection.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py || status=1
+          ruff format --check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py tests/artifacts/test_evidence_publication.py tests/services/test_evidence_projection.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py || status=1
           ruff check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py tests/artifacts/test_evidence_publication.py tests/services/test_evidence_projection.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py || status=1
           mypy src || status=1
           exit "$status"
@@ -43,4 +43,4 @@ jobs:
         run: |
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture
-          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py tests/artifacts/test_evidence_publication.py
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml docs/compatibility/regression-capture/diagnostics-privacy.yml src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py tests/services/test_evidence_projection.py src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py tests/artifacts/test_evidence_publication.py
