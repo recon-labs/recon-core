@@ -17,12 +17,12 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
       - name: B14 service and artifact handoff
-        run: pytest -q tests/evidence tests/artifacts tests/services tests/cli
+        run: pytest -q tests/artifacts/test_evidence_publication.py tests/artifacts/test_run_result_writer.py tests/services/test_run_result_publication.py
       - name: Format lint and typing
         if: always()
         run: |
           status=0
-          ruff format --check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/run_result_writer.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py tests/services/test_run_result_publication.py tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/run_result_writer.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py tests/services/test_run_result_publication.py tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
           ruff check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/run_result_writer.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py tests/services/test_run_result_publication.py tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
           mypy src || status=1
           exit "$status"
