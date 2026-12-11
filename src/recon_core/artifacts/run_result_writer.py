@@ -53,11 +53,11 @@ def _prepare_result_destination(
     if identity is None or (previous_identity is not None and identity != previous_identity):
         raise OSError("Result destination identity unavailable or changed.")
     if observed is not None:
-        current = _observe_artifact_root(directory)
-        _verify_root_extension(observed, current)
-        if current.missing or current.chain[-1][1] != identity:
+        prepared = _observe_artifact_root(directory)
+        _verify_root_extension(observed, prepared)
+        if prepared.missing or prepared.chain[-1][1] != identity:
             raise OSError("Result destination observation changed.")
-        observed = current
+        observed = prepared
     destination = _ResultDestination(directory, identity, observed)
     original = _inspect_regular_artifact(destination.final_path)
     destination.verify()
