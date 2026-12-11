@@ -1,7 +1,6 @@
 """Finalize public run output without changing the sealed execution outcome."""
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from recon_core.artifacts._evidence_publication import (
     _claim_evidence_namespaces,
@@ -180,15 +179,10 @@ class _LocalEvidenceFacts:
     command: _EvidenceCommandFacts = field(repr=False)
 
 
-def _publish_local_evidence(
-    outcome: _InvocationOutcome,
-    *,
-    project_directory: Path,
-    project_identity: tuple[int, int],
-) -> _LocalEvidenceFacts:
+def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
     """Use the sealed owner facts, not a second execution or public finalizer.
 
-    The caller supplies the observed project identity for verified report links.
+    The sealed invocation supplies the observed project root for verified report links.
     Public activation and the required JSON commit are later lifecycle steps.
     """
     policy = outcome.evidence_policy
@@ -229,14 +223,20 @@ def _publish_local_evidence(
 
     def prepare_view(namespace: _OwnedEvidenceNamespace) -> _ReportView:
         assert namespace.report is not None
+        project = outcome.project_root_observation
+        if project is None or project.missing:
+            raise ValueError("Report project context unavailable.")
+        project.verify()
         context = _ReportReceiptContext(
             namespace.report,
             csv.csv_receipts[0].bundle if csv.csv_receipts else None,
-            project_directory,
-            project_identity,
+            project.original,
+            project.chain[-1][1],
             csv.csv_receipts,
         )
-        return _prepare_report_view(outcome, scope, details, receipt_context=context)
+        view = _prepare_report_view(outcome, scope, details, receipt_context=context)
+        project.verify()
+        return view
 
     report_status = "disabled"
     report_receipt = None
