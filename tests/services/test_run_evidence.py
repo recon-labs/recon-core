@@ -622,7 +622,8 @@ def test_json_last_commit_and_evidence_failures(
                 "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED",
                 csv_severity,
                 "Failure detail publication failed.",
-                "Inspect the configured target, evidence destination and available storage locally.",
+                "Inspect the configured target, evidence destination and "
+                "available storage locally.",
                 "failure_details",
                 "check-2",
             )
@@ -647,7 +648,8 @@ def test_json_last_commit_and_evidence_failures(
                 "RC_EVIDENCE_CLEANUP_UNCERTAIN",
                 csv_severity,
                 "Evidence file cleanup could not be confirmed.",
-                "Inspect the configured evidence destination locally; do not remove unverified files.",
+                "Inspect the configured evidence destination locally; "
+                "do not remove unverified files.",
                 "failure_details",
                 "check-1",
             )
