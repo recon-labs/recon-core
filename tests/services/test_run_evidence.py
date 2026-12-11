@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from recon_core._run_control import _RunControl
+from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.services import RunService
-from recon_core.services._run_lifecycle import _InvocationOutcome
+from recon_core.services._run_lifecycle import _InvocationOutcome, _RunInvocation
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _duckdb_module,
@@ -165,32 +165,63 @@ def test_real_native_evidence_preserves_comparison(
     expected = ExitCategory.CHECK_FAILURE if failing else ExitCategory.SUCCESS
 
     invoke = RunService._execute_invocation
-    native_call = _RunControl.native_call
-    seal = _RunControl.seal
+    finish = _RunInvocation.finish
+    open_session = binding._OwnedDuckDbSession.open
+    execute = binding._VerifiedReadConnection.execute
+    fetchmany = binding._ControlledReadCursor.fetchmany
+    fetchall = binding._ControlledReadCursor.fetchall
     outcomes: list[_InvocationOutcome] = []
-    native_calls: list[_RunControl] = []
-    sealed: list[_RunControl] = []
-    late_calls: list[_RunControl] = []
+    sealed: list[int] = []
+    native_calls: list[tuple[int, str]] = []
+    late_calls: list[tuple[int, str]] = []
+    invocation_number = 0
+    finalizing = True
 
     def observe_invocation(service, **kwargs):
+        nonlocal invocation_number, finalizing
+        assert finalizing
+        invocation_number += 1
+        finalizing = False
         outcome = invoke(service, **kwargs)
         outcomes.append(outcome)
         return outcome
 
-    def observe_native(control, call, interrupt):
-        native_calls.append(control)
-        if control in sealed:
-            late_calls.append(control)
-        return native_call(control, call, interrupt)
+    def observe_finish(invocation, **kwargs):
+        nonlocal finalizing
+        finalizing = True
+        sealed.append(invocation_number)
+        return finish(invocation, **kwargs)
 
-    def observe_seal(control):
-        cause = seal(control)
-        sealed.append(control)
-        return cause
+    def record(kind):
+        event = (invocation_number, kind)
+        native_calls.append(event)
+        if finalizing:
+            late_calls.append(event)
 
+    def observe_open(session):
+        record("open")
+        return open_session(session)
+
+    def observe_execute(connection, query, *args):
+        record("execute")
+        return execute(connection, query, *args)
+
+    def observe_fetchmany(cursor, size):
+        record("fetch")
+        return fetchmany(cursor, size)
+
+    def observe_fetchall(cursor):
+        record("fetch")
+        return fetchall(cursor)
+
+    # Invocation finalization and bound native reads exist even when optional
+    # timeout/cancellation control is absent. Observe before the evidence seal.
     monkeypatch.setattr(RunService, "_execute_invocation", observe_invocation)
-    monkeypatch.setattr(_RunControl, "native_call", observe_native)
-    monkeypatch.setattr(_RunControl, "seal", observe_seal)
+    monkeypatch.setattr(_RunInvocation, "finish", observe_finish)
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "open", observe_open)
+    monkeypatch.setattr(binding._VerifiedReadConnection, "execute", observe_execute)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", observe_fetchmany)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchall", observe_fetchall)
 
     baseline_result = service.execute()
     assert baseline_result.exit_category is expected, baseline_result
@@ -214,8 +245,10 @@ def test_real_native_evidence_preserves_comparison(
     )
     result = service.execute()
     assert result.exit_category is expected, result
-    assert len(outcomes) == len(sealed) == 2
-    assert all(control in native_calls for control in sealed)
+    assert len(outcomes) == 2 and sealed == [1, 2]
+    assert set(native_calls) == {
+        (number, kind) for number in (1, 2) for kind in ("open", "execute", "fetch")
+    }
     assert not late_calls
     baseline_run, actual_run = (outcome.run_result for outcome in outcomes)
     assert baseline_run is not None and actual_run is not None
