@@ -1,4 +1,5 @@
 import ast
+import json
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -421,6 +422,7 @@ def test_run_invocation_elapsed_survives_wall_clock_rollback(
     _assert_no_runtime_outputs(tmp_path)
 
 
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.regression_capture("run-invocation-identity-timing")
 @pytest.mark.parametrize(
     ("status", "category", "lifecycle"),
@@ -625,6 +627,71 @@ def test_run_invocation_preserves_outcome_and_private_values(
         path: contents for path, contents in before.items() if path != reserved
     }
     assert after[reserved] != before[reserved]
+
+    # WARN and SKIPPED are supported result categories, not native comparison
+    # outcomes authored by today's DuckDB check families. Exercise the real
+    # public service/CLI and report finalizer with the existing result seam.
+    if status not in (CheckStatus.WARN, CheckStatus.SKIPPED):
+        return
+    config = tmp_path / "recon_project.yml"
+    original_config = config.read_text(encoding="utf-8")
+    for requirement in ("optional", "required"):
+        config.write_text(
+            original_config
+            + f"evidence: {{report: {requirement}, failure-details: {requirement}}}\n",
+            encoding="utf-8",
+        )
+        cli = CliRunner().invoke(main, ["run"])
+        assert cli.exit_code == 0, cli.output
+        snapshot = json.loads((tmp_path / reserved).read_bytes())
+        assert snapshot["artifact_version"] == 2
+        assert snapshot["reconciliation_status"] == status.value
+        assert snapshot["invocation"]["exit_code"] == snapshot["command"]["exit_code"] == 0
+        assert snapshot["command"]["diagnostics"] == []
+        actual = snapshot["contract_results"][0]["check_results"][0]
+        assert actual["status"] == status.value
+        assert actual["executed"] is (status is CheckStatus.WARN)
+        assert actual["evidence"] == {
+            "status": "skipped",
+            "coverage": "not_applicable",
+            "exported_records": 0,
+            "omissions": [],
+            "reason_code": "not_failed" if status is CheckStatus.WARN else "not_executed",
+            "artifact_ref": None,
+        }
+        assert actual["artifact_refs"] == []
+        assert snapshot["evidence"]["report_status"] == "written"
+        assert snapshot["evidence"]["detail_status_counts"] == {
+            "disabled": 0,
+            "skipped": 1,
+            "unavailable": 0,
+            "written": 0,
+            "failed": 0,
+        }
+        assert not (tmp_path / "target" / "evidence").exists()
+        report = tmp_path / "reports" / "evidence" / snapshot["invocation_id"] / "report.html"
+        rendered = report.read_text(encoding="utf-8")
+        assert f">{status.value.upper()}</span>" in rendered
+        expected_comparison = (
+            "Comparison facts not confirmed; effective policy unknown."
+            if status is CheckStatus.WARN
+            else "Comparison not executed; effective policy not applied."
+        )
+        assert expected_comparison in rendered
+        for token in (
+            "private-query-canary",
+            "private_relation_canary",
+            "private-check-message-canary",
+            "123456789",
+            "123456788",
+            str(tmp_path),
+        ):
+            assert token not in rendered
+            assert token not in json.dumps(snapshot)
+            assert token not in cli.output
+        for relative, contents in before.items():
+            if relative not in (reserved, Path("recon_project.yml")):
+                assert (tmp_path / relative).read_bytes() == contents
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")

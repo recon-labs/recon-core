@@ -1,5 +1,6 @@
 """Project-run native binding and check-local lifecycle proof."""
 
+import json
 import subprocess
 import sys
 import textwrap
@@ -300,6 +301,7 @@ def test_outside_project_row_count_refuses_without_open(
 
 
 @pytest.mark.parametrize("blocker", ["shape", "query", "rendering", "prerequisite"])
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.regression_capture("project-binding-check-local-cleanup")
 def test_preflight_never_opens_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocker: str
@@ -348,6 +350,47 @@ def test_preflight_never_opens_session(
         "prerequisite": CheckStatus.BLOCKED,
     }
     assert outcome.status is expected[blocker]
+
+    # Keep the real native admission proof and use the standard engine for
+    # actual report and failure-detail publication in both policy modes.
+    config = tmp_path / "recon_project.yml"
+    original_config = config.read_text(encoding="utf-8")
+    original_database = database.read_bytes()
+    for requirement in ("optional", "required"):
+        config.write_text(
+            original_config
+            + f"evidence: {{report: {requirement}, failure-details: {requirement}}}\n",
+            encoding="utf-8",
+        )
+        result = RunService(start_path=tmp_path).execute()
+        assert result.exit_category is ExitCategory.RUNTIME_ERROR
+        snapshot = json.loads((tmp_path / "target" / "run_results.json").read_bytes())
+        assert snapshot["artifact_version"] == 2
+        assert snapshot["invocation"]["exit_code"] == snapshot["command"]["exit_code"] == 3
+        assert snapshot["command"]["diagnostics"] == []
+        actual = snapshot["contract_results"][0]["check_results"][0]
+        assert actual["status"] == expected[blocker].value
+        assert actual["executed"] is False
+        assert actual["evidence"] == {
+            "status": "skipped",
+            "coverage": "not_applicable",
+            "exported_records": 0,
+            "omissions": [],
+            "reason_code": "not_executed",
+            "artifact_ref": None,
+        }
+        assert actual["artifact_refs"] == []
+        assert snapshot["evidence"]["report_status"] == "written"
+        assert snapshot["evidence"]["detail_status_counts"]["skipped"] == 1
+        assert not (tmp_path / "target" / "evidence").exists()
+        report = tmp_path / "reports" / "evidence" / snapshot["invocation_id"] / "report.html"
+        rendered = report.read_text(encoding="utf-8")
+        label = expected[blocker].value.replace("_", " ").upper()
+        assert f">{label}</span>" in rendered
+        assert "Comparison not executed; effective policy not applied." in rendered
+        assert str(tmp_path) not in rendered
+        assert str(tmp_path) not in json.dumps(snapshot)
+        assert database.read_bytes() == original_database
 
 
 @pytest.mark.parametrize("failure", ["open", "query"])
