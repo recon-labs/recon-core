@@ -177,9 +177,10 @@ class _EvidenceNamespacePlan:
             for root, parent in zip(self.roots, self.parents, strict=True):
                 if _inspect_namespace_parent(root) != parent:
                     raise _unsafe_destination()
-                if not parent.missing:
-                    if _matching_artifact_entries(parent.original / self.invocation_id):
-                        raise _unsafe_destination()
+                if not parent.missing and _matching_artifact_entries(
+                    parent.original / self.invocation_id
+                ):
+                    raise _unsafe_destination()
         except (OSError, ValueError):
             raise _unsafe_destination() from None
 
