@@ -282,9 +282,9 @@ def test_batch_plans_one_namespace_per_actual_root(tmp_path: Path, relation: str
     assert csv.csv_refs == (1, 3)
     assert csv.report is shared
     assert csv.directory == target / "evidence" / _RUN
-    assert csv.names == (("check-1.csv", "check-3.csv", "report.html") if shared else (
-        "check-1.csv", "check-3.csv"
-    ))
+    assert csv.names == (
+        ("check-1.csv", "check-3.csv", "report.html") if shared else ("check-1.csv", "check-3.csv")
+    )
     if not shared:
         html = batch.namespaces[1]
         assert html.csv_refs == () and html.report
@@ -296,9 +296,13 @@ def test_batch_plans_one_namespace_per_actual_root(tmp_path: Path, relation: str
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("collision", ("directory", "case", "file", "hardlink", "parent_case", "parent_file"))
+@pytest.mark.parametrize(
+    "collision", ("directory", "case", "file", "hardlink", "parent_case", "parent_file")
+)
 @pytest.mark.parametrize("shared", (False, True))
-def test_batch_collision_fails_only_affected_namespace(tmp_path: Path, collision: str, shared: bool):
+def test_batch_collision_fails_only_affected_namespace(
+    tmp_path: Path, collision: str, shared: bool
+):
     root = tmp_path.resolve()
     target = root / "target"
     target.mkdir()
@@ -419,3 +423,50 @@ def test_batch_preserves_prior_bundles_and_rejects_report_redirect(tmp_path: Pat
     assert batch.namespaces[0].names == ("check-1.csv", "check-3.csv")
     assert (old / "check-1.csv").read_bytes() == b"prior"
     assert not (target / "evidence" / _RUN).exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_batch_rechecks_earlier_namespace_after_later_preflight(tmp_path: Path, monkeypatch):
+    root = tmp_path.resolve()
+    target = root / "target"
+    parent = target / "evidence"
+    parent.mkdir(parents=True)
+    report = root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    original = owner._inspect_namespace_parent
+
+    def observe(observed):
+        result = original(observed)
+        if observed.original == report and not (parent / _RUN).exists():
+            (parent / _RUN).mkdir()
+            (parent / _RUN / "keep").write_bytes(b"foreign")
+        return result
+
+    monkeypatch.setattr(owner, "_inspect_namespace_parent", observe)
+    batch = _batch(roots, destination, _sealed())
+    assert batch.failed_csv_refs == (1, 3)
+    assert not batch.csv_invalid and not batch.report_failed
+    assert len(batch.namespaces) == 1
+    assert batch.namespaces[0].names == ("report.html",)
+    assert (parent / _RUN / "keep").read_bytes() == b"foreign"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("foreign", (False, True))
+def test_batch_target_binding_survives_unverified_original_alias(tmp_path: Path, foreign: bool):
+    root = tmp_path.resolve()
+    target = root / "absent" / ".." / "target"
+    roots = _preflight(target, root / "reports")
+    assert roots.target is None and roots.report_failed
+    destination = _prepare_result_destination(root / "foreign" if foreign else target)
+    if foreign:
+        with pytest.raises(ValueError, match="Unsafe local evidence destination"):
+            _batch(roots, destination, _sealed())
+    else:
+        batch = _batch(roots, destination, _sealed())
+        assert batch.failed_csv_refs == ()
+        assert batch.report_failed and len(batch.namespaces) == 1
+        assert batch.namespaces[0].directory == destination.directory / "evidence" / _RUN
+        assert not batch.namespaces[0].directory.exists()
