@@ -157,6 +157,14 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_unverified_ordinary_target_alias_preserves_v1_owner
       - tests/artifacts/test_evidence_publication.py::test_ambiguous_missing_root_case_does_not_authorize_report
       - tests/artifacts/test_evidence_publication.py::test_observed_alias_revalidates_traversed_component
+      - tests/artifacts/test_evidence_publication.py::test_batch_plans_one_namespace_per_actual_root
+      - tests/artifacts/test_evidence_publication.py::test_batch_collision_fails_only_affected_namespace
+      - tests/artifacts/test_evidence_publication.py::test_batch_rejects_malformed_late_csv_before_namespace_inspection
+      - tests/artifacts/test_evidence_publication.py::test_batch_no_eligible_records_does_not_plan_empty_csv_bundle
+      - tests/artifacts/test_evidence_publication.py::test_batch_revalidates_all_observed_namespace_components
+      - tests/artifacts/test_evidence_publication.py::test_batch_preserves_prior_bundles_and_rejects_report_redirect
+      - tests/artifacts/test_evidence_publication.py::test_batch_rechecks_earlier_namespace_after_later_preflight
+      - tests/artifacts/test_evidence_publication.py::test_batch_target_binding_survives_unverified_original_alias
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
