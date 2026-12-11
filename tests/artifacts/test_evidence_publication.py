@@ -1636,3 +1636,199 @@ def test_owned_csv_receipt_rechecks_leaf_after_final_bundle_verification(
         owner._publish_owned_csv(namespace, sealed, sealed.records[0])
     assert changed and error.value.cleanup_uncertain
     assert final.read_bytes() == b"foreign"
+
+
+_PROCESS_TIMESTAMP = "2026-11-28T00:00:00Z"
+_PROCESS_EXIT = 91
+
+
+def _process_evidence_outcome(root: Path, report: Path, run_id: str):
+    """Seal a synthetic comparison, then use the real destination and finalizer."""
+    from recon_core.artifacts._evidence_publication import _prepare_local_evidence_destination
+    from recon_core.artifacts._paths import _observe_artifact_root
+    from recon_core.check_engine.models import CheckStatus
+    from recon_core.services._run_lifecycle import _RunInvocation
+    from recon_core.services.results import ExitCategory, ServiceResult
+    from tests.services.test_run_result_projection import _passed, _plan, _planned, _result
+
+    target = root / "target"
+    policy = _parse_evidence_policy(
+        {
+            "report": "optional",
+            "failure-details": "required",
+            "data-classes": ["counts", "differences"],
+        }
+    )
+    checks = (_planned("first"), _planned("second"))
+    comparison = replace(
+        _result(*(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)),
+        run_id=run_id,
+    )
+    destination, roots = _prepare_local_evidence_destination(target, report)
+    invocation = _RunInvocation(
+        run_id=run_id,
+        started_at=_PROCESS_TIMESTAMP,
+        started_ns=100,
+        project_name=comparison.project_name,
+        plan=_plan(*checks),
+        result_destination=destination,
+        evidence_policy=policy,
+        configured_report_root=report,
+        evidence_roots=roots,
+        project_root_observation=_observe_artifact_root(root),
+    )
+    outcome = invocation.finish(
+        finished_at=_PROCESS_TIMESTAMP,
+        finished_ns=200,
+        service_result=ServiceResult(ExitCategory.CHECK_FAILURE),
+        run_result=comparison,
+    )
+    records = tuple(
+        _retain_check_detail(
+            invocation_id=run_id,
+            check_ref=ref,
+            check_type="row_count_diff",
+            key_count=0,
+            detail=_FailureDetail(1, (_SummaryUnit(8, 7, 1),), _EvidenceCoverage.COMPLETE),
+            policy=policy,
+            rows=2,
+            available_bytes=policy.limits.bytes_per_check,
+        )
+        for ref in (1, 2)
+    )
+    return replace(outcome, evidence=_SealedEvidence(run_id, policy, records))
+
+
+def _run_evidence_process(root: Path, report: Path, run_id: str, leaf: str, boundary: str):
+    """Terminate the child at a real replacement call; no cleanup handler runs."""
+    from recon_core.services._run_publication import _finalize_run_publication
+
+    outcome = _process_evidence_outcome(root, report, run_id)
+    original = os.replace
+
+    def commit(stage, final):
+        if final.name == leaf and boundary == "before":
+            assert stage.parent == final.parent
+            assert stage.stat().st_size > 0
+            os._exit(_PROCESS_EXIT)
+        original(stage, final)
+        if final.name == leaf and boundary == "after":
+            assert final.is_file()
+            os._exit(_PROCESS_EXIT)
+
+    os.replace = commit
+    try:
+        result = _finalize_run_publication(
+            outcome, generated_at=_PROCESS_TIMESTAMP, artifact_version=2
+        )
+        assert result.exit_category.value == "check_failure", result
+        assert "run_results.json written" in result.message
+        assert not result.diagnostics
+    finally:
+        os.replace = original
+    if boundary != "complete":
+        raise AssertionError("Requested replacement boundary was not reached")
+
+
+def _evidence_process_command(root, report, run_id, leaf="", boundary="complete"):
+    return [
+        sys.executable,
+        "-c",
+        "import sys; from pathlib import Path; "
+        "from tests.artifacts.test_evidence_publication import _run_evidence_process; "
+        "_run_evidence_process(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])",
+        str(root),
+        str(report),
+        run_id,
+        leaf,
+        boundary,
+    ]
+
+
+def _completed_evidence_process(root, report, run_id, leaf="", boundary="complete"):
+    return subprocess.run(
+        _evidence_process_command(root, report, run_id, leaf, boundary),
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+    )
+
+
+def _assert_process_snapshot(target, report, run_id):
+    snapshot = json.loads((target / "run_results.json").read_bytes())
+    assert snapshot["artifact_version"] == 2
+    assert snapshot["invocation_id"] == run_id
+    assert snapshot["invocation"]["exit_code"] == 1
+    assert snapshot["command"]["exit_code"] == 1
+    assert snapshot["evidence"]["report_status"] == "written"
+    refs = snapshot["artifact_refs"]
+    assert len(refs) == 4
+    assert {ref["invocation_id"] for ref in refs} == {run_id}
+    assert {(ref["root"], ref["path"]) for ref in refs} == {
+        ("target", "run_results.json"),
+        ("target", f"evidence/{run_id}/check-1.csv"),
+        ("target", f"evidence/{run_id}/check-2.csv"),
+        ("report", f"evidence/{run_id}/report.html"),
+    }
+    for ref in refs:
+        base = target if ref["root"] == "target" else report
+        assert (base / ref["path"]).is_file()
+    return snapshot
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+@pytest.mark.parametrize(
+    ("leaf", "boundary"),
+    [
+        (name, when)
+        for name in ("check-1.csv", "check-2.csv", "report.html", "run_results.json")
+        for when in ("before", "after")
+    ]
+    + [("", "complete")],
+)
+def test_abrupt_publication_process_exit(tmp_path, shared, leaf, boundary):
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = target if shared else root / "reports"
+    previous = _completed_evidence_process(root, report, _OLD)
+    assert previous.returncode == 0, previous.stderr
+    _assert_process_snapshot(target, report, _OLD)
+    previous_files = {
+        path: path.read_bytes()
+        for directory in {target / "evidence" / _OLD, report / "evidence" / _OLD}
+        for path in directory.iterdir()
+    }
+    process = _completed_evidence_process(root, report, _RUN, leaf, boundary)
+    assert process.returncode == (
+        0 if boundary == "complete" else _PROCESS_EXIT
+    ), process.stderr
+    assert all(path.read_bytes() == data for path, data in previous_files.items())
+
+    finals = [
+        target / "evidence" / _RUN / "check-1.csv",
+        target / "evidence" / _RUN / "check-2.csv",
+        report / "evidence" / _RUN / "report.html",
+        target / "run_results.json",
+    ]
+    count = (
+        len(finals)
+        if boundary == "complete"
+        else [path.name for path in finals].index(leaf) + (boundary == "after")
+    )
+    assert [path.is_file() for path in finals] == [index < count for index in range(4)]
+    stages = {path for base in {target, report} for path in base.rglob("*.tmp")}
+    if boundary == "before":
+        assert len(stages) == 1
+        stage = stages.pop()
+        assert stage.parent == finals[count].parent
+        assert stage.name.startswith(f".{leaf}.")
+        assert stage.stat().st_size > 0
+    else:
+        assert not stages
+    if count == 4:
+        _assert_process_snapshot(target, report, _RUN)
+    else:
+        assert not (target / "run_results.json").exists()
