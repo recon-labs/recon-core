@@ -470,3 +470,37 @@ def test_batch_target_binding_survives_unverified_original_alias(tmp_path: Path,
         assert batch.report_failed and len(batch.namespaces) == 1
         assert batch.namespaces[0].directory == destination.directory / "evidence" / _RUN
         assert not batch.namespaces[0].directory.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "variant",
+    ("different_parents", "duplicate", "bool_ref", "unordered", "bad_run", "empty", "empty_roots"),
+)
+def test_namespace_verification_rejects_inconsistent_shared_and_generated_facts(
+    tmp_path: Path, variant: str
+) -> None:
+    target = tmp_path.resolve() / "target"
+    report = tmp_path.resolve() / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    csv, html = batch.namespaces
+    if variant == "different_parents":
+        candidate = replace(csv, roots=csv.roots + html.roots, parents=csv.parents + html.parents, report=True)
+    elif variant == "duplicate":
+        candidate = replace(csv, csv_refs=(1, 1))
+    elif variant == "bool_ref":
+        candidate = replace(csv, csv_refs=(True,))
+    elif variant == "unordered":
+        candidate = replace(csv, csv_refs=(3, 1))
+    elif variant == "bad_run":
+        candidate = replace(csv, invocation_id="../other")
+    elif variant == "empty":
+        candidate = replace(csv, csv_refs=())
+    else:
+        candidate = replace(csv, roots=(), parents=())
+    with pytest.raises(ValueError, match="Unsafe local evidence destination"):
+        candidate.verify()
+    assert not (target / "evidence").exists()
+    assert not report.exists()
