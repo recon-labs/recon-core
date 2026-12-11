@@ -453,7 +453,10 @@ def _project_evidence_command(
             and all(type(ref) is int and ref > 0 for ref in command.cleanup_uncertain_csv_refs)
             and tuple(sorted(set(command.cleanup_uncertain_csv_refs)))
             == command.cleanup_uncertain_csv_refs
-            and all(dict(statuses).get(ref) == "failed" for ref in command.cleanup_uncertain_csv_refs)
+            and all(
+                ref in details and details[ref].status == "failed"
+                for ref in command.cleanup_uncertain_csv_refs
+            )
             and type(command.report_cleanup_uncertain) is bool
             and (not command.report_cleanup_uncertain or report_status == "failed")
             and len(command.result.diagnostics)
