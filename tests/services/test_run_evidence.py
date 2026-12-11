@@ -139,7 +139,7 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     for field, value in baseline_check.items():
         if field not in ("evidence", "artifact_refs", "execution"):
             assert check[field] == value, field
-    expected_calls = 4 if details and family != "row_count_diff" else 1
+    expected_calls = 4 if details and failing and family != "row_count_diff" else 1
     assert _stable_execution(check["execution"], expected_calls) == _stable_execution(
         baseline_check["execution"], 1
     )
@@ -159,8 +159,10 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     for ref in snapshot["artifact_refs"]:
         base = root / ("reports" if ref["root"] == "report" else "target")
         assert (base / ref["path"]).is_file()
-    assert not (root / "target" / "evidence").exists() if not (details and failing) else True
-    assert not (root / "reports").exists() if not report else True
+    if not (details and failing):
+        assert not (root / "target" / "evidence").exists()
+    if not report:
+        assert not (root / "reports").exists()
     assert database.read_bytes() == original_database
     assert str(root) not in json.dumps(snapshot)
     assert not list((root / "target").rglob("*.tmp"))
