@@ -1,0 +1,39 @@
+name: M9.2 B15 owned namespace integration
+on:
+  push:
+    branches: [audit/m9-2-b15-output-20261211]
+permissions:
+  contents: read
+jobs:
+  ownership:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python: "3.11"
+          - os: macos-15
+            python: "3.11"
+          - os: windows-2022
+            python: "3.11"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Namespace ownership and native permissions
+        run: pytest -q tests/artifacts/test_evidence_publication.py -k "owned_namespace or output_uses_destination_permissions or ordinary_output"
+      - name: Format lint and typing
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          status=0
+          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff check --fix --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
+          mypy src || status=1
+          exit "$status"
