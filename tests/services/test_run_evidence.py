@@ -55,9 +55,7 @@ def _native_project(root, family, failing):
     if family == "row_count_diff":
         write_duckdb_row_count_run_inputs(root, database)
     else:
-        write_duckdb_key_safety_run_inputs(
-            root, database, checks=[_key_safety_payload_for(family)]
-        )
+        write_duckdb_key_safety_run_inputs(root, database, checks=[_key_safety_payload_for(family)])
     return database
 
 
@@ -115,9 +113,10 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     assert snapshot["scope"] == baseline["scope"]
     assert snapshot["summary"] == baseline["summary"]
     assert snapshot["reconciliation_status"] == baseline["reconciliation_status"]
-    assert snapshot["execution"]["attempted_check_count"] == baseline["execution"][
-        "attempted_check_count"
-    ]
+    assert (
+        snapshot["execution"]["attempted_check_count"]
+        == baseline["execution"]["attempted_check_count"]
+    )
     check = _single_check(snapshot)
     for field, value in baseline_check.items():
         if field not in ("evidence", "artifact_refs"):
