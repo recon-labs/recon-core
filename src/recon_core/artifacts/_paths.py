@@ -1,6 +1,7 @@
 """Filesystem safeguards for generated artifact writers."""
 
 import stat
+from dataclasses import dataclass, field
 from os import stat_result
 from pathlib import Path
 
@@ -89,21 +90,89 @@ def _artifact_identity(info: stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+
+def _directory_component_identity(path: Path) -> tuple[int, int]:
+    info = path.lstat()
+    if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
+        raise OSError("Unsafe artifact directory.")
+    return _artifact_identity(info)
+
+
+class _UnverifiedRootAlias(ValueError):
+    """Missing intermediate directories prevent proof of a parent traversal."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ObservedArtifactRoot:
+    original: Path = field(repr=False)
+    # Normalized chain only after actual components have been observed.
+    chain: tuple[tuple[Path, tuple[int, int]], ...] = field(repr=False)
+    missing: tuple[str, ...] = field(repr=False)
+    # Include components traversed before '..', not only the final chain.
+    visited: tuple[tuple[Path, tuple[int, int]], ...] = field(repr=False)
+
+    def verify(self) -> None:
+        if _observe_artifact_root(self.original) != self:
+            raise OSError("Artifact root observation changed.")
+
+    def suffix_under(self, parent: "_ObservedArtifactRoot") -> tuple[str, ...] | None:
+        """Match an actual ancestor identity, then its planned missing suffix."""
+        anchor = parent.chain[-1][1]
+        for index in range(len(self.chain) - 1, -1, -1):
+            if self.chain[index][1] != anchor:
+                continue
+            suffix = tuple(path.name for path, _ in self.chain[index + 1 :]) + self.missing
+            if suffix[: len(parent.missing)] == parent.missing:
+                return suffix[len(parent.missing) :]
+        return None
+
+
+def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
+    """Read original components without creating, following redirects or guessing aliases."""
+    original = path.absolute()
+    current = Path(original.anchor)
+    first = (current, _directory_component_identity(current))
+    chain = [first]
+    visited = [first]
+    missing: list[str] = []
+    for part in original.parts[1:]:
+        current /= part
+        if missing:
+            if part == "..":
+                raise _UnverifiedRootAlias("Artifact root alias could not be verified.")
+            missing.append(part)
+            continue
+        try:
+            identity = _directory_component_identity(current)
+        except FileNotFoundError:
+            if part == "..":
+                raise _UnverifiedRootAlias("Artifact root alias could not be verified.") from None
+            missing.append(part)
+            continue
+        visited.append((current, identity))
+        if part == "..":
+            if len(chain) > 1:
+                chain.pop()
+            if chain[-1][1] != identity:
+                raise _UnverifiedRootAlias("Artifact root alias could not be verified.")
+        else:
+            chain.append((current, identity))
+    return _ObservedArtifactRoot(original, tuple(chain), tuple(missing), tuple(visited))
+
+
 def _inspect_artifact_directory(
     path: Path, *, allow_missing: bool = False
 ) -> tuple[int, int] | None:
     """Inspect components without resolving filesystem redirects."""
     for component in (*reversed(path.parents), path):
         try:
-            info = component.lstat()
+            identity = _directory_component_identity(component)
         except FileNotFoundError:
             if allow_missing:
                 continue
             raise
-        if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
-            raise OSError("Unsafe artifact directory.")
         if component == path:
-            return _artifact_identity(info)
+            return identity
     return None
 
 
