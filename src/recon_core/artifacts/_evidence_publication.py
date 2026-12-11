@@ -6,7 +6,7 @@ are handled by the later publication lifecycle in this same module.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -14,9 +14,19 @@ from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _matching_artifact_entries,
     _matching_artifact_entries_batch,
+    _observe_artifact_root,
+    _ObservedArtifactRoot,
     _regular_artifact_identity,
+    _UnverifiedRootAliasError,
+    _verify_root_extension,
 )
-from recon_core.artifacts.run_result_writer import _ResultDestination
+from recon_core.artifacts.run_result_writer import (
+    _RUN_RESULTS_FILENAME,
+    _prepare_result_destination,
+    _ResultDestination,
+)
+from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
+from recon_core.evidence._retention import _RetainedCheckEvidence, _SealedEvidence
 
 _Identity = tuple[int, int]
 _ReportReference = Literal["same_bundle", "default_siblings", "root_relative"]
@@ -38,6 +48,300 @@ def _valid_identity(identity: object) -> bool:
 
 def _valid_invocation(value: object) -> bool:
     return type(value) is str and re.fullmatch(r"run-[0-9a-f]{32}", value) is not None
+
+
+def _unsafe_destination() -> ValueError:
+    return ValueError("Unsafe local evidence destination.")
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceRootPlan:
+    target: _ObservedArtifactRoot | None = field(repr=False)
+    report: _ObservedArtifactRoot | None = field(repr=False)
+    report_failed: bool
+    shared_root: bool
+    target_path: Path = field(repr=False)
+
+    def verify_observed(self) -> None:
+        """Revalidate the read-only observations before the first mutation."""
+        try:
+            for observed in (self.target, self.report):
+                if observed is not None:
+                    observed.verify()
+        except (OSError, ValueError):
+            raise _unsafe_destination() from None
+
+
+def _reserved_bundle_suffix(suffix: tuple[str, ...] | None) -> bool:
+    return (
+        suffix is not None
+        and len(suffix) >= 2
+        and suffix[0].casefold() == "evidence"
+        and _valid_invocation(suffix[1].casefold())
+    )
+
+
+def _preflight_evidence_roots(target_path: Path, report_path: Path | None) -> _EvidenceRootPlan:
+    """Read-only configured-root relation proof, before mandatory JSON invalidation.
+
+    A disabled report has no configured path here. A report-only conflict or
+    unverified alias is an independent writer fault. An observed target inside
+    a report's reserved bundle must not reach the existing target writer.
+    """
+    target: _ObservedArtifactRoot | None
+    unverified: _ObservedArtifactRoot | None = None
+    try:
+        target = _observe_artifact_root(target_path)
+    except _UnverifiedRootAliasError as error:
+        # Preserve known conflicts even if the full target alias is unproved.
+        target = None
+        unverified = error.prefix
+    except (OSError, ValueError):
+        raise _unsafe_destination() from None
+    if report_path is None:
+        return _EvidenceRootPlan(target, None, False, False, target_path.absolute())
+    try:
+        report = _observe_artifact_root(report_path)
+    except (OSError, ValueError):
+        return _EvidenceRootPlan(target, None, True, False, target_path.absolute())
+    if unverified is not None:
+        if _reserved_bundle_suffix(unverified.suffix_under(report)):
+            raise _unsafe_destination()
+        # No other mutual conflict can be proved. Preserve the existing
+        # mandatory target lifecycle without authorizing optional output.
+        return _EvidenceRootPlan(None, None, True, False, target_path.absolute())
+    assert target is not None
+    target_suffix = target.suffix_under(report)
+    if _reserved_bundle_suffix(target_suffix):
+        raise _unsafe_destination()
+    suffix = report.suffix_under(target)
+    if _reserved_bundle_suffix(suffix) or (
+        suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
+    ):
+        return _EvidenceRootPlan(target, None, True, False, target_path.absolute())
+    if (target_suffix is None and target.suffix_under(report, ambiguous_case=True) is not None) or (
+        suffix is None and report.suffix_under(target, ambiguous_case=True) is not None
+    ):
+        # Missing configured components with different spellings cannot
+        # establish an actual alias. Fail only the unverified report writer.
+        return _EvidenceRootPlan(target, None, True, False, target_path.absolute())
+    return _EvidenceRootPlan(target, report, False, suffix == (), target_path.absolute())
+
+
+def _refresh_prepared_roots(
+    roots: _EvidenceRootPlan, destination: _ResultDestination
+) -> _EvidenceRootPlan:
+    """Revalidate target preparation and retain only independently proven report facts."""
+    try:
+        if str(destination.directory) != str(roots.target_path):
+            raise _unsafe_destination()
+        destination.verify()
+        target = _observe_artifact_root(destination.directory)
+        if target.missing or target.chain[-1][1] != destination.identity:
+            raise _unsafe_destination()
+        if roots.target is not None:
+            _verify_root_extension(roots.target, target)
+    except (OSError, ValueError):
+        raise _unsafe_destination() from None
+
+    report = None
+    report_failed = roots.report_failed
+    if roots.report is not None and not report_failed:
+        try:
+            observed = _observe_artifact_root(roots.report.original)
+            previous = roots.target.visited if roots.target is not None else ()
+            created = frozenset(identity for _, identity in target.visited[len(previous) :])
+            _verify_root_extension(roots.report, observed, created=created)
+            if _reserved_bundle_suffix(target.suffix_under(observed)):
+                raise _unsafe_destination()
+            suffix = observed.suffix_under(target)
+            if _reserved_bundle_suffix(suffix) or (
+                suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
+            ):
+                raise _unsafe_destination()
+            report = observed
+        except (OSError, ValueError):
+            report_failed = True
+
+    return replace(
+        roots,
+        target=target,
+        report=report,
+        report_failed=report_failed,
+        shared_root=report is not None and report.suffix_under(target) == (),
+    )
+
+
+def _prepare_local_evidence_destination(
+    target_path: Path, report_path: Path | None
+) -> tuple[_ResultDestination, _EvidenceRootPlan]:
+    """Check configured roles before the existing mandatory target writer mutates anything."""
+    initial = _preflight_evidence_roots(target_path, report_path)
+    current = _preflight_evidence_roots(target_path, report_path)
+    if initial.target != current.target:
+        raise _unsafe_destination()
+    if initial.report_failed or initial.report != current.report:
+        current = replace(current, report=None, report_failed=True, shared_root=False)
+    if current.target is not None:
+        current.target.verify()
+    destination = _prepare_result_destination(target_path, observed=current.target)
+    return destination, _refresh_prepared_roots(current, destination)
+
+
+def _inspect_namespace_parent(root: _ObservedArtifactRoot) -> _ObservedArtifactRoot:
+    root.verify()
+    if not root.missing:
+        _matching_artifact_entries(root.original / "evidence")
+    return _observe_artifact_root(root.original / "evidence")
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceNamespacePlan:
+    """Read-only plan, not an owned bundle or permission to adopt a directory."""
+
+    roots: tuple[_ObservedArtifactRoot, ...] = field(repr=False)
+    parents: tuple[_ObservedArtifactRoot, ...] = field(repr=False)
+    invocation_id: str
+    csv_refs: tuple[int, ...]
+    report: bool
+
+    @property
+    def directory(self) -> Path:
+        return self.parents[0].original / self.invocation_id
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(f"check-{ref}.csv" for ref in self.csv_refs) + (
+            ("report.html",) if self.report else ()
+        )
+
+    def verify(self) -> None:
+        try:
+            if (
+                type(self.roots) is not tuple
+                or type(self.parents) is not tuple
+                or len(self.roots) != len(self.parents)
+                or len(self.roots) not in (1, 2)
+                or any(type(root) is not _ObservedArtifactRoot for root in self.roots)
+                or any(type(parent) is not _ObservedArtifactRoot for parent in self.parents)
+                or not _valid_invocation(self.invocation_id)
+                or type(self.csv_refs) is not tuple
+                or any(type(ref) is not int or ref <= 0 for ref in self.csv_refs)
+                or tuple(sorted(set(self.csv_refs))) != self.csv_refs
+                or type(self.report) is not bool
+                or (not self.csv_refs and not self.report)
+                or (len(self.roots) == 2 and (not self.csv_refs or not self.report))
+                or (len(self.parents) == 2 and self.parents[1].suffix_under(self.parents[0]) != ())
+            ):
+                raise _unsafe_destination()
+            for root, parent in zip(self.roots, self.parents, strict=True):
+                if _inspect_namespace_parent(root) != parent:
+                    raise _unsafe_destination()
+                if not parent.missing and _matching_artifact_entries(
+                    parent.original / self.invocation_id
+                ):
+                    raise _unsafe_destination()
+        except (OSError, ValueError):
+            raise _unsafe_destination() from None
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceBatchPlan:
+    namespaces: tuple[_EvidenceNamespacePlan, ...]
+    eligible: tuple[_RetainedCheckEvidence, ...] = field(repr=False)
+    failed_csv_refs: tuple[int, ...]
+    csv_invalid: bool
+    report_failed: bool
+
+
+def _plan_namespace(
+    roots: tuple[_ObservedArtifactRoot, ...],
+    invocation_id: str,
+    csv_refs: tuple[int, ...],
+    report: bool,
+) -> _EvidenceNamespacePlan:
+    parents = tuple(_inspect_namespace_parent(root) for root in roots)
+    plan = _EvidenceNamespacePlan(roots, parents, invocation_id, csv_refs, report)
+    plan.verify()
+    return plan
+
+
+def _preflight_evidence_batch(
+    roots: _EvidenceRootPlan,
+    destination: _ResultDestination,
+    invocation_id: str,
+    sealed: _SealedEvidence | None,
+) -> _EvidenceBatchPlan:
+    """Validate the complete retained batch and applicable reserved namespaces.
+
+    No mkdir, exclusive creation or evidence file write occurs here. The
+    later writer must use the plan and revalidate at ownership creation.
+    """
+    if type(roots) is not _EvidenceRootPlan or not _valid_invocation(invocation_id):
+        raise _unsafe_destination()
+    roots = _refresh_prepared_roots(roots, destination)
+    target = roots.target
+    assert target is not None
+
+    eligible: tuple[_RetainedCheckEvidence, ...] = ()
+    csv_invalid = False
+    if sealed is not None:
+        try:
+            if type(sealed) is not _SealedEvidence or sealed.invocation_id != invocation_id:
+                raise _unsafe_destination()
+            eligible = _prepare_failure_csv_batch(sealed)
+        except (ValueError, TypeError, AttributeError):
+            csv_invalid = True
+    refs = tuple(record.check_ref for record in eligible)
+
+    report = roots.report
+    report_failed = roots.report_failed
+
+    namespaces: list[_EvidenceNamespacePlan] = []
+    failed_refs: tuple[int, ...] = ()
+    if refs and report is not None and report.suffix_under(target) == ():
+        try:
+            namespaces.append(_plan_namespace((target, report), invocation_id, refs, True))
+        except (OSError, ValueError):
+            failed_refs = refs
+            report_failed = True
+    else:
+        if refs:
+            try:
+                namespaces.append(_plan_namespace((target,), invocation_id, refs, False))
+            except (OSError, ValueError):
+                failed_refs = refs
+        if report is not None:
+            try:
+                html = _plan_namespace((report,), invocation_id, (), True)
+                if namespaces and html.parents[0].suffix_under(namespaces[0].parents[0]) == ():
+                    csv = namespaces[0]
+                    merged = _EvidenceNamespacePlan(
+                        csv.roots + html.roots,
+                        csv.parents + html.parents,
+                        invocation_id,
+                        refs,
+                        True,
+                    )
+                    namespaces[0] = merged
+                else:
+                    namespaces.append(html)
+            except (OSError, ValueError):
+                report_failed = True
+    # Finish every applicable namespace inspection before the first writer
+    # can consume the plan. Later inspection may expose an earlier change.
+    verified: list[_EvidenceNamespacePlan] = []
+    for namespace in namespaces:
+        try:
+            namespace.verify()
+        except (OSError, ValueError):
+            if namespace.csv_refs:
+                failed_refs = namespace.csv_refs
+            if namespace.report:
+                report_failed = True
+        else:
+            verified.append(namespace)
+    return _EvidenceBatchPlan(tuple(verified), eligible, failed_refs, csv_invalid, report_failed)
 
 
 @dataclass(frozen=True, slots=True)

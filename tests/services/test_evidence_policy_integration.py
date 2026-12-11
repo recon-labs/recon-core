@@ -54,18 +54,19 @@ def test_public_evidence_policy_and_preflight(
     old_report.write_bytes(b"old-report")
     captured: list[_InvocationOutcome] = []
     preflights: list[Path] = []
-    original_preflight = run_module._prepare_result_destination
+    original_preflight = run_module._prepare_local_evidence_destination
     original_finalize = run_module._finalize_run_publication
 
-    def preflight(path: Path):
+    def preflight(path: Path, report_path: Path | None):
         preflights.append(path)
-        return original_preflight(path)
+        assert report_path == (reports if report != "disabled" else None)
+        return original_preflight(path, report_path)
 
     def finalize(outcome: _InvocationOutcome, *, generated_at: str):
         captured.append(outcome)
         return original_finalize(outcome, generated_at=generated_at)
 
-    monkeypatch.setattr(run_module, "_prepare_result_destination", preflight)
+    monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
 
     result = RunService(start_path=tmp_path).execute()
@@ -121,10 +122,10 @@ def test_untrusted_configuration_preserves_existing_outputs(
         captured.append(outcome)
         return original_finalize(outcome, generated_at=generated_at)
 
-    def unexpected_preflight(path: Path):
+    def unexpected_preflight(path: Path, report_path: Path | None):
         pytest.fail(f"Unexpected preflight: {path.name}")
 
-    monkeypatch.setattr(run_module, "_prepare_result_destination", unexpected_preflight)
+    monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", unexpected_preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
     RunService(start_path=tmp_path).execute(cancel_event=cancel)
     assert result_path.read_bytes() == b"old-result"

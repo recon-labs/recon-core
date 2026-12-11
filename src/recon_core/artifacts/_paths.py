@@ -1,6 +1,7 @@
 """Filesystem safeguards for generated artifact writers."""
 
 import stat
+from dataclasses import dataclass, field
 from os import stat_result
 from pathlib import Path
 
@@ -89,19 +90,129 @@ def _artifact_identity(info: stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+def _inspect_directory_component(path: Path) -> stat_result:
+    info = path.lstat()
+    if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
+        raise OSError("Unsafe artifact directory.")
+    return info
+
+
+def _directory_component_identity(path: Path) -> tuple[int, int]:
+    return _artifact_identity(_inspect_directory_component(path))
+
+
+@dataclass(frozen=True, slots=True)
+class _ObservedArtifactRoot:
+    original: Path = field(repr=False)
+    # Normalized chain only after actual components have been observed.
+    chain: tuple[tuple[Path, tuple[int, int]], ...] = field(repr=False)
+    missing: tuple[str, ...] = field(repr=False)
+    # Include components traversed before '..', not only the final chain.
+    visited: tuple[tuple[Path, tuple[int, int]], ...] = field(repr=False)
+
+    def verify(self) -> None:
+        if _observe_artifact_root(self.original) != self:
+            raise OSError("Artifact root observation changed.")
+
+    def suffix_under(
+        self, parent: "_ObservedArtifactRoot", *, ambiguous_case: bool = False
+    ) -> tuple[str, ...] | None:
+        """Match an actual ancestor identity, then its planned missing suffix.
+
+        Casefold comparison is only for rejecting unproven optional relations;
+        it must never authorize sharing a configured root.
+        """
+        anchor = parent.chain[-1][1]
+        for index in range(len(self.chain) - 1, -1, -1):
+            if self.chain[index][1] != anchor:
+                continue
+            suffix = tuple(path.name for path, _ in self.chain[index + 1 :]) + self.missing
+            prefix = suffix[: len(parent.missing)]
+            if prefix == parent.missing or (
+                ambiguous_case
+                and tuple(part.casefold() for part in prefix)
+                == tuple(part.casefold() for part in parent.missing)
+            ):
+                return suffix[len(parent.missing) :]
+        return None
+
+
+class _UnverifiedRootAliasError(ValueError):
+    """A parent traversal could not be verified; retain the known prefix."""
+
+    def __init__(self, prefix: _ObservedArtifactRoot) -> None:
+        super().__init__("Artifact root alias could not be verified.")
+        self.prefix = prefix
+
+
+def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
+    """Read original components without creating, following redirects or guessing aliases."""
+    original = path.absolute()
+    current = Path(original.anchor)
+    first = (current, _directory_component_identity(current))
+    chain = [first]
+    visited = [first]
+    missing: list[str] = []
+    for part in original.parts[1:]:
+        if part == "..":
+            prefix = _ObservedArtifactRoot(current, tuple(chain), tuple(missing), tuple(visited))
+            if missing:
+                raise _UnverifiedRootAliasError(prefix)
+        current /= part
+        if missing:
+            missing.append(part)
+            continue
+        try:
+            identity = _directory_component_identity(current)
+        except FileNotFoundError:
+            if part == "..":
+                raise _UnverifiedRootAliasError(prefix) from None
+            missing.append(part)
+            continue
+        visited.append((current, identity))
+        if part == "..":
+            if len(chain) > 1:
+                chain.pop()
+            if chain[-1][1] != identity:
+                raise _UnverifiedRootAliasError(prefix)
+        else:
+            chain.append((current, identity))
+    return _ObservedArtifactRoot(original, tuple(chain), tuple(missing), tuple(visited))
+
+
+def _verify_root_extension(
+    before: _ObservedArtifactRoot,
+    after: _ObservedArtifactRoot,
+    *,
+    created: frozenset[tuple[int, int]] | None = None,
+) -> None:
+    # Only the mandatory target preparation may explain newly observed
+    # components. A changed existing identity is never a creation.
+    if (
+        before.original != after.original
+        or after.visited[: len(before.visited)] != before.visited
+        or after.chain[: len(before.chain)] != before.chain
+        or tuple(path.name for path, _ in after.chain[len(before.chain) :]) + after.missing
+        != before.missing
+        or (
+            created is not None
+            and any(identity not in created for _, identity in after.visited[len(before.visited) :])
+        )
+    ):
+        raise OSError("Artifact root observation changed.")
+
+
 def _inspect_artifact_directory(
     path: Path, *, allow_missing: bool = False
 ) -> tuple[int, int] | None:
     """Inspect components without resolving filesystem redirects."""
     for component in (*reversed(path.parents), path):
         try:
-            info = component.lstat()
+            info = _inspect_directory_component(component)
         except FileNotFoundError:
             if allow_missing:
                 continue
             raise
-        if _is_redirect(info) or not stat.S_ISDIR(info.st_mode):
-            raise OSError("Unsafe artifact directory.")
         if component == path:
             return _artifact_identity(info)
     return None

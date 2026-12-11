@@ -314,3 +314,204 @@ def test_structural_projection_failure_does_not_publish_unverified_counts(
     ]
     assert "private-projection-canary" not in repr(result.to_dict())
     assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+
+
+def _configure_output_roots(
+    project: Path, *, target: str, report: str, requirement: str, terminal: bool = False
+) -> None:
+    config = project / "recon_project.yml"
+    contents = (
+        config.read_text(encoding="utf-8")
+        .replace("target-path: target", f"target-path: {target}")
+        .replace("report-path: reports", f"report-path: {report}")
+    )
+    contents += (
+        "evidence: {mode: terminal_only}\n"
+        if terminal
+        else f"evidence: {{report: {requirement}}}\n"
+    )
+    config.write_text(contents, encoding="utf-8")
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+def test_service_known_foreign_report_bundle_blocks_target_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requirement: str
+) -> None:
+    write_project(tmp_path)
+    target = "reports/evidence/run-" + "a" * 32 + "/target"
+    _configure_output_roots(tmp_path, target=target, report="reports", requirement=requirement)
+    previous = tmp_path / target / "run_results.json"
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b"previous")
+    called = []
+
+    def load(*args, **kwargs):
+        called.append(True)
+        return None
+
+    monkeypatch.setattr(CompiledCheckLoader, "load", load)
+    result = RunService(start_path=tmp_path).execute()
+    assert not called
+    assert previous.read_bytes() == b"previous"
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED"]
+    assert "not written" in (result.message or "")
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("kind", ("foreign_bundle", "file", "missing_alias"))
+def test_service_report_preflight_fault_retained_without_stopping_execution(
+    tmp_path: Path, requirement: str, kind: str
+) -> None:
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    report = {
+        "foreign_bundle": "target/evidence/run-" + "b" * 32,
+        "file": "reports",
+        "missing_alias": "absent/../reports",
+    }[kind]
+    if kind == "foreign_bundle":
+        (tmp_path / report).mkdir(parents=True)
+        (tmp_path / report / "keep.html").write_bytes(b"previous")
+    elif kind == "file":
+        (tmp_path / report).write_bytes(b"previous")
+    _configure_output_roots(tmp_path, target="target", report=report, requirement=requirement)
+    previous = tmp_path / "target" / "run_results.json"
+    previous.write_bytes(b"previous")
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+    assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+    assert outcome.scope_facts.complete is True
+    assert outcome.result_destination is not None
+    assert outcome.evidence_roots is not None
+    assert outcome.evidence_roots.report_failed
+    assert outcome.evidence_roots.report is None
+    assert not previous.exists()
+    assert str(tmp_path) not in repr(outcome.evidence_roots)
+    if kind == "foreign_bundle":
+        assert (tmp_path / report / "keep.html").read_bytes() == b"previous"
+    elif kind == "file":
+        assert (tmp_path / report).read_bytes() == b"previous"
+    else:
+        assert not (tmp_path / "absent").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("mode", ("disabled", "terminal_only", "execution_only"))
+def test_service_disabled_output_roles_not_inspected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from recon_core.artifacts import _evidence_publication as owner
+
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    report = "private-report"
+    _configure_output_roots(
+        tmp_path,
+        target="target",
+        report=report,
+        requirement="disabled" if mode == "disabled" else "optional",
+        terminal=mode == "terminal_only",
+    )
+    original = owner._observe_artifact_root
+    observed = []
+
+    def observe(path):
+        observed.append(path)
+        assert path != tmp_path / report
+        return original(path)
+
+    monkeypatch.setattr(owner, "_observe_artifact_root", observe)
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=mode != "execution_only"
+    )
+    assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+    if mode == "disabled":
+        assert outcome.evidence_roots is not None
+        assert not outcome.evidence_roots.report_failed
+        assert observed
+    else:
+        assert not observed
+        assert outcome.evidence_roots is None
+        assert outcome.result_destination is None
+    assert not (tmp_path / report).exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("change", ("target", "report"))
+def test_service_revalidates_observed_roots_before_old_snapshot_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from recon_core.artifacts import _evidence_publication as owner
+
+    write_project(tmp_path)
+    write_compiled_checks(tmp_path)
+    write_compiled_contract(tmp_path)
+    report = tmp_path / "reports"
+    report.mkdir()
+    _configure_output_roots(tmp_path, target="target", report="reports", requirement="optional")
+    target = tmp_path / "target"
+    (target / "run_results.json").write_bytes(b"previous")
+    original = owner._preflight_evidence_roots
+    changed = False
+
+    def preflight(target_path, report_path):
+        nonlocal changed
+        plan = original(target_path, report_path)
+        if not changed:
+            changed = True
+            root = target if change == "target" else report
+            root.rename(tmp_path / "moved")
+            root.mkdir()
+            if change == "target":
+                (root / "run_results.json").write_bytes(b"replacement")
+        return plan
+
+    monkeypatch.setattr(owner, "_preflight_evidence_roots", preflight)
+    outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
+        publication_required=True
+    )
+    assert changed
+    if change == "target":
+        assert outcome.result_destination is None
+        assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+        assert (target / "run_results.json").read_bytes() == b"replacement"
+        assert (tmp_path / "moved" / "run_results.json").read_bytes() == b"previous"
+    else:
+        assert outcome.result_destination is not None
+        assert outcome.evidence_roots.report_failed
+        assert outcome.scope_facts.complete is True
+        assert outcome.service_result.exit_category is ExitCategory.SUCCESS
+        assert not (target / "run_results.json").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_service_target_change_at_writer_entry_preserves_replacement_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recon_core.artifacts import _evidence_publication as owner
+
+    write_project(tmp_path)
+    target = tmp_path / "target"
+    target.mkdir()
+    previous = target / "run_results.json"
+    previous.write_bytes(b"previous")
+    original = owner._prepare_result_destination
+
+    def prepare(*args, **kwargs):
+        target.rename(tmp_path / "moved")
+        target.mkdir()
+        previous.write_bytes(b"replacement")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, "_prepare_result_destination", prepare)
+    outcome = RunService(start_path=tmp_path)._execute_invocation(publication_required=True)
+    assert outcome.result_destination is None
+    assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert previous.read_bytes() == b"replacement"
+    assert (tmp_path / "moved" / "run_results.json").read_bytes() == b"previous"

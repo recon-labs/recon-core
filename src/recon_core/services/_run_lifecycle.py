@@ -7,6 +7,7 @@ from pathlib import Path
 from recon_core._run_control import _RunControl, _StopCause
 from recon_core.adapters._project_binding import _NativeResourceFacts
 from recon_core.artifacts import LoadedCompiledChecksArtifact
+from recon_core.artifacts._evidence_publication import _EvidenceRootPlan
 from recon_core.artifacts.run_result_writer import _ResultDestination
 from recon_core.check_engine.models import (
     CheckReason,
@@ -301,6 +302,7 @@ class _InvocationOutcome:
     evidence: _SealedEvidence | None = field(default=None, repr=False)
     evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
     configured_report_root: Path | None = field(default=None, repr=False)
+    evidence_roots: _EvidenceRootPlan | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)
@@ -321,6 +323,7 @@ class _RunInvocation:
     result_destination: _ResultDestination | None = field(default=None, repr=False)
     evidence_policy: _EvidencePolicy | None = field(default=None, repr=False)
     configured_report_root: Path | None = field(default=None, repr=False)
+    evidence_roots: _EvidenceRootPlan | None = field(default=None, repr=False)
     evidence_owner: _EvidenceHandoff | None = field(default=None, repr=False)
 
     def observe_stop(self) -> _StopCause | None:
@@ -400,6 +403,7 @@ class _RunInvocation:
             evidence=evidence,
             evidence_policy=self.evidence_policy,
             configured_report_root=self.configured_report_root,
+            evidence_roots=self.evidence_roots,
         )
 
 

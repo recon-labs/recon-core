@@ -2807,3 +2807,135 @@ known mutual reserved namespace conflicts before mandatory target mutation,
 independent optional report faults, benign nested roots and no disabled
 destination inspection. Test-first against actual filesystem fixtures and
 existing v1 target behavior. B15-B18 and B4 remain pending.
+
+## B3 B14 read-only destination observation checkpoint - 2026-12-11
+
+B14 is in progress, not accepted. Isolated audit branch
+`audit/m9-2-b14-roots-20261211` starts at integrated B12/B13 feature
+baseline b6f3b43b1056f5b15535fcb551496892cd1ecbf4. Feature head unchanged.
+First test commit ff9d249b5bd82e73865272e16b647e98c458937a:
+[RED run 48736678740](https://github.com/recon-labs/recon-core/actions/runs/48736678740),
+job 149818728034: 25 intended missing-preflight failures, 26 existing
+tests passed, one Windows junction skip on Linux.
+Initial implementation e887e58cda8f6a7aab0b741b959b24c3c21adb7e and
+cff75feec1a74349579821db01c7d59063164f09:
+run 48736845982, 51 passed, one Windows skip, formatting/lint corrections
+required. Actual original path components observed without mutation;
+verified parent traversal, existing actual directory identities, planned
+missing suffix, traversed ancestor revalidation, reserved bundle and
+JSON-leaf conflicts in both roles. Ordinary nested and shared roots
+supported, disabled report root never supplied or inspected.
+
+Review found two functional gaps: unknown parent traversal could hide
+an already known reserved report bundle prefix, and differently cased
+missing configured components could authorize an unproved optional
+relationship. Test-first a4fad22fa1f5b65eb45d1006baf81fe1bb160d82:
+[RED run 48736933714](https://github.com/recon-labs/recon-core/actions/runs/48736933714),
+job 149819541617: two intended failures, 53 passed, one skip.
+Corrections c2170c890cd084975b73be4d9c020925ff8a7d22 and
+d02b37af3e891855fcafccb7ecfd0e9d744f9904 preserve the actual known
+prefix and distinguish unverified case relationships from identity.
+Unverified ordinary target alias does not impose new mandatory target
+policy; existing v1 writer remains authority where no conflict proved.
+Factored component inspection preserves old v1 final identity checks.
+Case comparison on missing configured components is only conservative
+uncertainty handling, never proof of shared roots.
+Run 48737090241: 55 passed, one skip, formatting correction needed.
+Broader run 48737274024: 448 passed, one skip, format/mypy/capture/advisory
+passed, lint exception naming required correction. Renamed private
+exception in 72efc1c723a46da332dfeebf82e494883d4435d4 and
+3ac0794f686f4e227ab882a0a95f37822adc4255.
+
+Pinned checkpoint 3ac0794f686f4e227ab882a0a95f37822adc4255:
+[GREEN run 48737401005](https://github.com/recon-labs/recon-core/actions/runs/48737401005),
+job 149821081775: 448 passed, 1 skipped (Windows junction), 2.98s;
+three changed Python files formatted, lint clean, mypy 131 source
+files clean, regression capture validation and 73 capture-script tests
+passed, changed-path advisory clear. 29 new cases in 11 concrete
+anchors added to existing local-evidence-receipt-and-namespace-lifecycle
+capture. Prior 567 references retained (578 total), no gate disposition
+change. Temporary workflow removed at cd695fd0ee0438e7c821b82062b32d554f3c599b;
+comparison with tested candidate confirms workflow-only removal.
+No production service or existing v1 writer change, no HTML design
+change, no permission-management scope. Local checkout unavailable;
+approved remote CI fallback.
+
+Remaining B14: actual enabled evidence-parent and exclusive invocation
+namespace planning, complete eligible batch validation before first
+file, shared actual-root bundle ownership, canonical generated case
+collisions, hardlinks/redirects/actual junction and identity changes,
+revalidation across mandatory target preparation, service preflight
+handoff before old snapshot invalidation (independent report faults).
+Root observations are read-only and revalidated before mutation;
+post-mkdir identity transition and writer ownership remain to implement.
+Check missing-case relation behavior against actual supported filesystem
+semantics during required platform tests. No claim of complete B14,
+cumulative acceptance, or hostile-race guarantee. B15-B18 and B4
+remain mandatory. Do not integrate partial B14 into feature branch.
+Split Decision: Follow Existing Split. Anti-pattern check: clear within
+reviewed read-only scope; existing path guard and artifact owner reused.
+Review-fix: two functional findings and formatting/lint findings corrected
+and revalidated; remaining B14 cumulative review pending. No new material
+decision, main merge, PR, tag or release.
+
+## B3 B14 invocation namespace and batch preflight checkpoint - 2026-12-11
+
+Continued isolated B14 branch from a207d05d82b0458b140f1ef5c8c6439440d8edb9;
+feature baseline b6f3b43b1056f5b15535fcb551496892cd1ecbf4 remains unchanged.
+Test-first commit f638f9665d82096ab574779bf86d69bb9ad44818:
+[RED run 48738203322](https://github.com/recon-labs/recon-core/actions/runs/48738203322),
+job 149823724837: 26 intended missing-batch-preflight failures,
+55 existing filesystem tests passed, one Windows junction skip on Linux.
+Initial implementation 6e0c101f363c62e7ed92d7c81d3d15bfe1caeae9:
+run 48738365592, 81 passed, one skip, formatting correction required.
+
+Read-only namespace plans reuse the pure retained CSV batch validator,
+actual original-component root observations, and generated reserved-name
+case-collision guard. Mandatory target preparation precedes namespace
+preflight; root observations are checked against the prepared destination.
+Same proven root shares a namespace; independent valid groups survive
+another group's collision. Reject existing invocation directories or
+files regardless of contents, parent collisions, redirects and malformed
+late/duplicate/reordered/foreign CSV candidates. Malformed batch is
+reported separately from actual file-preflight failure, and no empty
+CSV namespace planned. No directory creation, adoption, receipt, stage,
+or evidence output file write occurs in this slice.
+
+Fresh review found two defects: earlier namespace could become stale
+during later namespace inspection, and an originally unverified target
+alias could permit an unrelated prepared target. Test-first review
+commit 99587cb8b86ea6261ae4d885a5b214252752f5fc:
+[RED run 48738507729](https://github.com/recon-labs/recon-core/actions/runs/48738507729),
+job 149824710692, two intended failures, 82 passed, one skip.
+Correction 9563a986d30efbc00d17d416a3085c2cdc85a65d binds the original
+target path even in the v1 fallback case, and completes all namespace
+checks and final revalidation before handoff. Run 48738600325:
+84 passed, one skip; formatting and mypy passed, one nested-if lint
+finding. Lint corrected at 373232390a5ee9bd263184d0eb3c256c91396282.
+
+Pinned checkpoint 373232390a5ee9bd263184d0eb3c256c91396282:
+[GREEN run 48738704321](https://github.com/recon-labs/recon-core/actions/runs/48738704321),
+job 149825346059: 477 passed, one skipped (Windows junction on Ubuntu),
+2.95s across artifact, HTML and service projection/publication regressions.
+Three Python files formatted, lint clean, mypy 131 source files clean,
+regression capture validation and all 73 capture tests passed, advisory
+clear. 29 new cases, eight new marked anchors in existing artifact
+capture; prior 578 references preserved, 586 total, no gate changes.
+Temporary workflow removed at c82b9be12ad405ee16cc48462e3a02cac91cea6a;
+comparison with tested candidate confirms workflow-only removal.
+
+Remaining B14 before acceptance: service preflight handoff and independent
+report fault retention before mandatory snapshot invalidation, check
+target/observed prefix changes across the actual preparation boundary,
+and review actual directory ownership transition and shared-parent/nested
+creation ordering with the approved writer lifecycle. Read-only plans
+are not ownership; later exclusive mkdir and stage/commit proof remain
+mandatory. Validate actual platform junction and alias behavior in B4.
+No public v2 or live evidence writing, no feature integration of partial
+B14, approved HTML and existing v1 writer/service unchanged. No new
+permission policy or material design decision. Local checkout unavailable;
+approved remote CI fallback. Split Decision: Follow Existing Split.
+Anti-pattern check: clear within validated read-only batch scope,
+reuse path/CSV/receipt owners. Review-fix: two reproduced handoff defects
+and formatting/lint findings corrected and revalidated; B14 cumulative
+acceptance pending. No main merge, PR, tag or release.

@@ -385,3 +385,88 @@ def test_publication_requires_open_handle_identity(
     assert not destination.final_path.exists()
     assert foreign.read_text(encoding="utf-8") == "keep"
     assert len(list(target.glob(".run_results.*.tmp"))) == 1
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_observed_target_rejects_ancestor_replacement_before_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    paths = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "parent"
+    target = parent / "target"
+    target.mkdir(parents=True)
+    final = target / "run_results.json"
+    final.write_bytes(b"previous")
+    observed = paths._observe_artifact_root(target)
+    original = writer._inspect_artifact_directory
+    changed = False
+
+    def inspect(path, *, allow_missing=False):
+        nonlocal changed
+        identity = original(path, allow_missing=allow_missing)
+        if allow_missing and not changed:
+            changed = True
+            parent.rename(root / "moved")
+            parent.mkdir()
+            (root / "moved" / "target").rename(target)
+        return identity
+
+    monkeypatch.setattr(writer, "_inspect_artifact_directory", inspect)
+    with pytest.raises(OSError, match="observation changed"):
+        writer._prepare_result_destination(target, observed=observed)
+    assert changed
+    assert final.read_bytes() == b"previous"
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_observed_target_rejects_changed_ancestor_after_mkdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    paths = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "parent"
+    parent.mkdir()
+    target = parent / "target"
+    observed = paths._observe_artifact_root(target)
+    original = Path.mkdir
+    changed = False
+
+    def mkdir(path, *args, **kwargs):
+        nonlocal changed
+        original(path, *args, **kwargs)
+        if path == target and not changed:
+            changed = True
+            parent.rename(root / "moved")
+            original(parent)
+            original(target)
+            (target / "run_results.json").write_bytes(b"foreign")
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    with pytest.raises(OSError, match="observation changed"):
+        writer._prepare_result_destination(target, observed=observed)
+    assert changed
+    assert (target / "run_results.json").read_bytes() == b"foreign"
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_observed_target_creation_retains_ancestor_identity_for_publication(tmp_path: Path) -> None:
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    paths = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "parent"
+    target = parent / "target"
+    destination = writer._prepare_result_destination(
+        target, observed=paths._observe_artifact_root(target)
+    )
+    writer._publish_result(destination, {"current": True})
+    final = target / "run_results.json"
+    assert json.loads(final.read_bytes()) == {"current": True}
+    parent.rename(root / "moved")
+    parent.mkdir()
+    (root / "moved" / "target").rename(target)
+    with pytest.raises(writer._ResultPublicationError):
+        writer._publish_result(destination, {"foreign": True})
+    assert json.loads(final.read_bytes()) == {"current": True}

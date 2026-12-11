@@ -46,8 +46,8 @@ from recon_core.artifacts import (
     LoadedCompiledChecksArtifact,
     LoadedCompiledContractArtifact,
 )
+from recon_core.artifacts._evidence_publication import _prepare_local_evidence_destination
 from recon_core.artifacts.compiled_contract_loader import _ToleranceReferenceState
-from recon_core.artifacts.run_result_writer import _prepare_result_destination
 from recon_core.check_engine import (
     CHECK_ENGINE_INTERNAL_ERROR,
     CheckEngine,
@@ -266,8 +266,10 @@ class RunService:
         ):
             invocation.stage = _RunStage.RESULT_PUBLICATION_PREFLIGHT
             try:
-                invocation.result_destination = _prepare_result_destination(
-                    context.paths.target_path
+                invocation.result_destination, invocation.evidence_roots = (
+                    _prepare_local_evidence_destination(
+                        context.paths.target_path, invocation.configured_report_root
+                    )
                 )
             except (OSError, ValueError):
                 return _publication_preflight_failure_result()

@@ -3,14 +3,17 @@
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _inspect_regular_artifact,
+    _observe_artifact_root,
+    _ObservedArtifactRoot,
     _regular_artifact_identity,
+    _verify_root_extension,
 )
 
 _RUN_RESULTS_FILENAME: Final = "run_results.json"
@@ -20,25 +23,42 @@ _RUN_RESULTS_FILENAME: Final = "run_results.json"
 class _ResultDestination:
     directory: Path
     identity: tuple[int, int]
+    observed: _ObservedArtifactRoot | None = field(default=None, repr=False)
 
     @property
     def final_path(self) -> Path:
         return self.directory / _RUN_RESULTS_FILENAME
 
     def verify(self) -> None:
+        if self.observed is not None:
+            self.observed.verify()
         if _inspect_artifact_directory(self.directory) != self.identity:
             raise OSError("Result destination identity changed.")
 
 
-def _prepare_result_destination(target_path: Path) -> _ResultDestination:
+def _prepare_result_destination(
+    target_path: Path, *, observed: _ObservedArtifactRoot | None = None
+) -> _ResultDestination:
     """Verify the configured target and invalidate only the reserved old result."""
     directory = target_path.absolute()
+    if observed is not None:
+        if str(observed.original) != str(directory):
+            raise OSError("Result destination observation does not match configured target.")
+        observed.verify()
     previous_identity = _inspect_artifact_directory(directory, allow_missing=True)
+    if observed is not None:
+        observed.verify()
     directory.mkdir(parents=True, exist_ok=True)
     identity = _inspect_artifact_directory(directory)
     if identity is None or (previous_identity is not None and identity != previous_identity):
         raise OSError("Result destination identity unavailable or changed.")
-    destination = _ResultDestination(directory, identity)
+    if observed is not None:
+        prepared = _observe_artifact_root(directory)
+        _verify_root_extension(observed, prepared)
+        if prepared.missing or prepared.chain[-1][1] != identity:
+            raise OSError("Result destination observation changed.")
+        observed = prepared
+    destination = _ResultDestination(directory, identity, observed)
     original = _inspect_regular_artifact(destination.final_path)
     destination.verify()
     if original is None:
