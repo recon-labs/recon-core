@@ -447,9 +447,7 @@ def _claim_namespace(
     if parent.missing:
         if parent.missing != ("evidence",):
             raise _unsafe_destination()
-        identity = _create_output_directory(
-            parent.original, parent_identity=root.chain[-1][1]
-        )
+        identity = _create_output_directory(parent.original, parent_identity=root.chain[-1][1])
         created.add(identity)
     plan = _refresh_namespace(plan, created)
     directory_identity = _create_output_directory(
