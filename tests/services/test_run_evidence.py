@@ -12,13 +12,13 @@ from recon_core.services import RunService
 from recon_core.services._run_lifecycle import _InvocationOutcome, _RunInvocation
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
+    _aggregate_check_payload,
     _duckdb_module,
     _key_safety_payload_for,
     _write_duckdb_key_safety_tables,
     write_duckdb_key_safety_run_inputs,
     write_duckdb_row_count_run_inputs,
 )
-from tests.services.test_evidence_acquisition import _aggregate
 
 _FAMILIES = (
     "row_count_diff",
@@ -89,7 +89,7 @@ def _native_project(root, family, failing):
             target_column_definitions=columns,
         )
         write_duckdb_key_safety_run_inputs(
-            root, database, checks=[_aggregate(grouped=family == "grouped_aggregate_diff")]
+            root, database, checks=[_aggregate_check_payload(grouped=family == "grouped_aggregate_diff")]
         )
         return database
     source, target = _native_rows(family, failing)

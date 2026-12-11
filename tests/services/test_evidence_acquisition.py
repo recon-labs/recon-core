@@ -1,4 +1,4 @@
-"""Invocation-owned evidence retention, without public artifact changes."""
+"""Invocation-owned evidence retention and public publication conformance."""
 
 import csv
 import io
@@ -54,6 +54,7 @@ from recon_core.services._run_result_projection import (
 )
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
+    _aggregate_check_payload,
     _all_key_safety_checks,
     _compiled_check_payload,
     _duckdb_module,
@@ -65,33 +66,6 @@ from tests.services._run_service_fixtures import (
     write_compiled_contract,
     write_duckdb_key_safety_run_inputs,
 )
-
-
-def _aggregate(*, grouped: bool) -> dict[str, object]:
-    groups = ["customer_id", "month"] if grouped else []
-    kind = "grouped_aggregate_diff" if grouped else "sum_diff"
-    operation = "grouped_aggregate" if grouped else "aggregate"
-    operations: list[dict[str, object]] = [
-        {"type": operation, "side": side, "aggregate": "sum", "column": "revenue"}
-        for side in ("source", "target")
-    ]
-    if grouped:
-        for item in operations:
-            item["group_by"] = groups
-    operations.append({"type": "compare_grouped_aggregates" if grouped else "compare_aggregates"})
-    check = _compiled_check_payload(
-        check_id=f"check.ecommerce_recon.customer_revenue.{kind}",
-        name=kind,
-        check_type=kind,
-        operations=operations,
-        required_capabilities=[operation],
-        metric={"type": "sum", "column": "revenue", "group_by": groups},
-    )
-    requirements = check["requirements"]
-    assert isinstance(requirements, dict)
-    requirements["required_columns"] = ["revenue", *groups]
-    requirements["required_metrics"] = [kind]
-    return check
 
 
 @pytest.fixture
@@ -118,8 +92,8 @@ def project(tmp_path: Path) -> Path:
         checks=[
             _compiled_check_payload(operations=row_count_plan()),
             *_all_key_safety_checks(keys=("customer_id", "month")),
-            _aggregate(grouped=False),
-            _aggregate(grouped=True),
+            _aggregate_check_payload(grouped=False),
+            _aggregate_check_payload(grouped=True),
         ],
     )
     return tmp_path
@@ -769,9 +743,9 @@ def test_active_evidence_call_and_grouped_faults(
             project,
             checks=[
                 _compiled_check_payload(operations=row_count_plan()),
-                _aggregate(grouped=True),
+                _aggregate_check_payload(grouped=True),
                 *_all_key_safety_checks(keys=("customer_id", "month")),
-                _aggregate(grouped=False),
+                _aggregate_check_payload(grouped=False),
             ],
         )
     service = RunService(start_path=project)
@@ -1152,8 +1126,8 @@ def test_evidence_actual_managed_memory_pressure(
         database,
         checks=[
             _compiled_check_payload(operations=row_count_plan()),
-            _aggregate(grouped=True),
-            _aggregate(grouped=False),
+            _aggregate_check_payload(grouped=True),
+            _aggregate_check_payload(grouped=False),
         ],
     )
     scratch = tmp_path / "scratch"
@@ -1525,8 +1499,8 @@ def test_final_scope_or_result_identity_rejects_private_evidence(
             checks=[
                 _compiled_check_payload(operations=row_count_plan()),
                 *_all_key_safety_checks(keys=("customer_id", "month")),
-                _aggregate(grouped=False),
-                _aggregate(grouped=True),
+                _aggregate_check_payload(grouped=False),
+                _aggregate_check_payload(grouped=True),
                 blocked,
             ],
         )
@@ -1674,7 +1648,9 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         observed.clear()
         result = service.execute()
         expected = (
-            ExitCategory.RUNTIME_ERROR if detail_policy == "required" else ExitCategory.CHECK_FAILURE
+            ExitCategory.RUNTIME_ERROR
+            if detail_policy == "required"
+            else ExitCategory.CHECK_FAILURE
         )
         assert result.exit_category is expected
         assert observed == ["duplicate_source_keys"]
@@ -2257,7 +2233,7 @@ def test_report_uses_confirmed_execution_metadata(
 def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
     project: Path, null_only: bool
 ) -> None:
-    scalar, grouped = _aggregate(grouped=False), _aggregate(grouped=True)
+    scalar, grouped = _aggregate_check_payload(grouped=False), _aggregate_check_payload(grouped=True)
     for check in (scalar, grouped):
         check["tolerance"] = {"type": "absolute", "value": 0}
     write_compiled_checks(project, checks=[scalar, grouped])

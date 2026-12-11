@@ -1139,7 +1139,7 @@ def _prepare_report_view(
 
     The caller supplies finalized evidence facts, not retained values. The
     publication owner must establish and revalidate actual receipts before
-    supplying written facts. No public writer calls this seam yet.
+    supplying written facts. The finalizer uses this view before committing JSON.
     """
     _validate_invocation_metadata(outcome, outcome.finished_at)
     _require_snapshot(_matches_snapshot_type(scope, _ScopeProjection, {}))

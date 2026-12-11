@@ -379,6 +379,32 @@ def _compiled_check_payload(
     }
 
 
+def _aggregate_check_payload(*, grouped: bool) -> dict[str, object]:
+    groups = ["customer_id", "month"] if grouped else []
+    kind = "grouped_aggregate_diff" if grouped else "sum_diff"
+    operation = "grouped_aggregate" if grouped else "aggregate"
+    operations: list[dict[str, object]] = [
+        {"type": operation, "side": side, "aggregate": "sum", "column": "revenue"}
+        for side in ("source", "target")
+    ]
+    if grouped:
+        for item in operations:
+            item["group_by"] = groups
+    operations.append({"type": "compare_grouped_aggregates" if grouped else "compare_aggregates"})
+    check = _compiled_check_payload(
+        check_id=f"check.ecommerce_recon.customer_revenue.{kind}",
+        name=kind,
+        check_type=kind,
+        operations=operations,
+        required_capabilities=[operation],
+        metric={"type": "sum", "column": "revenue", "group_by": groups},
+    )
+    requirements = check["requirements"]
+    assert isinstance(requirements, dict)
+    requirements["required_columns"] = ["revenue", *groups]
+    requirements["required_metrics"] = [kind]
+    return check
+
 def _compiled_contract_payload(
     *,
     contract_name: str,
