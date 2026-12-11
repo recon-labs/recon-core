@@ -10,7 +10,6 @@ import pytest
 from click.testing import CliRunner
 
 import recon_core.services._run_publication as publication
-
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.cli.main import main
 from recon_core.services import RunService
@@ -19,9 +18,11 @@ from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _aggregate_check_payload,
+    _compiled_check_payload,
     _duckdb_module,
     _key_safety_payload_for,
     _write_duckdb_key_safety_tables,
+    row_count_plan,
     write_compiled_checks,
     write_duckdb_key_safety_run_inputs,
     write_duckdb_row_count_run_inputs,
@@ -494,4 +495,204 @@ def test_command_precedence_and_publication_diagnostics(
         assert database.read_bytes() == before
     for surface in (cli.output, json.dumps(snapshot), repr(result.to_dict())):
         assert "private-publication-canary" not in surface
+        assert str(root) not in surface
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("detail_policy", ("optional", "required"))
+@pytest.mark.parametrize("report_policy", ("optional", "required"))
+@pytest.mark.parametrize(
+    "fault",
+    ("csv", "combined", "json", "combined_json", "json_stage", "rollback_csv"),
+)
+def test_json_last_commit_and_evidence_failures(
+    tmp_path, monkeypatch, detail_policy, report_policy, fault
+):
+    root = tmp_path.resolve()
+    database = _native_project(root, "missing_keys", True)
+    write_compiled_checks(
+        root,
+        checks=[
+            _compiled_check_payload(operations=row_count_plan()),
+            _key_safety_payload_for("missing_keys"),
+        ],
+    )
+    config = root / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + f"evidence: {{failure-details: {detail_policy}, report: {report_policy}}}\n",
+        encoding="utf-8",
+    )
+    target = root / "target"
+    reports = root / "reports"
+    prior = (
+        target / "evidence" / ("run-" + "f" * 32) / "check-1.csv",
+        reports / "evidence" / ("run-" + "f" * 32) / "report.html",
+    )
+    for path in prior:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"previous")
+    final = target / "run_results.json"
+    final.write_bytes(b"previous-snapshot")
+    before = database.read_bytes()
+    fail_csv = fault in ("csv", "combined", "combined_json")
+    fail_report = fault in ("combined", "combined_json")
+    fail_json = fault in ("json", "combined_json", "json_stage", "rollback_csv")
+    actual = []
+    staged = []
+    outcomes = []
+    original_replace = os.replace
+    original_unlink = Path.unlink
+    original_invoke = RunService._execute_invocation
+
+    def invoke(service, **kwargs):
+        outcome = original_invoke(service, **kwargs)
+        outcomes.append(outcome)
+        return outcome
+
+    def commit(stage, destination):
+        assert stage.parent == destination.parent
+        actual.append(destination.name)
+        if destination.name == "check-2.csv" and fail_csv:
+            raise OSError("private-combined-canary")
+        if destination.name == "report.html" and fail_report:
+            raise OSError("private-combined-canary")
+        if destination == final:
+            candidate = json.loads(stage.read_bytes())
+            staged.append(candidate)
+            run_id = candidate["invocation_id"]
+            assert (target / "evidence" / run_id / "check-1.csv").is_file()
+            assert (target / "evidence" / run_id / "check-2.csv").is_file() is not fail_csv
+            assert (reports / "evidence" / run_id / "report.html").is_file() is not fail_report
+            if fail_json:
+                raise OSError("private-combined-canary")
+        return original_replace(stage, destination)
+
+    def unlink(path, *args, **kwargs):
+        if fault == "json_stage" and path.name.startswith(".run_results.json."):
+            raise PermissionError("private-combined-canary")
+        if fault == "rollback_csv" and path.name == "check-1.csv":
+            assert path not in prior
+            raise PermissionError("private-combined-canary")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(RunService, "_execute_invocation", invoke)
+    monkeypatch.setattr(os, "replace", commit)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    service = RunService(start_path=root)
+    result = service.execute()
+    assert len(outcomes) == len(staged) == 1
+    outcome = outcomes[0]
+    candidate = staged[0]
+    assert actual == ["check-1.csv", "check-2.csv", "report.html", "run_results.json"]
+    assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["summary"]["fail"] == 2
+    assert candidate["scope"]["executed_check_count"] == 2
+    primary = _prepare_run_envelope(outcome, generated_at=candidate["generated_at"])
+    for key, value in primary.items():
+        if key not in ("artifact_version", "artifact_refs", "contract_results"):
+            assert candidate[key] == value, key
+    checks = candidate["contract_results"][0]["check_results"]
+    assert [check["evidence"]["status"] for check in checks] == [
+        "written",
+        "failed" if fail_csv else "written",
+    ]
+    assert candidate["evidence"]["report_status"] == ("failed" if fail_report else "written")
+
+    def diagnostic(code, severity, message, hint, resource_type, resource_name=None):
+        return {
+            "code": code,
+            "severity": severity,
+            "message": message,
+            "resource_type": resource_type,
+            "resource_name": resource_name,
+            "path": None,
+            "line": None,
+            "column": None,
+            "hint": hint,
+        }
+
+    csv_severity = "error" if detail_policy == "required" else "warning"
+    report_severity = "error" if report_policy == "required" else "warning"
+    expected = []
+    if fail_csv:
+        expected.append(
+            diagnostic(
+                "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED",
+                csv_severity,
+                "Failure detail publication failed.",
+                "Inspect the configured target, evidence destination and available storage locally.",
+                "failure_details",
+                "check-2",
+            )
+        )
+    if fail_report:
+        expected.append(
+            diagnostic(
+                "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+                report_severity,
+                "Report publication failed.",
+                "Inspect the configured report destination and available storage locally.",
+                "html_report",
+            )
+        )
+    assert candidate["command"]["diagnostics"] == expected
+    assert candidate["command"]["exit_code"] == (
+        3 if any(item["severity"] == "error" for item in expected) else 1
+    )
+    if fault == "rollback_csv":
+        expected.append(
+            diagnostic(
+                "RC_EVIDENCE_CLEANUP_UNCERTAIN",
+                csv_severity,
+                "Evidence file cleanup could not be confirmed.",
+                "Inspect the configured evidence destination locally; do not remove unverified files.",
+                "failure_details",
+                "check-1",
+            )
+        )
+    if fail_json:
+        expected.append(
+            diagnostic(
+                "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED",
+                "error",
+                "Required run result publication failed.",
+                "Inspect the configured target and available storage locally.",
+                "run_results",
+            )
+        )
+    if fault == "json_stage":
+        expected.append(
+            diagnostic(
+                "RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN",
+                "error",
+                "Temporary result file cleanup could not be confirmed.",
+                "Inspect temporary files locally; do not remove unverified files.",
+                "run_results",
+            )
+        )
+    assert result.to_dict()["diagnostics"] == candidate["diagnostics"] + expected
+    expected_code = 3 if fail_json else candidate["command"]["exit_code"]
+    assert result.to_dict()["exit_code"] == expected_code
+    run_id = candidate["invocation_id"]
+    first = target / "evidence" / run_id / "check-1.csv"
+    second = first.with_name("check-2.csv")
+    html = reports / "evidence" / run_id / "report.html"
+    assert first.is_file() is (not fail_json or fault == "rollback_csv")
+    assert second.is_file() is (not fail_json and not fail_csv)
+    assert html.is_file() is (not fail_json and not fail_report)
+    assert final.is_file() is not fail_json
+    if fail_json:
+        assert "Run result not written" in result.message
+    else:
+        assert json.loads(final.read_bytes()) == candidate
+        assert "run_results.json written" in result.message
+    assert "primary: check_failure" in result.message
+    assert len(list(target.rglob("*.tmp"))) == int(fault == "json_stage")
+    assert not list(reports.rglob("*.tmp"))
+    assert all(path.read_bytes() == b"previous" for path in prior)
+    assert database.read_bytes() == before
+    for surface in (json.dumps(candidate), repr(result.to_dict())):
+        assert "private-combined-canary" not in surface
         assert str(root) not in surface
