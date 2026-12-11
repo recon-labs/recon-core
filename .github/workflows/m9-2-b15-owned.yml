@@ -33,7 +33,17 @@ jobs:
         shell: bash
         run: |
           status=0
-          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
-          ruff check --fix --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff format --check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
           mypy src || status=1
           exit "$status"
+      - name: Cumulative affected suites
+        if: runner.os == 'Linux'
+        run: pytest -q tests/evidence tests/artifacts tests/services tests/cli
+      - name: Regression capture and advisory
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml docs/compatibility/regression-capture/index.yml src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py
