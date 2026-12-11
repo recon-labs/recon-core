@@ -376,18 +376,19 @@ def _finalize_run_publication(
         structural_scope = _prepare_structural_scope(outcome)
         if outcome.result_destination is not None:
             if artifact_version == 2:
-                evidence = _publish_local_evidence(outcome)
-                category = evidence.command.result.exit_category
-                diagnostics += evidence.command.result.diagnostics
+                facts = _publish_local_evidence(outcome)
+                evidence = facts
+                category = facts.command.result.exit_category
+                diagnostics += facts.command.result.diagnostics
                 candidate = _prepare_v2_run_envelope(
                     outcome,
                     generated_at=generated_at,
-                    details=evidence.details,
-                    report_status=evidence.report_status,
-                    csv_receipts=evidence.csv_receipts,
-                    report_receipt=evidence.report_receipt,
-                    failed_csv_refs=evidence.failed_csv_refs,
-                    command=evidence.command,
+                    details=facts.details,
+                    report_status=facts.report_status,
+                    csv_receipts=facts.csv_receipts,
+                    report_receipt=facts.report_receipt,
+                    failed_csv_refs=facts.failed_csv_refs,
+                    command=facts.command,
                 )
                 _publish_v2_result(
                     outcome.result_destination,
@@ -395,12 +396,12 @@ def _finalize_run_publication(
                     before_replace=lambda: _validate_v2_run_envelope(
                         candidate,
                         outcome=outcome,
-                        details=evidence.details,
-                        report_status=evidence.report_status,
-                        csv_receipts=evidence.csv_receipts,
-                        report_receipt=evidence.report_receipt,
-                        failed_csv_refs=evidence.failed_csv_refs,
-                        command=evidence.command,
+                        details=facts.details,
+                        report_status=facts.report_status,
+                        csv_receipts=facts.csv_receipts,
+                        report_receipt=facts.report_receipt,
+                        failed_csv_refs=facts.failed_csv_refs,
+                        command=facts.command,
                     ),
                 )
             else:
