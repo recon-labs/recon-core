@@ -43,7 +43,6 @@ def _valid_invocation(value: object) -> bool:
     return type(value) is str and re.fullmatch(r"run-[0-9a-f]{32}", value) is not None
 
 
-
 def _unsafe_destination() -> ValueError:
     return ValueError("Unsafe local evidence destination.")
 
@@ -74,22 +73,21 @@ def _reserved_bundle_suffix(suffix: tuple[str, ...] | None) -> bool:
     )
 
 
-def _preflight_evidence_roots(
-    target_path: Path, report_path: Path | None
-) -> _EvidenceRootPlan:
+def _preflight_evidence_roots(target_path: Path, report_path: Path | None) -> _EvidenceRootPlan:
     """Read-only configured-root relation proof, before mandatory JSON invalidation.
 
     A disabled report has no configured path here. A report-only conflict or
     unverified alias is an independent writer fault. An observed target inside
     a report's reserved bundle must not reach the existing target writer.
     """
+    target: _ObservedArtifactRoot | None
+    unverified: _ObservedArtifactRoot | None = None
     try:
         target = _observe_artifact_root(target_path)
-    except _UnverifiedRootAlias:
-        # The existing mandatory target lifecycle remains authoritative where
-        # no mutual conflict can be proved. Do not authorize optional output
-        # from a guessed relation.
-        return _EvidenceRootPlan(None, None, report_path is not None, False)
+    except _UnverifiedRootAlias as error:
+        # Preserve known conflicts even if the full target alias is unproved.
+        target = None
+        unverified = error.prefix
     except (OSError, ValueError):
         raise _unsafe_destination() from None
     if report_path is None:
@@ -98,12 +96,26 @@ def _preflight_evidence_roots(
         report = _observe_artifact_root(report_path)
     except (OSError, ValueError):
         return _EvidenceRootPlan(target, None, True, False)
-    if _reserved_bundle_suffix(target.suffix_under(report)):
+    if unverified is not None:
+        if _reserved_bundle_suffix(unverified.suffix_under(report)):
+            raise _unsafe_destination()
+        # No other mutual conflict can be proved. Preserve the existing
+        # mandatory target lifecycle without authorizing optional output.
+        return _EvidenceRootPlan(None, None, True, False)
+    assert target is not None
+    target_suffix = target.suffix_under(report)
+    if _reserved_bundle_suffix(target_suffix):
         raise _unsafe_destination()
     suffix = report.suffix_under(target)
     if _reserved_bundle_suffix(suffix) or (
         suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
     ):
+        return _EvidenceRootPlan(target, None, True, False)
+    if (
+        target_suffix is None and target.suffix_under(report, ambiguous_case=True) is not None
+    ) or (suffix is None and report.suffix_under(target, ambiguous_case=True) is not None):
+        # Missing configured components with different spellings cannot
+        # establish an actual alias. Fail only the unverified report writer.
         return _EvidenceRootPlan(target, None, True, False)
     return _EvidenceRootPlan(target, report, False, suffix == ())
 
