@@ -1793,7 +1793,9 @@ def test_json_last_finalizer_and_owned_rollback(tmp_path, monkeypatch, shared, f
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize("boundary", ("detail_handoff", "json_stage"))
 @pytest.mark.parametrize("shared", (False, True))
-def test_json_last_rejects_late_receipt_loss_and_rolls_back(tmp_path, monkeypatch, boundary, shared):
+def test_json_last_rejects_late_receipt_loss_and_rolls_back(
+    tmp_path, monkeypatch, boundary, shared
+):
     from recon_core.artifacts import _evidence_publication as owner
     from recon_core.artifacts import _output_stage
 
