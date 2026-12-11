@@ -160,13 +160,12 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
         if field not in ("evidence", "artifact_refs", "execution"):
             assert check[field] == value, field
     if family in ("sum_diff", "grouped_aggregate_diff"):
-        # Two type guards, one domain guard, one final comparison.
-        baseline_calls = 4
+        # Scalar: input-type guard, domain guard, final comparison.
+        # Grouped also has a group-key type guard.
+        baseline_calls = 3 if family == "sum_diff" else 4
         # Grouped M9.1 fusion adds bounded type metadata and projection
         # description reads, not a second comparison or post-seal query.
-        expected_calls = (
-            6 if details and family == "grouped_aggregate_diff" else baseline_calls
-        )
+        expected_calls = 6 if details and family == "grouped_aggregate_diff" else baseline_calls
     else:
         baseline_calls = 1
         expected_calls = 4 if details and failing and family != "row_count_diff" else 1
