@@ -27,7 +27,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev,duckdb]"
       - name: Native destination inheritance and exclusivity
-        run: pytest -q -rA tests/artifacts/test_evidence_publication.py -k "output_uses_destination_permissions or ordinary_output_creation"
+        run: pytest -q -rA tests/artifacts/test_evidence_publication.py -k "output_uses_destination_permissions or ordinary_output"
       - name: Formatting lint and types
         if: always() && runner.os == 'Linux'
         shell: bash
