@@ -759,9 +759,12 @@ def _publish_owned_csv_batch(
                 written = True
         # A shared report writer still needs its namespace. Only a CSV-only
         # bundle with no successful publication is eligible for empty cleanup.
-        if not written and namespace.report is None:
-            if not _discard_empty_owned_namespace(namespace):
-                uncertain.update(namespace.csv_refs)
+        if (
+            not written
+            and namespace.report is None
+            and not _discard_empty_owned_namespace(namespace)
+        ):
+            uncertain.update(namespace.csv_refs)
     return _CsvPublicationFacts(tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain)))
 
 
