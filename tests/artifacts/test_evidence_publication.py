@@ -1478,7 +1478,9 @@ def test_shared_namespace_creation_uncertainty_retains_both_roles(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("failure", ("one_shot", "persistent", "cleanup_denied", "identity_unknown"))
+@pytest.mark.parametrize(
+    "failure", ("one_shot", "persistent", "cleanup_denied", "identity_unknown")
+)
 @pytest.mark.parametrize("report_enabled", (False, True))
 def test_owned_csv_batch_retains_success_and_combined_failure_facts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, report_enabled: bool
