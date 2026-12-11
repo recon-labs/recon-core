@@ -184,6 +184,7 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_prevents_generated_parent_case_conflict
       - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff
       - tests/artifacts/test_evidence_publication.py::test_owned_namespace_publishes_ordinary_output
+      - tests/artifacts/test_evidence_publication.py::test_ordinary_output_stage_never_writes_beyond_expected_bytes
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
