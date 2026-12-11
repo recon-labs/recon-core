@@ -762,9 +762,7 @@ def _publish_owned_csv_batch(
         if not written and namespace.report is None:
             if not _discard_empty_owned_namespace(namespace):
                 uncertain.update(namespace.csv_refs)
-    return _CsvPublicationFacts(
-        tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain))
-    )
+    return _CsvPublicationFacts(tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain)))
 
 
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
