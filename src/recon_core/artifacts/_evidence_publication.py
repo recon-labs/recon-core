@@ -14,9 +14,12 @@ from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _matching_artifact_entries,
     _matching_artifact_entries_batch,
+    _observe_artifact_root,
+    _ObservedArtifactRoot,
     _regular_artifact_identity,
+    _UnverifiedRootAlias,
 )
-from recon_core.artifacts.run_result_writer import _ResultDestination
+from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME, _ResultDestination
 
 _Identity = tuple[int, int]
 _ReportReference = Literal["same_bundle", "default_siblings", "root_relative"]
@@ -38,6 +41,71 @@ def _valid_identity(identity: object) -> bool:
 
 def _valid_invocation(value: object) -> bool:
     return type(value) is str and re.fullmatch(r"run-[0-9a-f]{32}", value) is not None
+
+
+
+def _unsafe_destination() -> ValueError:
+    return ValueError("Unsafe local evidence destination.")
+
+
+@dataclass(frozen=True, slots=True)
+class _EvidenceRootPlan:
+    target: _ObservedArtifactRoot | None = field(repr=False)
+    report: _ObservedArtifactRoot | None = field(repr=False)
+    report_failed: bool
+    shared_root: bool
+
+    def verify_observed(self) -> None:
+        """Revalidate the read-only observations before the first mutation."""
+        try:
+            for observed in (self.target, self.report):
+                if observed is not None:
+                    observed.verify()
+        except (OSError, ValueError):
+            raise _unsafe_destination() from None
+
+
+def _reserved_bundle_suffix(suffix: tuple[str, ...] | None) -> bool:
+    return (
+        suffix is not None
+        and len(suffix) >= 2
+        and suffix[0].casefold() == "evidence"
+        and _valid_invocation(suffix[1].casefold())
+    )
+
+
+def _preflight_evidence_roots(
+    target_path: Path, report_path: Path | None
+) -> _EvidenceRootPlan:
+    """Read-only configured-root relation proof, before mandatory JSON invalidation.
+
+    A disabled report has no configured path here. A report-only conflict or
+    unverified alias is an independent writer fault. An observed target inside
+    a report's reserved bundle must not reach the existing target writer.
+    """
+    try:
+        target = _observe_artifact_root(target_path)
+    except _UnverifiedRootAlias:
+        # The existing mandatory target lifecycle remains authoritative where
+        # no mutual conflict can be proved. Do not authorize optional output
+        # from a guessed relation.
+        return _EvidenceRootPlan(None, None, report_path is not None, False)
+    except (OSError, ValueError):
+        raise _unsafe_destination() from None
+    if report_path is None:
+        return _EvidenceRootPlan(target, None, False, False)
+    try:
+        report = _observe_artifact_root(report_path)
+    except (OSError, ValueError):
+        return _EvidenceRootPlan(target, None, True, False)
+    if _reserved_bundle_suffix(target.suffix_under(report)):
+        raise _unsafe_destination()
+    suffix = report.suffix_under(target)
+    if _reserved_bundle_suffix(suffix) or (
+        suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
+    ):
+        return _EvidenceRootPlan(target, None, True, False)
+    return _EvidenceRootPlan(target, report, False, suffix == ())
 
 
 @dataclass(frozen=True, slots=True)
