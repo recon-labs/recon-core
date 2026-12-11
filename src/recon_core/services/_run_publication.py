@@ -29,6 +29,7 @@ from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.evidence._html_report import _ReportDetail, _ReportView
 from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services._run_result_projection import (
+    _derive_evidence_details,
     _EvidenceCommandFacts,
     _prepare_evidence_details,
     _prepare_report_view,
@@ -76,6 +77,18 @@ def _evidence_cleanup_diagnostic(
         hint="Inspect the configured evidence destination locally; do not remove unverified files.",
     )
     return _with_run_projection(cleanup, cleanup)
+
+
+def _ordered_evidence_diagnostics(*groups: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+    """Merge only owner-authored evidence events, in check then report order."""
+
+    def order(diagnostic: Diagnostic) -> tuple[int, int]:
+        if diagnostic.resource_type == "failure_details":
+            assert diagnostic.resource_name is not None
+            return (0, int(diagnostic.resource_name.removeprefix("check-")))
+        return (1, 0)
+
+    return tuple(sorted((diag for group in groups for diag in group), key=order))
 
 
 def _resolve_evidence_command(
@@ -272,6 +285,7 @@ def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
     report_receipt: _ReportReceipt | None = None
     report_uncertain = batch.report_cleanup_uncertain
     report_resolved = False
+    report_status = "failed" if batch.report_failed else "disabled"
     try:
         details = _prepare_evidence_details(
             outcome,
@@ -296,7 +310,6 @@ def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
             )
             return _prepare_report_view(outcome, scope, details, receipt_context=context)
 
-        report_status = "disabled"
         if report_enabled:
             report = _publish_owned_report_result(batch, csv, prepare_view)
             report_status = report.status
@@ -325,14 +338,26 @@ def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
                     and not _discard_empty_owned_namespace(namespace)
                 ):
                     report_uncertain = True
-        diagnostics = _rollback_uncertainty_diagnostics(
+        cleanup = _rollback_uncertainty_diagnostics(
             outcome,
             csv.csv_receipts,
             report_receipt,
             extra_csv=csv.cleanup_uncertain_csv_refs,
             extra_report=report_uncertain,
         )
-        raise _EvidenceHandoffError(diagnostics) from None
+        # The observed failed attempts and unavailable details remain facts
+        # even when written receipts cannot support an authoritative snapshot.
+        # Derive statuses only; never publish these unverified written facts.
+        try:
+            observed_details = _derive_evidence_details(scope, policy, records, csv.failed_csv_refs)
+            observed = _resolve_evidence_command(
+                outcome, observed_details, report_status=report_status
+            ).result.diagnostics
+        except Exception:
+            # Invalid owner facts cannot establish further diagnostics. The
+            # required snapshot failure and actual cleanup uncertainty remain.
+            observed = ()
+        raise _EvidenceHandoffError(_ordered_evidence_diagnostics(observed, cleanup)) from None
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:
@@ -412,8 +437,11 @@ def _finalize_run_publication(
             written = True
     except Exception as error:
         if evidence is not None:
-            diagnostics += _rollback_uncertainty_diagnostics(
-                outcome, evidence.csv_receipts, evidence.report_receipt
+            diagnostics = primary.diagnostics + _ordered_evidence_diagnostics(
+                evidence.command.result.diagnostics,
+                _rollback_uncertainty_diagnostics(
+                    outcome, evidence.csv_receipts, evidence.report_receipt
+                ),
             )
         elif isinstance(error, _EvidenceHandoffError):
             diagnostics += error.diagnostics
