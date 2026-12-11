@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
+from recon_core.artifacts._output_stage import _commit_ordinary_output
 from recon_core.artifacts._paths import (
     _create_output_directory,
     _inspect_artifact_directory,
@@ -26,7 +27,8 @@ from recon_core.artifacts.run_result_writer import (
     _prepare_result_destination,
     _ResultDestination,
 )
-from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
+from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
+from recon_core.evidence._html_report import _report_fragments, _ReportView
 from recon_core.evidence._retention import _RetainedCheckEvidence, _SealedEvidence
 
 _Identity = tuple[int, int]
@@ -389,6 +391,7 @@ class _OwnedEvidenceNamespace:
     target: _EvidenceBundle | None = field(repr=False)
     report: _EvidenceBundle | None = field(repr=False)
     csv_refs: tuple[int, ...]
+    eligible: tuple[_RetainedCheckEvidence, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,7 +502,11 @@ def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch
     owned: list[_OwnedEvidenceNamespace] = []
     for plan in batch.namespaces:
         try:
-            owned.append(_claim_namespace(plan, created, reserved))
+            namespace = _claim_namespace(plan, created, reserved)
+            eligible = tuple(record for record in batch.eligible if record.check_ref in plan.csv_refs)
+            if tuple(record.check_ref for record in eligible) != plan.csv_refs:
+                raise _unsafe_destination()
+            owned.append(replace(namespace, eligible=eligible))
         except (OSError, ValueError):
             failed.update(plan.csv_refs)
             report_failed |= plan.report
@@ -580,6 +587,50 @@ class _ReportReceipt:
         ):
             raise _invalid_receipt()
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
+
+
+def _publish_owned_csv(
+    namespace: _OwnedEvidenceNamespace,
+    sealed: _SealedEvidence,
+    record: _RetainedCheckEvidence,
+) -> _CsvReceipt:
+    bundle = namespace.target
+    if (
+        bundle is None
+        or bundle.invocation_id != sealed.invocation_id
+        or not any(candidate is record for candidate in namespace.eligible)
+        or record.check_ref not in namespace.csv_refs
+    ):
+        raise _invalid_receipt()
+    identity, count = _commit_ordinary_output(
+        bundle.directory / f"check-{record.check_ref}.csv",
+        parent_identity=bundle.directory_identity,
+        verify=lambda: bundle.verify(sealed.invocation_id),
+        chunks=_failure_csv_chunks(sealed, record),
+        expected_bytes=record.encoded_bytes,
+    )
+    receipt = _CsvReceipt(bundle, record.check_ref, identity, count, len(record.detail.units))
+    bundle.verify(sealed.invocation_id)
+    receipt._verify_file()
+    return receipt
+
+
+def _publish_owned_report(
+    namespace: _OwnedEvidenceNamespace, view: _ReportView
+) -> _ReportReceipt:
+    bundle = namespace.report
+    if bundle is None or bundle.invocation_id != view.invocation_id:
+        raise _invalid_receipt()
+    identity, count = _commit_ordinary_output(
+        bundle.directory / "report.html",
+        parent_identity=bundle.directory_identity,
+        verify=lambda: bundle.verify(view.invocation_id),
+        chunks=_report_fragments(view),
+    )
+    receipt = _ReportReceipt(bundle, identity, count)
+    bundle.verify(view.invocation_id)
+    receipt._verify_file()
+    return receipt
 
 
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
