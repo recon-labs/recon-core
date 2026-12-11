@@ -28,7 +28,9 @@ def _discard_output_stage(
         current = _inspect_regular_artifact(stage)
         if current is None:
             verify()
-            return _inspect_regular_artifact(stage) is None
+            absent = _inspect_regular_artifact(stage) is None
+            verify()
+            return absent
         if identity is None or current != identity:
             return False
         verify()
