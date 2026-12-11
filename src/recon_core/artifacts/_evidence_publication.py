@@ -1,8 +1,8 @@
-"""Private local evidence receipt verification and report reference ownership.
+"""Private local evidence namespace ownership, publication and receipt verification.
 
 Bundle identities and receipts are supplied by the publication owner, never
-adopted from an existing arbitrary directory. Exclusive creation and staging
-are handled by the later publication lifecycle in this same module.
+adopted from an existing arbitrary directory. Shared same-directory staging
+uses ordinary destination creation; this owner controls evidence roles.
 """
 
 import re
@@ -503,7 +503,9 @@ def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch
     for plan in batch.namespaces:
         try:
             namespace = _claim_namespace(plan, created, reserved)
-            eligible = tuple(record for record in batch.eligible if record.check_ref in plan.csv_refs)
+            eligible = tuple(
+                record for record in batch.eligible if record.check_ref in plan.csv_refs
+            )
             if tuple(record.check_ref for record in eligible) != plan.csv_refs:
                 raise _unsafe_destination()
             owned.append(replace(namespace, eligible=eligible))
@@ -615,9 +617,7 @@ def _publish_owned_csv(
     return receipt
 
 
-def _publish_owned_report(
-    namespace: _OwnedEvidenceNamespace, view: _ReportView
-) -> _ReportReceipt:
+def _publish_owned_report(namespace: _OwnedEvidenceNamespace, view: _ReportView) -> _ReportReceipt:
     bundle = namespace.report
     if bundle is None or bundle.invocation_id != view.invocation_id:
         raise _invalid_receipt()
@@ -662,8 +662,8 @@ def _verify_snapshot_receipts(
 ) -> None:
     """Check owner-supplied evidence leaves against the invocation destinations.
 
-    The later writer owns exclusive creation and the final commit event. This
-    verification never adopts an existing file as an invocation-owned receipt.
+    The publication owner supplies exclusive creation and the final commit
+    facts. Verification never adopts an existing file as an owned receipt.
     """
     try:
         _validate_csv_receipt_order(csv_receipts, written)
