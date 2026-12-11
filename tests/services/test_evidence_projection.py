@@ -1014,3 +1014,66 @@ def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, varia
     assert details[1].total_known is (variant == "budget")
     assert candidate["command"]["diagnostics"] == []
     assert candidate["command"]["exit_code"] == candidate["invocation"]["exit_code"] == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+def test_v2_cleanup_uncertainty_is_adjacent_and_preserves_primary(tmp_path, requirement):
+    outcome, _, receipts, report_receipt = _written_fixture(tmp_path)
+    policy = _parse_evidence_policy({"failure-details": requirement, "report": requirement})
+    sealed = replace(outcome.evidence, policy=policy)
+    outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
+    for receipt in receipts:
+        receipt.path.unlink()
+    report_receipt.path.unlink()
+    details = projection._prepare_evidence_details(
+        outcome, projection._prepare_structural_scope(outcome), failed_csv_refs=(1, 2)
+    )
+    command = publication._resolve_evidence_command(
+        outcome,
+        details,
+        report_status="failed",
+        cleanup_uncertain_csv_refs=(1,),
+        report_cleanup_uncertain=True,
+    )
+    candidate = projection._prepare_v2_run_envelope(
+        outcome, generated_at=_TIMESTAMP, details=details, report_status="failed",
+        failed_csv_refs=(1, 2), command=command,
+    )
+    diagnostics = candidate["command"]["diagnostics"]
+    assert [(d["code"], d["resource_name"]) for d in diagnostics] == [
+        ("RC_EVIDENCE_DETAIL_PUBLICATION_FAILED", "check-1"),
+        ("RC_EVIDENCE_CLEANUP_UNCERTAIN", "check-1"),
+        ("RC_EVIDENCE_DETAIL_PUBLICATION_FAILED", "check-2"),
+        ("RC_EVIDENCE_REPORT_PUBLICATION_FAILED", None),
+        ("RC_EVIDENCE_CLEANUP_UNCERTAIN", None),
+    ]
+    assert all(d["path"] is None for d in diagnostics)
+    assert diagnostics[1]["message"] == "Evidence file cleanup could not be confirmed."
+    assert diagnostics[1]["hint"] == (
+        "Inspect the configured evidence destination locally; do not remove unverified files."
+    )
+    assert {d["severity"] for d in diagnostics} == {
+        "warning" if requirement == "optional" else "error"
+    }
+    assert candidate["invocation"]["exit_code"] == 1
+    assert candidate["command"]["exit_code"] == (1 if requirement == "optional" else 3)
+    assert candidate["diagnostics"] == []
+    assert len(candidate["artifact_refs"]) == 1
+    assert "private-" not in json.dumps(candidate)
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "refs, report_uncertain",
+    (((1,), False), ((2, 2), False), ((True,), False), ((3,), False), ((), True)),
+)
+def test_v2_cleanup_uncertainty_requires_matching_failed_role(tmp_path, refs, report_uncertain):
+    outcome, details, receipts, _ = _written_fixture(tmp_path, "csv")
+    details[2] = _ReportDetail("failed", "unknown", None, "publication_failed", ("unknown",))
+    receipts[1].path.unlink()
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        publication._resolve_evidence_command(
+            outcome, details, report_status="disabled",
+            cleanup_uncertain_csv_refs=refs, report_cleanup_uncertain=report_uncertain,
+        )
