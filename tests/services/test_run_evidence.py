@@ -9,7 +9,6 @@ import pytest
 
 from recon_core.services import RunService
 from recon_core.services.results import ExitCategory
-from tests.services.test_evidence_acquisition import _aggregate
 from tests.services._run_service_fixtures import (
     _duckdb_module,
     _key_safety_payload_for,
@@ -17,6 +16,7 @@ from tests.services._run_service_fixtures import (
     write_duckdb_key_safety_run_inputs,
     write_duckdb_row_count_run_inputs,
 )
+from tests.services.test_evidence_acquisition import _aggregate
 
 _FAMILIES = (
     "row_count_diff",
@@ -159,12 +159,16 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     for field, value in baseline_check.items():
         if field not in ("evidence", "artifact_refs", "execution"):
             assert check[field] == value, field
-    baseline_calls = baseline_check["execution"]["native_execute_attempts"]
     if family in ("sum_diff", "grouped_aggregate_diff"):
-        assert type(baseline_calls) is int and baseline_calls > 0
-        expected_calls = baseline_calls
+        # Two type guards, one domain guard, one final comparison.
+        baseline_calls = 4
+        # Grouped M9.1 fusion adds bounded type metadata and projection
+        # description reads, not a second comparison or post-seal query.
+        expected_calls = (
+            6 if details and family == "grouped_aggregate_diff" else baseline_calls
+        )
     else:
-        assert baseline_calls == 1
+        baseline_calls = 1
         expected_calls = 4 if details and failing and family != "row_count_diff" else 1
     assert _stable_execution(check["execution"], expected_calls) == _stable_execution(
         baseline_check["execution"], baseline_calls
