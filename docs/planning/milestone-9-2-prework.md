@@ -3096,3 +3096,71 @@ primitive scope; existing filesystem identity and case guard reused.
 Review-fix: two functional identity findings, selector/format/lint
 issues corrected and revalidated. Local checkout unavailable; approved
 remote CI fallback. No main merge, PR, tag or release.
+
+## B3 B15 verified namespace and actual ordinary output publication - 2026-12-11
+
+Continued isolated B15 at 4bc22885184e696202d891045b74a088da596988,
+feature baseline eadfb02c21cd73559c773979a9ccfcfa912158bd. Test-first 256cd0d65d03689424845bc160d95b4e67b49cd9:
+RED run 48748227062, Linux 12 intended missing-ownership failures,
+11 prior selected tests passed. Implementation d0f1b18cc4dae30931d41190ae62f77968d2e484:
+run 48748380612 Linux 23 passed, macOS 25 passed; formatting correction.
+Verified exclusive namespace creation preserves actual root roles,
+shared physical bundle/alias identity, distinct and ordinary nested
+roots; only verified ordinary ancestor identities created by the same
+batch may explain missing-prefix transitions. Never adopt foreign
+invocation directories. Bind retained records to owner namespace.
+
+Review test a759c0b39f7cd472cc909cee9849fd8d4931f9b8,
+RED run 48748580747: Linux two intended failures, 23 passed;
+macOS one intended failure and case-sensitive-only case skipped.
+Generated evidence parent case conflict from a later authored root
+and earlier bundle replacement during later creation fixed at
+030a21c9526dc3872a17727d7e12bdc557cd0b84. Run 48748761811 Linux
+25 passed, macOS 26 passed and one case-sensitive-only skip.
+Retain verified earlier bundles only, independently fail affected roles.
+
+Test-first actual native writer permissions d99a3909812ca640ede6f348da3525183ea46e6f:
+RED run 48748963862, Linux three and macOS four intended missing-writer
+failures, existing selected tests pass. New narrow shared
+artifacts/_output_stage.py owner at 36898995e00197b2b3220a571b7e9120293e3579,
+evidence writer 72c9f2caded36a079ed406768ffad3514d4f9a5a, dormant v2
+JSON writer 0db47b9cd9f8225b69b456c6f519816f81de22d1. One ordinary
+exclusive same-directory stage path for all three persistent outputs,
+uses existing pure CSV/HTML encoders, exact retained CSV byte count,
+identity checks and atomic replace. V1 implementation source unchanged.
+Actual stages (before replace) and committed CSV/HTML/JSON compare with
+native ordinary controls in all destination fixtures. JSON permission
+test uses synthetic writer-only payload, not complete public v2 schema
+acceptance. Actual renderer is unchanged. Initial native run 48749172305:
+Linux 28 passed, macOS 30 passed/one skip, Windows 27 passed/one skip;
+Linux formatting corrected. No public finalizer activation.
+
+Review found over-limit chunk could be written to an output-visible stage
+before byte-count disagreement was raised. RED test 9792da490e14081f8a50af61d1312c952a4abfcc,
+run 48749503600 Linux one intended failure, 28 passed; observed excess
+stage bytes before cleanup. Corrected before-write guard at
+4ae2ad75f95e6c40686a46df5e3653a7a0b0852c. All 595 B14 capture
+references retained; 11 added, 606 planned/registered total.
+
+Final candidate fd0e5d5bee46e6806925966da9cfecfc10fad805, run
+[48749774873](https://github.com/recon-labs/recon-core/actions/runs/48749774873).
+Observed job evidence: [{"name":"ownership (macos-15, 3.11)","job":149862356147,"summary":["31 passed, 1 skipped, 65 deselected in 2.67s"]},{"name":"ownership (ubuntu-22.04, 3.11)","job":149862356501,"summary":["29 passed, 65 deselected in 0.73s","All checks passed!","Success: no issues found in 132 source files","1376 passed, 1 skipped, 12 warnings in 144.21s (0:02:24)","Regression capture validation passed.","73 passed in 1.50s","Regression capture decision advisory: no missing decisions found."]},{"name":"ownership (windows-2022, 3.11)","job":149862356580,"summary":["28 passed, 1 skipped, 65 deselected in 2.31s"]}].
+All three selected native jobs and cumulative Linux gates GREEN.
+Clean integration tree a6f8df72b3f5fe25a9bdc6aac9da21ae1e562562,
+verification child 763a3b44cef5602f47410474a97e9f6c179f922e differs from
+tested revision only by temporary workflow removal. All eight changed
+integration candidate blobs match tested revision; no old capture
+reference removed. Leased feature integration e09cd087133168120f0702e826b11c1cafbf8c65 succeeded; audit workflow removed 8544cdd4ee7dbf413b9fdc2ebf154ec623cce87c. B15 accepted within the planned ordinary creation/permission scope.
+Split Decision: narrow new shared stage split within existing artifact
+ownership; three writers need one ordinary stage implementation, separate
+from path inspection, serialization and evidence role ownership. V1
+kept unchanged by approved compatibility requirement. No new permission
+management, umask change, ACL modification or material design decision.
+Anti-pattern check: reused existing path guard, serializers, receipts
+and result writer boundary. Review-fix: three functional findings
+reproduced and corrected; prior two B15 primitive findings also fixed.
+B16 remains mandatory for comprehensive IO/short write/flush/close/
+identity-loss/cleanup uncertainty faults, B17 receipt and JSON-last
+truth, B18 overlap/abrupt exit, B4 actual native platform/CLI/browser
+acceptance. No hostile concurrent writer guarantee. Local checkout
+unavailable; approved remote CI fallback. No main merge, PR, tag or release.
