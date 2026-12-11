@@ -320,9 +320,11 @@ def _configure_output_roots(
     project: Path, *, target: str, report: str, requirement: str, terminal: bool = False
 ) -> None:
     config = project / "recon_project.yml"
-    contents = config.read_text(encoding="utf-8").replace(
-        "target-path: target", f"target-path: {target}"
-    ).replace("report-path: reports", f"report-path: {report}")
+    contents = (
+        config.read_text(encoding="utf-8")
+        .replace("target-path: target", f"target-path: {target}")
+        .replace("report-path: reports", f"report-path: {report}")
+    )
     contents += (
         "evidence: {mode: terminal_only}\n"
         if terminal
@@ -338,9 +340,7 @@ def test_service_known_foreign_report_bundle_blocks_target_invalidation(
 ) -> None:
     write_project(tmp_path)
     target = "reports/evidence/run-" + "a" * 32 + "/target"
-    _configure_output_roots(
-        tmp_path, target=target, report="reports", requirement=requirement
-    )
+    _configure_output_roots(tmp_path, target=target, report="reports", requirement=requirement)
     previous = tmp_path / target / "run_results.json"
     previous.parent.mkdir(parents=True)
     previous.write_bytes(b"previous")
@@ -355,9 +355,7 @@ def test_service_known_foreign_report_bundle_blocks_target_invalidation(
     assert not called
     assert previous.read_bytes() == b"previous"
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
-    assert [d.code for d in result.diagnostics] == [
-        "RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED"
-    ]
+    assert [d.code for d in result.diagnostics] == ["RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED"]
     assert "not written" in (result.message or "")
 
 
@@ -380,9 +378,7 @@ def test_service_report_preflight_fault_retained_without_stopping_execution(
         (tmp_path / report / "keep.html").write_bytes(b"previous")
     elif kind == "file":
         (tmp_path / report).write_bytes(b"previous")
-    _configure_output_roots(
-        tmp_path, target="target", report=report, requirement=requirement
-    )
+    _configure_output_roots(tmp_path, target="target", report=report, requirement=requirement)
     previous = tmp_path / "target" / "run_results.json"
     previous.write_bytes(b"previous")
     outcome = RunService(start_path=tmp_path, engine=_CapturingPassEngine())._execute_invocation(
@@ -458,9 +454,7 @@ def test_service_revalidates_observed_roots_before_old_snapshot_invalidation(
     write_compiled_contract(tmp_path)
     report = tmp_path / "reports"
     report.mkdir()
-    _configure_output_roots(
-        tmp_path, target="target", report="reports", requirement="optional"
-    )
+    _configure_output_roots(tmp_path, target="target", report="reports", requirement="optional")
     target = tmp_path / "target"
     (target / "run_results.json").write_bytes(b"previous")
     original = owner._preflight_evidence_roots
