@@ -31,6 +31,8 @@ def _discard_output_stage(
         if identity is None or current != identity:
             return False
         verify()
+        if _inspect_regular_artifact(stage) != identity:
+            return False
         stage.unlink(missing_ok=True)
         return True
     except (OSError, ValueError):
@@ -90,6 +92,10 @@ def _commit_ordinary_output(
         if _inspect_regular_artifact(final) is not None and not replace_existing:
             raise OSError("Reserved output already exists.")
         verify()
+        if _inspect_regular_artifact(stage) != identity or stage.lstat().st_size != count:
+            raise OSError("Output stage identity or size changed.")
+        if _inspect_regular_artifact(final) is not None and not replace_existing:
+            raise OSError("Reserved output already exists.")
         os.replace(stage, final)
         return identity, count
     except Exception:
