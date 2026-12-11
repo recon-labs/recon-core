@@ -1,4 +1,4 @@
-name: M9.2 B17 receipt revalidation
+name: M9.2 B17 cumulative native acceptance
 on:
   push:
     branches: [audit/m9-2-b17-receipts-20261211]
@@ -6,8 +6,12 @@ permissions:
   contents: read
 jobs:
   receipts:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2022]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,28 +20,27 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
-      - name: B17 late receipt revalidation
-        run: pytest -q tests/services/test_evidence_projection.py -k receipt_revalidation_after_final_context_guard
-      - name: B17 actual project identity handoff
-        if: always()
-        run: pytest -q tests/services/test_evidence_policy_integration.py
-      - name: B17 report root binding and actual independent volumes
-        if: always()
-        run: pytest -q -rs tests/services/test_evidence_projection.py -k "snapshot_report_receipt_bound_to_preflight_root or actual_receipt_revalidation_and_separate_volumes"
-      - name: B17 JSON-last finalizer and owned rollback
-        if: always()
-        run: pytest -q tests/services/test_evidence_projection.py -k "json_last_finalizer_and_owned_rollback or json_last_rejects_late_receipt_loss_and_rolls_back or combined_writer_failures_keep_ordered_terminal_diagnostics"
-      - name: Existing evidence receipt and publication coverage
-        if: always()
-        run: pytest -q tests/services/test_evidence_projection.py tests/artifacts/test_evidence_publication.py tests/evidence/test_html_report.py
-      - name: Formatting lint and typing
-        if: always()
+      - name: Native B17 receipt lifecycle and finalizer tests
+        run: pytest -q -rs tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py -k "receipt_revalidation_after_final_context_guard or project_identity_is_retained_before_publication_preflight or report_project_guard_precedes_final_csv_verification or snapshot_report_receipt_bound_to_preflight_root or actual_receipt_revalidation_and_separate_volumes or final_receipt_guard_rejects_replaced_bundle_with_preserved_leaves or json_last_finalizer_and_owned_rollback or json_last_rejects_late_receipt_loss_and_rolls_back or combined_writer_failures_keep_ordered_terminal_diagnostics"
+      - name: Native B16 stage and directory fault tests
+        run: pytest -q tests/artifacts/test_evidence_publication.py -k "owned_publication_faults or owned_stage or owned_namespace_creation_failure_cleanup or empty_owned_namespace_cleanup or owned_directory_cleanup or shared_namespace_creation_uncertainty or owned_csv_batch or owned_csv_receipt_rechecks"
+      - name: Actual writer and cleanup diagnostic validation
+        run: pytest -q tests/services/test_evidence_projection.py -k "cleanup_uncertainty or actual_evidence_publication_handoff or actual_report_only"
+      - name: Cumulative existing evidence artifact service and CLI tests
+        if: runner.os == 'Linux'
+        run: pytest -q -rs tests/evidence tests/artifacts tests/services tests/cli
+      - name: Format lint and typing
+        if: always() && runner.os == 'Linux'
+        shell: bash
         run: |
-          ruff format --check src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/run_result_writer.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py
-          ruff check src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/run_result_writer.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py
-          mypy src
+          status=0
+          ruff format --check src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/run_result_writer.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py || status=1
+          ruff check src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/run_result_writer.py src/recon_core/services/run.py src/recon_core/services/_run_lifecycle.py src/recon_core/services/_run_publication.py src/recon_core/services/_run_result_projection.py tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py || status=1
+          mypy src || status=1
+          exit "$status"
       - name: Regression capture and advisory
-        if: always()
+        if: always() && runner.os == 'Linux'
+        shell: bash
         run: |
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture
