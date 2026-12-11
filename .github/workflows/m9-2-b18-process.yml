@@ -1,0 +1,35 @@
+name: M9.2 B18 abrupt publication process proof
+on:
+  push:
+    branches: [audit/m9-2-b18-process-20261211]
+permissions:
+  contents: read
+jobs:
+  process:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Actual subprocess publication termination
+        run: pytest -q -rs tests/artifacts/test_evidence_publication.py -k abrupt_publication_process_exit
+      - name: Related artifact and projection regressions
+        if: always()
+        run: pytest -q tests/artifacts/test_evidence_publication.py tests/services/test_evidence_projection.py tests/services/test_evidence_policy_integration.py tests/evidence/test_html_report.py
+      - name: Formatting lint and typing
+        if: always()
+        run: |
+          ruff format --check tests/artifacts/test_evidence_publication.py
+          ruff check tests/artifacts/test_evidence_publication.py
+          mypy src
+      - name: Regression capture and advisory
+        if: always()
+        run: |
+          python scripts/check_regression_capture.py
+          pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py docs/compatibility/regression-capture/artifacts.yml tests/artifacts/test_evidence_publication.py
