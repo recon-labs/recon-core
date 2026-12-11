@@ -89,7 +89,9 @@ def _native_project(root, family, failing):
             target_column_definitions=columns,
         )
         write_duckdb_key_safety_run_inputs(
-            root, database, checks=[_aggregate_check_payload(grouped=family == "grouped_aggregate_diff")]
+            root,
+            database,
+            checks=[_aggregate_check_payload(grouped=family == "grouped_aggregate_diff")],
         )
         return database
     source, target = _native_rows(family, failing)

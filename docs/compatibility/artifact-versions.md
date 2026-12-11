@@ -16,13 +16,23 @@ artifact formats.
 | Compiled contract | `target/compiled_contracts/<contract_name>.yml` | YAML | Implemented with `artifact_version: 1` for the current compiler scope. |
 | Compiled checks | `target/compiled_checks/<contract_name>.yml` | YAML | Implemented with `artifact_version: 1` for the current compiler scope. |
 | Compiled SQL | `target/compiled_sql/<contract_name>/<check_id>/<side_or_step>.sql` | SQL | Implemented for `recon compile --render-sql`; referenced from compiled checks artifacts. |
-| Run results | `<configured target-path>/run_results.json` | JSON | Implemented with `artifact_version: 1` under ADR 0028. |
-| Failure details | `<configured target-path>/evidence/<invocation-id>/check-<check-ref>.csv` | Typed CSV | Encoding version 1 accepted direction; implementation pending. |
-| Evidence reports | `<configured report-path>/evidence/<invocation-id>/report.html` | Static HTML | Report version 1 accepted design; implementation pending. |
+| Run results | `<configured target-path>/run_results.json` | JSON | Implemented with `artifact_version: 2` under ADR 0028 and ADR 0029; v1 is historical. |
+| Failure details | `<configured target-path>/evidence/<invocation-id>/check-<check-ref>.csv` | Typed CSV | Opt-in; typed encoding version 1. |
+| Evidence reports | `<configured report-path>/evidence/<invocation-id>/report.html` | Static HTML | Opt-in; offline report version 1. |
 | State | `state/` and `target/sample_keys/` | TBD | Planned, not implemented yet. |
 
-The public run boundary now writes the first versioned local result snapshot.
-Local evidence and report design is accepted under [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md); the planned run-results version 2 retains primary execution semantics and adds typed evidence references, writer status and final command outcome. Version 1 remains the implemented snapshot until version 2 is validated. See the [report contract](../planning/milestone-9-report-design.md). State, automatic retention, non-local sinks and advanced stores remain future surfaces.
+The public run boundary writes a versioned local result snapshot by default.
+[ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
+records the original v1 contract. Under
+[ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md), v2 preserves
+primary execution semantics and adds typed evidence references, writer status
+and final command outcome. Readers must dispatch on the explicit artifact
+version and reject unsupported versions; no public dual-write or v1 selector.
+HTML and failure CSV remain independently disabled by default. Explicit
+terminal-only mode writes no local result or evidence artifact and preserves
+previous files. See the [report contract](../planning/milestone-9-report-design.md)
+and [result model](../implementation/result-model.md). State, automatic
+retention, non-local sinks and advanced stores remain future surfaces.
 
 ## Run-result lifecycle
 
@@ -35,7 +45,9 @@ later overlapping run. Use separate targets for per-run retention. Scope,
 status and resource evidence
 preserve unavailable versus known zero; no raw model serialization. No
 change to manifest or compiled artifact versions. The current implementation
-uses this lifecycle and validates the closed version 1 shape before publication.
+uses this lifecycle and validates the closed version 2 shape before publication.
+Opted-in evidence files are committed and verified before the JSON snapshot;
+its references describe the actual committed outputs, not an attempted write.
 It does not promise power-loss durability or per-run retention.
 
 ## Compiled artifact lifecycle

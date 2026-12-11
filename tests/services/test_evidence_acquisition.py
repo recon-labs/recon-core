@@ -2233,7 +2233,8 @@ def test_report_uses_confirmed_execution_metadata(
 def test_report_attests_explicit_tolerance_and_actual_numeric_branch(
     project: Path, null_only: bool
 ) -> None:
-    scalar, grouped = _aggregate_check_payload(grouped=False), _aggregate_check_payload(grouped=True)
+    scalar = _aggregate_check_payload(grouped=False)
+    grouped = _aggregate_check_payload(grouped=True)
     for check in (scalar, grouped):
         check["tolerance"] = {"type": "absolute", "value": 0}
     write_compiled_checks(project, checks=[scalar, grouped])

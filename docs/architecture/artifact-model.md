@@ -52,13 +52,16 @@ Expected uses:
 - alerting,
 - reporting.
 
-The configured target path now receives `run_results.json` from the public run
-boundary. It is a privacy-safe version 1 local snapshot using one sealed
-invocation, preflight stale invalidation, and atomic replacement.
+The configured target path receives `run_results.json` from the public run
+boundary in local-artifacts mode. It is a privacy-safe version 2 local snapshot
+using one sealed invocation, preflight stale invalidation, and atomic replacement.
+It retains the primary outcome and separately records final command and verified
+evidence publication facts. Explicit terminal-only mode writes no local files.
 See [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
-and [publication prework](../planning/milestone-8-3-prework.md). The snapshot is
-not retained run history, failure detail, evidence rows, state, or a non-local
-sink, and it does not promise power-loss durability.
+and [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md).
+The snapshot is not retained run history, embedded failure detail, state, or a
+non-local sink, and it does not promise power-loss durability. See the
+[result model](../implementation/result-model.md) for the version delta.
 
 ## Human-readable artifacts
 
@@ -80,7 +83,10 @@ requirements, prerequisites, and blocking policy.
 
 Reports should show execution evidence.
 
-Reports are local evidence artifacts when written under `reports/`. A future
+Reports are optional offline HTML artifacts under the configured report path;
+failure details are separate bounded typed CSV files under the configured target
+path. Both use invocation-owned evidence directories. JSON is committed last
+and references only verified publications. A future
 table-backed evidence sink can coexist with reports or replace optional report
 writing only when policy makes that mode explicit.
 
@@ -163,7 +169,7 @@ Example:
 ```json
 {
   "artifact_type": "run_results",
-  "artifact_version": 1,
+  "artifact_version": 2,
   "recon_version": "0.0.0",
   "generated_at": "2026-05-21T12:00:00Z",
   "invocation_id": "01HXAMPLEINVOCATION000000000"

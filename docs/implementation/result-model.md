@@ -13,9 +13,10 @@ future runs and is not evidence by default.
 
 The check engine defines the private in-memory result shape and writes nothing.
 The public run service separately projects the sealed invocation into one
-allowlisted version 1 `run_results.json` snapshot. Neither boundary writes
-evidence, reports, failure details, result/evidence sinks, result tables, or
-state.
+allowlisted version 2 `run_results.json` snapshot in local-artifacts mode.
+The service finalizes independently enabled HTML and bounded CSV through their
+owning writers before committing JSON. The engine writes nothing; external
+result/evidence sinks, result tables and state remain future surfaces.
 
 ## Run result
 
@@ -35,7 +36,7 @@ class RunResult:
     sink_refs: list[SinkRef]
 ```
 
-The generated version 1 snapshot is not a serialization of this internal
+The generated version 2 snapshot is not a serialization of this internal
 `RunResult` dataclass. Future artifact or sink phases may add separately
 versioned public metadata only through their own compatibility and privacy
 contracts.
@@ -102,9 +103,9 @@ command service still returns only the existing four-field `ServiceResult`
 dictionary (exit category, exit code, message and safe diagnostics). Existing
 diagnostic ownership and CLI rendering remain authoritative; do not serialize
 the invocation, plan, resource facts or retained check values into command
-output or logs. The separate version 1 snapshot uses a closed field allowlist
-and validated privacy-safe projection. Preserve compiled SQL, evidence, reports
-and state without writes. See
+output or logs. The separate version 2 snapshot uses a closed field allowlist
+and validated privacy-safe projection. Only opted-in, verified local evidence
+is published; compiled SQL, state and earlier evidence bundles are preserved. See
 [ADR 0027](../decisions/adr-0027-run-lifecycle-result-semantics-and-exit-codes.md)
 and [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md).
 
@@ -184,12 +185,12 @@ Reserved metadata concepts:
 | blocked or not-executable reason | Explains why a check did not run. | Must be visible through structured reason fields and diagnostics; a check that did not execute must not look like pass/fail comparison evidence. |
 | materialization policy | Records whether data movement, staging, or temporary objects were used. | Always absent, not applicable, or blocked until an explicit materialization phase defines movement, cleanup, and privacy rules. |
 | result classification | Distinguishes exact, approximate, probabilistic, inconclusive, truncated, or confirmation-required results. | Exact/probabilistic fields are reserved only; no probabilistic summary or candidate record export is produced. |
-| artifact references | Points to generated local outputs. | Empty inside the check-engine result because the engine writes nothing. The public version 1 snapshot has its separately validated local self-reference; evidence, report, failure-detail, state, and SQL references remain absent. |
+| artifact references | Points to generated local outputs. | Empty inside the check-engine result because the engine writes nothing. The public version 2 snapshot has a validated local self-reference and references to actual committed optional HTML/CSV; state and SQL references remain absent. |
 | sink references | Points to configured result/evidence destinations. | Empty or not configured; no local, table-backed, source, target, or third-connection sink write occurs. |
 
 These reservations do not create public YAML syntax, extra public JSON fields,
 adapter capability promises, or additional artifact-writing behavior. The
-version 1 local snapshot defines its field names, status values, versioning,
+version 2 local snapshot defines its field names, status values, versioning,
 privacy rules, and compatibility tests separately from this private model.
 
 ## Status values
@@ -368,10 +369,9 @@ reason codes, per-check diagnostics, and future artifact/sink references.
 
 The check engine may expose in-memory result objects and testable dictionary
 serialization for service plumbing, but it does not expose or write the stable
-generated result schema. The public run service owns the version 1 projection,
-publication result, and concise final CLI summary. The CLI must not render an
-evidence table, failure details, or sink destination until the owning phase
-exists.
+generated result schema. The public run service owns the version 2 projection,
+publication result, and concise final CLI summary. The CLI renders safe command
+and publication diagnostics, never the raw detail values or an unsupported sink.
 
 ## Severity
 
@@ -419,7 +419,7 @@ that detail.
 
 ## Source and target data privacy
 
-Run results are public artifacts. The version 1 snapshot therefore defines and
+Run results are public artifacts. The version 2 snapshot therefore defines and
 validates source/target privacy defaults for every included field and omits
 data values and data-derived comparison values.
 
@@ -446,33 +446,58 @@ performed.
 
 ## JSON artifact
 
-The implemented run-result design is a separate public version 1 projection of
-the sealed invocation, not the internal model dictionaries. See
+The run-result design is a separate public version 2 projection of the sealed
+invocation, not the internal model dictionaries. The historical v1 fields and
+privacy rules are defined in
 [ADR 0028](../decisions/adr-0028-run-result-publication-and-cli-finalization.md)
-and [exact schema and privacy contract](../planning/milestone-8-3-prework.md).
-Synthetic filesystem feasibility passed 9/9. The public run path publishes the
-snapshot at the configured target after finalizing the invocation.
+and its [schema contract](../planning/milestone-8-3-prework.md). Version 2
+implements the approved extension in
+[ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md).
+The local-artifacts path commits JSON at the configured target after finalizing
+the invocation and verifying any actual evidence publications.
 
 The check engine continues to define check result/status and prerequisite or
 blocked-check representation without writing an artifact. The service-layer
 projection and artifact writer own `run_results.json`.
 
-The snapshot states which required local publication occurred while retaining
-empty evidence, failure-detail, state, and sink references. No path, table,
-object-store location, or sink destination may be recorded as written unless
-that output was actually created by its owning writer phase.
+Version 2 keeps the primary v1 invocation/scope, reconciliation status,
+structural counts, contract/check records, prerequisite ordinals, safe
+primary diagnostics, execution/resource facts and publication meanings. It
+adds the following closed fields and replaces the old artifact-reference shape:
 
-The version 1 snapshot contains artifact identity and version, safe
-invocation/scope metadata, structural check counts, allowlisted contract/check
-records, prerequisite ordinals, safe diagnostics, verified execution/resource
-facts, and a local self-reference. The exact field and nullability contract is
-in the publication prework linked above. Source/target identities, comparison
-values and sink writes are excluded; sink references are empty.
+| Field | Contract |
+| --- | --- |
+| `artifact_version` | Integer 2. |
+| `command` | Final `exit_category`, `exit_code` and publication `diagnostics`, separate from the primary `invocation` outcome. |
+| `evidence` | `report_policy`, `failure_details_policy`, `report_status`, nullable `report_ref`, nullable `detail_status_counts`, `data_classes` and nullable `limits`. Policies are disabled, optional or required. |
+| Per-check `evidence` | `status`, `coverage`, nullable `exported_records`, `omissions`, nullable `reason_code` and nullable `artifact_ref`. |
+| Artifact references | `artifact_type`, `artifact_version`, `root`, `path`, `invocation_id` and nullable `check_ref`. Types: run_results (2), html_report (1), failure_details (1). Roots: target or report. Paths are relative to the indicated configured root. |
+
+Detail statuses are disabled, skipped, unavailable, written or failed.
+Disabled/skipped means zero exported records and not_applicable coverage;
+unavailable/failed means unknown count and coverage. Written requires a
+verified file and positive record count; coverage is complete, truncated or
+unknown, independent of field omissions. Omission categories are policy,
+width, unsupported, budget and unknown. Reason codes are not_executed,
+not_failed, acquisition_unavailable, budget_limited, invalid_detail or
+publication_failed, or null. Unknown scope does not fabricate check records
+or status counts. Limits, when known, contain rows_per_check, rows_per_run,
+bytes_per_check, bytes_per_run and value_bytes. See the
+[evidence writer contract](evidence-writers.md) for field classes and bounds.
+
+The run-level references contain the JSON self-reference and only verified
+committed evidence for the same invocation; per-check references match the
+corresponding written CSV. A report is structural, never a prediction of
+final JSON or command success. Source/target identities, raw comparison
+values and sink writes are excluded; sink references remain empty.
+Consumers dispatch on artifact_version, reject unsupported versions and
+correlate invocation_id with the current command. No dual v1/v2 output.
 
 ## Avoid large embedded data
 
-The version 1 snapshot excludes failure rows and data-derived failure
-counts, including small summaries. Any later value/detail exposure requires its
+The version 2 snapshot excludes failure rows and data-derived failure
+counts, including small summaries. Opted-in bounded CSV is a separate
+authorized evidence surface. Any later value/detail exposure requires its
 own approved privacy and compatibility contract.
 
 Large details belong in separate bounded files, configured sinks, or future

@@ -1,7 +1,8 @@
 # Evidence writers
 
 Evidence explains the outcome of an actual reconciliation invocation.
-The contract below describes accepted behavior; implementation is pending.
+The local writers publish only approved evidence from the sealed invocation.
+Run-results JSON uses artifact version 2; HTML and typed CSV each use version 1.
 See [ADR 0029](../decisions/adr-0029-local-evidence-and-reporting.md)
 and the [local report contract](../planning/milestone-9-report-design.md).
 
