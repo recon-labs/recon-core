@@ -217,6 +217,23 @@ class _EvidenceNamespacePlan:
 
     def verify(self) -> None:
         try:
+            if (
+                type(self.roots) is not tuple
+                or type(self.parents) is not tuple
+                or len(self.roots) != len(self.parents)
+                or len(self.roots) not in (1, 2)
+                or any(type(root) is not _ObservedArtifactRoot for root in self.roots)
+                or any(type(parent) is not _ObservedArtifactRoot for parent in self.parents)
+                or not _valid_invocation(self.invocation_id)
+                or type(self.csv_refs) is not tuple
+                or any(type(ref) is not int or ref <= 0 for ref in self.csv_refs)
+                or tuple(sorted(set(self.csv_refs))) != self.csv_refs
+                or type(self.report) is not bool
+                or (not self.csv_refs and not self.report)
+                or (len(self.roots) == 2 and (not self.csv_refs or not self.report))
+                or (len(self.parents) == 2 and self.parents[1].suffix_under(self.parents[0]) != ())
+            ):
+                raise _unsafe_destination()
             for root, parent in zip(self.roots, self.parents, strict=True):
                 if _inspect_namespace_parent(root) != parent:
                     raise _unsafe_destination()
