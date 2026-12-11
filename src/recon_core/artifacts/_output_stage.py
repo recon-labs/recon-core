@@ -71,11 +71,13 @@ def _commit_ordinary_output(
         count = 0
         with stream:
             for chunk in chunks:
-                if type(chunk) is not bytes or stream.write(chunk) != len(chunk):
-                    raise OSError("Invalid or incomplete output write.")
-                count += len(chunk)
-                if expected_bytes is not None and count > expected_bytes:
+                if type(chunk) is not bytes:
+                    raise OSError("Invalid output chunk.")
+                if expected_bytes is not None and count + len(chunk) > expected_bytes:
                     raise OSError("Output byte count disagrees.")
+                if stream.write(chunk) != len(chunk):
+                    raise OSError("Incomplete output write.")
+                count += len(chunk)
             if count <= 0 or (expected_bytes is not None and count != expected_bytes):
                 raise OSError("Output byte count disagrees.")
             stream.flush()
