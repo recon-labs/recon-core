@@ -885,7 +885,6 @@ def _verify_snapshot_receipts(
                 _verify_csv_receipt(receipt, target, written)
                 if receipt.encoded_bytes != encoded_bytes[receipt.check_ref]:
                     raise _invalid_receipt()
-            _matching_artifact_entries_batch(target.directory, names)
             target.verify(invocation_id)
         if report_receipt is not None:
             if (
@@ -899,9 +898,20 @@ def _verify_snapshot_receipts(
             report.verify(invocation_id)
             _matching_artifact_entries(report_receipt.path)
             report_receipt._verify_file()
-            _matching_artifact_entries(report_receipt.path)
             report.verify(invocation_id)
         destination.verify()
+        # Context verification can outlive an earlier leaf observation. Recheck
+        # each reserved leaf after the final guards without a per-leaf scan.
+        if csv_receipts:
+            target = csv_receipts[0].bundle
+            _matching_artifact_entries_batch(
+                target.directory, tuple(f"check-{ref}.csv" for ref in written)
+            )
+            for receipt in csv_receipts:
+                _verify_csv_receipt(receipt, target, written)
+        if report_receipt is not None:
+            _matching_artifact_entries(report_receipt.path)
+            report_receipt._verify_file()
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         raise _invalid_receipt() from None
 
@@ -990,9 +1000,11 @@ def _verify_references(
         ):
             raise _invalid_receipt()
         references[receipt.check_ref] = reference
-    _matching_artifact_entries_batch(target.directory, names)
     report.verify(invocation_id)
     target.verify(invocation_id)
     if _inspect_artifact_directory(context.project_directory) != context.project_identity:
         raise _invalid_receipt()
+    _matching_artifact_entries_batch(target.directory, names)
+    for receipt in context.csv_receipts:
+        _verify_csv_receipt(receipt, target, written)
     return references
