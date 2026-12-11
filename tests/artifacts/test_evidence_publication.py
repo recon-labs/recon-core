@@ -868,7 +868,10 @@ def test_owned_namespace_publishes_ordinary_output(
 ) -> None:
     from recon_core.evidence._failure_csv import _failure_csv_chunks
     from recon_core.evidence._html_report import _report_fragments
-    from recon_core.services._run_result_projection import _prepare_report_view, _prepare_structural_scope
+    from recon_core.services._run_result_projection import (
+        _prepare_report_view,
+        _prepare_structural_scope,
+    )
     from tests.services.test_run_result_projection import _outcome
 
     parent, _ = destination_access_fixture
