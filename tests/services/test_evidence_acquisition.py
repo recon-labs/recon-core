@@ -1808,9 +1808,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         if field not in ("artifact_version", "artifact_refs", "contract_results"):
             assert snapshot[field] == value, field
     assert snapshot["publication"]["status"] == "written"
-    assert snapshot["invocation"]["exit_code"] == (
-        3 if fault == "native_error" else 1
-    )
+    assert snapshot["invocation"]["exit_code"] == (3 if fault == "native_error" else 1)
     assert snapshot["command"]["exit_code"] == cli.exit_code
     diagnostics = snapshot["command"]["diagnostics"]
     if fault == "malformed":
