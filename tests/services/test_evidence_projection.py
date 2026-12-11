@@ -1312,3 +1312,84 @@ def test_actual_report_only_publication_preserves_scope_and_preflight(
         else:
             assert diagnostics == []
             assert report.exists() is collision
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("boundary", ("snapshot_csv", "snapshot_report", "report_link"))
+@pytest.mark.parametrize("drift", ("none", "missing", "replaced"))
+def test_receipt_revalidation_after_final_context_guard(tmp_path, monkeypatch, boundary, drift):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome, details, receipts, report = _written_fixture(tmp_path)
+    assert report is not None
+    leaf = report if boundary == "snapshot_report" else receipts[0]
+    project = tmp_path.resolve()
+    project_identity = _inspect_artifact_directory(project)
+    context = owner._ReportReceiptContext(
+        report.bundle, receipts[0].bundle, project, project_identity, receipts
+    )
+    observed = False
+    changed = False
+    original_csv = owner._CsvReceipt._verify_file
+    original_report = owner._ReportReceipt._verify_file
+    original_destination = _ResultDestination.verify
+    original_directory = owner._inspect_artifact_directory
+
+    def verify_csv(receipt):
+        nonlocal observed
+        original_csv(receipt)
+        if receipt is leaf:
+            observed = True
+
+    def verify_report(receipt):
+        nonlocal observed
+        original_report(receipt)
+        if receipt is leaf:
+            observed = True
+
+    def change_leaf():
+        nonlocal changed
+        if observed and not changed and drift != "none":
+            changed = True
+            leaf.path.rename(leaf.path.with_suffix(".moved"))
+            if drift == "replaced":
+                leaf.path.write_bytes(b"foreign")
+
+    def verify_destination(destination):
+        original_destination(destination)
+        if boundary != "report_link":
+            change_leaf()
+
+    def inspect_directory(path):
+        identity = original_directory(path)
+        if boundary == "report_link" and path == project:
+            change_leaf()
+        return identity
+
+    monkeypatch.setattr(owner._CsvReceipt, "_verify_file", verify_csv)
+    monkeypatch.setattr(owner._ReportReceipt, "_verify_file", verify_report)
+    monkeypatch.setattr(_ResultDestination, "verify", verify_destination)
+    monkeypatch.setattr(owner, "_inspect_artifact_directory", inspect_directory)
+
+    def verify():
+        if boundary == "report_link":
+            return owner._verified_report_references(context, outcome.run_id, {1: 1, 2: 1})
+        return _written_candidate(outcome, details, receipts, report)
+
+    if drift == "none":
+        result = verify()
+        assert observed and not changed
+        if boundary == "report_link":
+            assert result == {1: "root_relative", 2: "root_relative"}
+        else:
+            assert len(result["artifact_refs"]) == 4
+    else:
+        with pytest.raises(ValueError, match="Invalid"):
+            verify()
+        assert changed
+        assert leaf.path.with_suffix(".moved").is_file()
+        if drift == "replaced":
+            assert leaf.path.read_bytes() == b"foreign"
+        else:
+            assert not leaf.path.exists()
+    assert not outcome.result_destination.final_path.exists()
