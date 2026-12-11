@@ -248,19 +248,30 @@ def _verify_output_parent(path: Path, parent_identity: tuple[int, int]) -> None:
         raise OSError("Unsafe local output creation.")
 
 
+class _OutputDirectoryCreationError(OSError):
+    """Creation completed but the directory's ownership could not be proved."""
+
+    def __init__(self) -> None:
+        super().__init__("Local output directory identity changed.")
+
+
 def _create_output_directory(path: Path, *, parent_identity: tuple[int, int]) -> tuple[int, int]:
     """Exclusively create a generated directory using ordinary OS inheritance."""
     _verify_output_parent(path, parent_identity)
     path.mkdir(mode=0o777)
-    identity = _inspect_artifact_directory(path)
-    if identity is None or _inspect_artifact_directory(path.parent) != parent_identity:
-        raise OSError("Local output directory identity changed.")
-    _matching_artifact_entries(path)
-    if (
-        _inspect_artifact_directory(path) != identity
-        or _inspect_artifact_directory(path.parent) != parent_identity
-    ):
-        raise OSError("Local output directory identity changed.")
+    try:
+        identity = _inspect_artifact_directory(path)
+        if identity is None or _inspect_artifact_directory(path.parent) != parent_identity:
+            raise _OutputDirectoryCreationError()
+        _matching_artifact_entries(path)
+        if (
+            _inspect_artifact_directory(path) != identity
+            or _inspect_artifact_directory(path.parent) != parent_identity
+        ):
+            raise _OutputDirectoryCreationError()
+    except (OSError, ValueError):
+        # mkdir succeeded, but do not remove an entry without a complete proof.
+        raise _OutputDirectoryCreationError() from None
     return identity
 
 
