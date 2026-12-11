@@ -1546,9 +1546,9 @@ def test_owned_csv_batch_retains_success_and_combined_failure_facts(
     monkeypatch.setattr(os, "fstat", fstat)
     result = publish(batch, sealed)
     failed = (1, 3) if failure == "persistent" else (1,)
-    uncertain = (1,) if failure in (
-        "cleanup_denied", "identity_unknown", "write_cleanup_denied"
-    ) else ()
+    uncertain = (
+        (1,) if failure in ("cleanup_denied", "identity_unknown", "write_cleanup_denied") else ()
+    )
     assert result.failed_csv_refs == failed
     assert result.cleanup_uncertain_csv_refs == uncertain
     assert tuple(receipt.check_ref for receipt in result.csv_receipts) == (
