@@ -678,9 +678,23 @@ def _assert_public_run_result(
     snapshot = json.loads(final.read_text(encoding="utf-8"))
     assert isinstance(snapshot, dict)
     assert snapshot["artifact_type"] == "run_results"
-    assert snapshot["artifact_version"] == 1
+    assert snapshot["artifact_version"] == 2
     assert snapshot["publication"]["status"] == "written"
     assert snapshot["invocation"]["exit_code"] == exit_code
+    assert snapshot["command"]["exit_code"] == exit_code
+    assert snapshot["command"]["diagnostics"] == []
+    assert snapshot["evidence"]["report_status"] == "disabled"
+    assert snapshot["evidence"]["failure_details_policy"] == "disabled"
+    assert snapshot["artifact_refs"] == [
+        {
+            "artifact_type": "run_results",
+            "artifact_version": 2,
+            "root": "target",
+            "path": "run_results.json",
+            "invocation_id": snapshot["invocation_id"],
+            "check_ref": None,
+        }
+    ]
     assert snapshot["invocation_id"] in public_output
     assert "run_results.json written" in public_output
     return snapshot
