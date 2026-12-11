@@ -181,7 +181,7 @@ class RunService:
             cancel_event=cancel_event,
             publication_required=True,
         )
-        return _finalize_run_publication(outcome, generated_at=_utc_timestamp())
+        return _finalize_run_publication(outcome, generated_at=_utc_timestamp(), artifact_version=2)
 
     def _execute_invocation(
         self,
