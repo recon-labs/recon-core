@@ -111,9 +111,9 @@ def _preflight_evidence_roots(target_path: Path, report_path: Path | None) -> _E
         suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
     ):
         return _EvidenceRootPlan(target, None, True, False)
-    if (
-        target_suffix is None and target.suffix_under(report, ambiguous_case=True) is not None
-    ) or (suffix is None and report.suffix_under(target, ambiguous_case=True) is not None):
+    if (target_suffix is None and target.suffix_under(report, ambiguous_case=True) is not None) or (
+        suffix is None and report.suffix_under(target, ambiguous_case=True) is not None
+    ):
         # Missing configured components with different spellings cannot
         # establish an actual alias. Fail only the unverified report writer.
         return _EvidenceRootPlan(target, None, True, False)
