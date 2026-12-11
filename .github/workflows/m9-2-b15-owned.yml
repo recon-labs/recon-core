@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
-          ruff check --fix --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff check --fix --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_output_stage.py src/recon_core/artifacts/_evidence_publication.py src/recon_core/artifacts/run_result_writer.py tests/artifacts/test_evidence_publication.py || status=1
           mypy src || status=1
           exit "$status"
