@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import os
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from threading import Event, Thread
@@ -1702,16 +1703,17 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
 
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 @pytest.mark.parametrize("fault", ("none", "malformed", "native_error"))
-@pytest.mark.parametrize("report_enabled", (False, True))
+@pytest.mark.parametrize("report_enabled", (False, True, "failed-optional", "failed-required"))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_private_evidence_actual_cli_and_committed_v1_privacy(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     requirement: str,
     fault: str,
-    report_enabled: bool,
+    report_enabled: bool | str,
 ) -> None:
     """Preserve the historical privacy capture through actual public v2 publication."""
     caplog.set_level("DEBUG")
@@ -1719,7 +1721,13 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
         conn.execute("update qa.source_customers set revenue=12345678901234567 where customer_id=3")
     before = (project / "warehouse.duckdb").read_bytes()
-    report_policy = requirement if report_enabled else "disabled"
+    report_fault = isinstance(report_enabled, str)
+    report_written = report_enabled is True
+    report_policy = (
+        report_enabled.removeprefix("failed-")
+        if isinstance(report_enabled, str)
+        else requirement if report_enabled else "disabled"
+    )
     policy = _parse_evidence_policy({"failure-details": requirement, "report": report_policy})
     service = RunService(start_path=project)
     baseline = service._execute_invocation()
@@ -1792,12 +1800,23 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         invocations.append(outcome)
         return outcome
 
+    original_replace = os.replace
+    report_attempts: list[str] = []
+
+    def replace_file(stage, final):
+        if final.name == "report.html" and report_fault:
+            report_attempts.append(final.name)
+            raise OSError("private-report-fault-canary")
+        return original_replace(stage, final)
+
+    monkeypatch.setattr(os, "replace", replace_file)
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
     monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", fetch_fault)
     monkeypatch.setattr(RunService, "_execute_invocation", invoke_private)
     monkeypatch.chdir(project)
     cli = CliRunner().invoke(main, ["run"])
     assert len(invocations) == 1, cli.output
+    assert report_attempts == (["report.html"] if report_fault else [])
     outcome = invocations[0]
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.evidence.policy == policy
@@ -1829,7 +1848,10 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         assert "RC_ADAPTER_QUERY_FAILED" in cli.output
     else:
         assert checks == original
-        assert cli.exit_code == (3 if fault == "malformed" and requirement == "required" else 1)
+        required_failure = (fault == "malformed" and requirement == "required") or (
+            report_fault and report_policy == "required"
+        )
+        assert cli.exit_code == (3 if required_failure else 1)
         assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
         assert bool(records[4].detail.units) is (fault == "none")
         assert (records[4].encoded_bytes == 0) is (fault == "malformed")
@@ -1850,12 +1872,48 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     assert snapshot["invocation"]["exit_code"] == (3 if fault == "native_error" else 1)
     assert snapshot["command"]["exit_code"] == cli.exit_code
     diagnostics = snapshot["command"]["diagnostics"]
+    expected_diagnostics = []
     if fault == "malformed":
-        assert [d["code"] for d in diagnostics] == ["RC_EVIDENCE_DETAIL_UNAVAILABLE"]
-        assert diagnostics[0]["severity"] == ("error" if requirement == "required" else "warning")
-        assert "RC_EVIDENCE_DETAIL_UNAVAILABLE" in cli.output
-    else:
-        assert diagnostics == []
+        expected_diagnostics.append(
+            {
+                "code": "RC_EVIDENCE_DETAIL_UNAVAILABLE",
+                "severity": "error" if requirement == "required" else "warning",
+                "message": "Requested failure details could not be obtained.",
+                "resource_type": "failure_details",
+                "resource_name": "check-4",
+                "path": None,
+                "line": None,
+                "column": None,
+                "hint": "Inspect the check outcome and evidence limits locally.",
+            }
+        )
+    if report_fault:
+        expected_diagnostics.append(
+            {
+                "code": "RC_EVIDENCE_REPORT_PUBLICATION_FAILED",
+                "severity": "error" if report_policy == "required" else "warning",
+                "message": "Report publication failed.",
+                "resource_type": "html_report",
+                "resource_name": None,
+                "path": None,
+                "line": None,
+                "column": None,
+                "hint": "Inspect the configured report destination and available storage locally.",
+            }
+        )
+    assert diagnostics == expected_diagnostics
+    positions = []
+    for diagnostic in expected_diagnostics:
+        code = f"Code: {diagnostic['code']}"
+        assert cli.output.count(code) == 1
+        positions.append(cli.output.index(code))
+        label = "Warning" if diagnostic["severity"] == "warning" else "Message"
+        assert f"{label}: {diagnostic['message']}" in cli.output
+        assert f"Hint: {diagnostic['hint']}" in cli.output
+    assert positions == sorted(positions)
+    if fault == "native_error" and report_fault:
+        assert cli.output.index("Code: RC_ADAPTER_QUERY_FAILED") < positions[0]
+    assert "run_results.json written" in cli.output
     run_id = snapshot["invocation_id"]
     expected_refs = [
         {
@@ -1870,9 +1928,11 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     evidence = snapshot["evidence"]
     assert evidence["failure_details_policy"] == requirement
     assert evidence["report_policy"] == report_policy
-    assert evidence["report_status"] == ("written" if report_enabled else "disabled")
+    assert evidence["report_status"] == (
+        "failed" if report_fault else "written" if report_written else "disabled"
+    )
     report_path = project / "reports" / "evidence" / run_id / "report.html"
-    if report_enabled:
+    if report_written:
         expected_report = {
             "artifact_type": "html_report",
             "artifact_version": 1,
@@ -1886,7 +1946,9 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         assert report_path.is_file()
     else:
         assert evidence["report_ref"] is None
-        assert not (project / "reports").exists()
+        assert not report_path.exists()
+        if not report_fault:
+            assert not (project / "reports").exists()
     assert len(snapshot["contract_results"]) == len(primary["contract_results"]) == 1
     actual_contract = snapshot["contract_results"][0]
     original_contract = primary["contract_results"][0]
@@ -1934,6 +1996,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     for content in csv_contents.values():
         assert "private-native-error-canary" not in content
         assert "private-malformed-canary" not in content
+        assert "private-report-fault-canary" not in content
         assert str(project) not in content
         assert "qa.source_customers" not in content and "qa.target_customers" not in content
     assert not list((project / "target").rglob("*.tmp"))
@@ -1947,7 +2010,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         repr(outcome.evidence.records),
         caplog.text,
     )
-    if report_enabled:
+    if report_written:
         html = report_path.read_text(encoding="utf-8")
         assert "Full admitted scope compared." in html
         assert ".csv" in html
@@ -1959,6 +2022,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
             "private-canary",
             "private-native-error-canary",
             "private-malformed-canary",
+            "private-report-fault-canary",
             "12345678901234567",
             "qa.source_customers",
             "qa.target_customers",
