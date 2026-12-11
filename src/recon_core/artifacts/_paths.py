@@ -137,7 +137,7 @@ class _ObservedArtifactRoot:
         return None
 
 
-class _UnverifiedRootAlias(ValueError):
+class _UnverifiedRootAliasError(ValueError):
     """A parent traversal could not be verified; retain the known prefix."""
 
     def __init__(self, prefix: _ObservedArtifactRoot) -> None:
@@ -157,7 +157,7 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
         if part == "..":
             prefix = _ObservedArtifactRoot(current, tuple(chain), tuple(missing), tuple(visited))
             if missing:
-                raise _UnverifiedRootAlias(prefix)
+                raise _UnverifiedRootAliasError(prefix)
         current /= part
         if missing:
             missing.append(part)
@@ -166,7 +166,7 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
             identity = _directory_component_identity(current)
         except FileNotFoundError:
             if part == "..":
-                raise _UnverifiedRootAlias(prefix) from None
+                raise _UnverifiedRootAliasError(prefix) from None
             missing.append(part)
             continue
         visited.append((current, identity))
@@ -174,7 +174,7 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
             if len(chain) > 1:
                 chain.pop()
             if chain[-1][1] != identity:
-                raise _UnverifiedRootAlias(prefix)
+                raise _UnverifiedRootAliasError(prefix)
         else:
             chain.append((current, identity))
     return _ObservedArtifactRoot(original, tuple(chain), tuple(missing), tuple(visited))
