@@ -73,7 +73,10 @@ def _resolve_evidence_command(
         or type(cleanup_uncertain_csv_refs) is not tuple
         or any(type(ref) is not int or ref <= 0 for ref in cleanup_uncertain_csv_refs)
         or tuple(sorted(set(cleanup_uncertain_csv_refs))) != cleanup_uncertain_csv_refs
-        or any(ref not in details or details[ref].status != "failed" for ref in cleanup_uncertain_csv_refs)
+        or any(
+            ref not in details or details[ref].status != "failed"
+            for ref in cleanup_uncertain_csv_refs
+        )
         or type(report_cleanup_uncertain) is not bool
         or (report_cleanup_uncertain and report_status != "failed")
     ):
@@ -113,7 +116,9 @@ def _resolve_evidence_command(
                 message="Evidence file cleanup could not be confirmed.",
                 resource_type=resource_type,
                 resource_name=resource_name,
-                hint="Inspect the configured evidence destination locally; do not remove unverified files.",
+                hint=(
+                    "Inspect the configured evidence destination locally; do not remove unverified files."
+                ),
             )
             diagnostics.append(_with_run_projection(cleanup, cleanup))
         if required and category not in {
@@ -124,14 +129,21 @@ def _resolve_evidence_command(
 
     for ref, status in detail_statuses:
         failure(
-            "failure_details", f"check-{ref}", status, policy.failure_details,
+            "failure_details",
+            f"check-{ref}",
+            status,
+            policy.failure_details,
             ref in cleanup_uncertain_csv_refs,
         )
     failure("html_report", None, report_status, policy.report, report_cleanup_uncertain)
     result = ServiceResult(category, diagnostics=tuple(diagnostics))
     facts = _EvidenceCommandFacts(
-        outcome, detail_statuses, report_status, result,
-        cleanup_uncertain_csv_refs, report_cleanup_uncertain,
+        outcome,
+        detail_statuses,
+        report_status,
+        result,
+        cleanup_uncertain_csv_refs,
+        report_cleanup_uncertain,
     )
     # As with run diagnostic provenance, dataclasses.replace drops owner proof.
     object.__setattr__(facts, "_owner_result", result)
