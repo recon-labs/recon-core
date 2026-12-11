@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from recon_core.artifacts._evidence_publication import _CsvReceipt, _EvidenceBundle, _ReportReceipt
+from recon_core.artifacts._evidence_publication import (
+    _CsvReceipt,
+    _EvidenceBundle,
+    _preflight_evidence_roots,
+    _ReportReceipt,
+)
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _inspect_regular_artifact,
@@ -323,6 +328,7 @@ def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = Fals
         evidence=_SealedEvidence(outcome.run_id, policy, records),
         result_destination=_ResultDestination(target.root, target.root_identity),
         configured_report_root=report.root if mode != "csv" else None,
+        evidence_roots=_preflight_evidence_roots(target.root, report.root if mode != "csv" else None),
     )
     report_receipt = None
     if mode != "csv":
@@ -878,6 +884,7 @@ def test_v2_early_report_with_no_detail_records(tmp_path, scope_kind):
         ),
         configured_report_root=report.root,
         result_destination=_ResultDestination(target, identity),
+        evidence_roots=_preflight_evidence_roots(target, report.root),
     )
     candidate = _written_candidate(outcome, {}, (), receipt)
     assert candidate["evidence"]["report_status"] == "written"
@@ -1448,3 +1455,39 @@ def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypa
             assert not leaf.exists()
     assert (target / "evidence" / outcome.run_id / "check-2.csv").is_file()
     assert not destination.final_path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("variant", ("unchanged", "replaced_root", "failed_plan", "missing_plan"))
+def test_snapshot_report_receipt_bound_to_preflight_root(tmp_path, variant):
+    outcome, details, receipts, report = _written_fixture(tmp_path)
+    assert report is not None
+    if variant == "replaced_root":
+        # A current, internally consistent receipt at the same configured
+        # spelling is not proof of the root observed by this invocation.
+        payload = report.path.read_bytes()
+        report.bundle.root.rename(report.bundle.root.with_name("old-reports"))
+        new = _bundle(report.bundle.root, outcome.run_id)
+        path = new.directory / "report.html"
+        path.write_bytes(payload)
+        report = _ReportReceipt(new, _inspect_regular_artifact(path), len(payload))
+        report.bundle.verify(outcome.run_id)
+        report._verify_file()
+    elif variant == "failed_plan":
+        outcome = replace(
+            outcome,
+            evidence_roots=replace(outcome.evidence_roots, report=None, report_failed=True),
+        )
+    elif variant == "missing_plan":
+        outcome = replace(outcome, evidence_roots=None)
+
+    if variant == "unchanged":
+        assert _written_candidate(outcome, details, receipts, report)["evidence"]["report_status"] == (
+            "written"
+        )
+    else:
+        with pytest.raises(ValueError, match="Invalid run result snapshot"):
+            _written_candidate(outcome, details, receipts, report)
+    assert report.path.is_file()
+    assert all(receipt.path.is_file() for receipt in receipts)
+    assert not outcome.result_destination.final_path.exists()
