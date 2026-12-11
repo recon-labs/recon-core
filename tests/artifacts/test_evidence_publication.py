@@ -1289,7 +1289,9 @@ def test_owned_stage_does_not_retry_uncertain_descriptor_close(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("fault", ("parent_denied", "bundle_full", "post_mkdir", "handoff", "cleanup_denied"))
+@pytest.mark.parametrize(
+    "fault", ("parent_denied", "bundle_full", "post_mkdir", "handoff", "cleanup_denied")
+)
 def test_owned_namespace_creation_failure_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
