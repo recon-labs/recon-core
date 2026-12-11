@@ -3029,3 +3029,70 @@ copying or management, no global umask changes, no weakening private
 scratch protections. Actual inherited-mode/ACL comparisons required,
 including restrictive and shared destinations. B16 exclusive writer
 lifecycle/fault handling follows; do not prematurely activate v2.
+
+## B3 B15 ordinary destination creation primitive checkpoint - 2026-12-11
+
+B15 in progress, not full acceptance. Isolated branch
+`audit/m9-2-b15-output-20261211` starts at integrated B14 feature
+baseline eadfb02c21cd73559c773979a9ccfcfa912158bd. Test-first
+b1a7d22096ddb9b9faebe2470454b7655519ae92:
+[RED run 48746099240](https://github.com/recon-labs/recon-core/actions/runs/48746099240)
+Linux 9, macOS 10, Windows 9 intended missing-primitive failures.
+Implementation f2319e2e4d78c3c9437acef85aa779ac2a7fa89a in existing
+artifacts/_paths.py creates ordinary exclusive generated directories
+(0777 request) and ordinary exclusive same-directory output stages
+(O_CREAT|O_EXCL|O_WRONLY, binary flag where applicable, 0666 request).
+Existing parent identity and generated reserved case/name absence
+checked before creation. No permission or ACL modification, copying,
+deployment detection, umask modification or private scratch coupling
+in product. Caller owns the opened descriptor and must prove handle
+and path identity, close and handle proven-owned residue in B16.
+Initial run 48746199488: all native tests passed; formatting correction.
+Actual test fixtures compare ordinary controls, precommit stages and
+test-only same-directory replacement for CSV, HTML and JSON. POSIX
+027/077, group/setgid and actual macOS inherited ACL; Windows ordinary,
+restrictive and shared inherited ACL. Test-only fixture permission
+changes, restored test-process umask, parent access unchanged. No
+production file creation activated and no claim of full writer commit
+or independent-user access proof.
+
+Fresh review found new directory and parent identity could change after
+post-mkdir reserved-name inspection. Test-first
+7fb09844b10c2501ba4fc2ee7ab34d122fefef7a; initial selector omitted
+review cases, corrected at 20a7bbbaa5f3b772b22205683bb62b2e051de4cd.
+[RED run 48746483055](https://github.com/recon-labs/recon-core/actions/runs/48746483055):
+two intended failures on each native OS, 9 Linux/10 macOS/9 Windows
+existing cases passed. Fix 744813d192c5ef5c6f0d37a139a785cabc3b8fbe
+rechecks both identities after reserved-name inspection. Run
+48746594736: 11 Linux, 12 macOS, 11 Windows tests passed; Linux lint
+fixture line length corrected at 0d97dcefdb0790b36c583dc7463e9ccd1411a82e.
+
+Pinned [GREEN run 48746744831](https://github.com/recon-labs/recon-core/actions/runs/48746744831),
+candidate 0d97dcefdb0790b36c583dc7463e9ccd1411a82e:
+Linux 22.04 job 149852202319 (11 selected permission/creation tests,
+520 related artifact/report/projection/service policy tests passed,
+one existing Windows junction skipped on Linux); macOS 15 job
+149852202692 (12 passed); Windows 2022 job 149852202811 (11 passed).
+Formatting, lint, mypy 131 sources, capture validation, 73 capture
+tests and changed-path advisory GREEN on Linux. 11 new Linux/Windows
+cases, 12 macOS cases; three new capture anchors, 595 prior references
+preserved (598 total). Temporary workflow removed at
+aaf49e6e86193bce246981b4dd5445315bbff458; removal-only diff.
+Existing v1 writer, all three native private scratch modules, approved
+HTML renderer and design contract blobs unchanged. No product scope,
+permission policy or material design decision changed.
+
+Remaining B15: connect these ordinary creation operations to verified
+namespace ownership and staged output lifecycle without duplicating
+existing finalizer or v1 writer; preserve shared/nested root creation
+identity transition and prove actual product stages and committed
+artifacts match ordinary destination controls, including JSON v2 path.
+Coordinate B16 fault/cleanup handling, B17 JSON-last and B4 full required
+platform/browser/CLI/native gates. Do not prematurely claim live v2 or
+full B15 acceptance, or integrate this partial checkpoint into feature.
+Existing feature remains eadfb02c21cd73559c773979a9ccfcfa912158bd.
+Split Decision: Follow Existing Split. Anti-pattern check: clear within
+primitive scope; existing filesystem identity and case guard reused.
+Review-fix: two functional identity findings, selector/format/lint
+issues corrected and revalidated. Local checkout unavailable; approved
+remote CI fallback. No main merge, PR, tag or release.
