@@ -101,7 +101,10 @@ def _stable_execution(execution, expected_calls):
     assigned = memory.pop("assignment")
     assert type(adjusted) is int and adjusted > 0
     assert assigned == adjusted
-    assert memory["reported_lower"] <= assigned <= memory["reported_upper"]
+    lower = memory.pop("reported_lower")
+    upper = memory.pop("reported_upper")
+    assert type(lower) is int and type(upper) is int
+    assert lower <= assigned <= upper
     # M9.1 bounded acquisition uses the existing key-safety reader; row-count
     # summary evidence reuses comparison values without another native query.
     assert stable.pop("native_execute_attempts") == expected_calls
