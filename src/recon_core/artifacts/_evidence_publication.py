@@ -396,6 +396,8 @@ class _OwnedEvidenceBatch:
     namespaces: tuple[_OwnedEvidenceNamespace, ...]
     failed_csv_refs: tuple[int, ...]
     report_failed: bool
+    eligible: tuple[_RetainedCheckEvidence, ...] = field(repr=False)
+    csv_invalid: bool
 
 
 def _refresh_namespace(
@@ -411,7 +413,9 @@ def _refresh_namespace(
 
 
 def _materialize_configured_root(
-    root: _ObservedArtifactRoot, created: set[_Identity]
+    root: _ObservedArtifactRoot,
+    created: set[_Identity],
+    reserved: set[tuple[_Identity, str]],
 ) -> _ObservedArtifactRoot:
     """Create only missing authored components, preserving their actual spelling."""
     while root.missing:
@@ -419,7 +423,10 @@ def _materialize_configured_root(
         prefix = root.original.parents[len(root.missing) - 1]
         child = prefix / root.missing[0]
         parent_identity = root.chain[-1][1]
-        if _inspect_artifact_directory(prefix) != parent_identity:
+        if (
+            _inspect_artifact_directory(prefix) != parent_identity
+            or (parent_identity, child.name.casefold()) in reserved
+        ):
             raise _unsafe_destination()
         # Authored components are not generated reserved names. Do not impose
         # a case-insensitive spelling policy on otherwise valid configured roots.
@@ -438,21 +445,24 @@ def _materialize_configured_root(
 
 
 def _claim_namespace(
-    plan: _EvidenceNamespacePlan, created: set[_Identity]
+    plan: _EvidenceNamespacePlan,
+    created: set[_Identity],
+    reserved: set[tuple[_Identity, str]],
 ) -> _OwnedEvidenceNamespace:
     plan = _refresh_namespace(plan, created)
-    root = _materialize_configured_root(plan.roots[0], created)
+    root = _materialize_configured_root(plan.roots[0], created, reserved)
     plan = _refresh_namespace(plan, created)
     parent = plan.parents[0]
+    reserved.add((root.chain[-1][1], "evidence"))
     if parent.missing:
         if parent.missing != ("evidence",):
             raise _unsafe_destination()
         identity = _create_output_directory(parent.original, parent_identity=root.chain[-1][1])
         created.add(identity)
     plan = _refresh_namespace(plan, created)
-    directory_identity = _create_output_directory(
-        plan.directory, parent_identity=plan.parents[0].chain[-1][1]
-    )
+    parent_identity = plan.parents[0].chain[-1][1]
+    reserved.add((parent_identity, plan.invocation_id))
+    directory_identity = _create_output_directory(plan.directory, parent_identity=parent_identity)
     bundles = []
     for root, parent in zip(plan.roots, plan.parents, strict=True):
         root.verify()
@@ -483,16 +493,30 @@ def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch
     File staging and failure cleanup are separate publication steps.
     """
     created: set[_Identity] = set()
+    reserved: set[tuple[_Identity, str]] = set()
     failed = set(batch.failed_csv_refs)
     report_failed = batch.report_failed
     owned: list[_OwnedEvidenceNamespace] = []
     for plan in batch.namespaces:
         try:
-            owned.append(_claim_namespace(plan, created))
+            owned.append(_claim_namespace(plan, created, reserved))
         except (OSError, ValueError):
             failed.update(plan.csv_refs)
             report_failed |= plan.report
-    return _OwnedEvidenceBatch(tuple(owned), tuple(sorted(failed)), report_failed)
+    verified = []
+    for namespace in owned:
+        try:
+            for bundle in (namespace.target, namespace.report):
+                if bundle is not None:
+                    bundle.verify(bundle.invocation_id)
+        except (OSError, ValueError):
+            failed.update(namespace.csv_refs)
+            report_failed |= namespace.report is not None
+        else:
+            verified.append(namespace)
+    return _OwnedEvidenceBatch(
+        tuple(verified), tuple(sorted(failed)), report_failed, batch.eligible, batch.csv_invalid
+    )
 
 
 @dataclass(frozen=True, slots=True)
