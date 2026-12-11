@@ -1669,3 +1669,122 @@ def test_final_receipt_guard_rejects_replaced_bundle_with_preserved_leaves(
     for receipt in (*receipts, report):
         assert _inspect_regular_artifact(receipt.path) == receipt.identity
     assert not outcome.result_destination.final_path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+@pytest.mark.parametrize(
+    "fault",
+    ("none", "json", "foreign_json", "foreign_csv", "unlink", "foreign_bundle", "json_stage"),
+)
+def test_json_last_finalizer_and_owned_rollback(tmp_path, monkeypatch, shared, fault):
+    from recon_core.artifacts import _evidence_publication as owner
+
+    outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+    assert synthetic_report is not None
+    for receipt in (*synthetic_csv, synthetic_report):
+        receipt.path.unlink()
+    synthetic_csv[0].bundle.directory.rmdir()
+    synthetic_report.bundle.directory.rmdir()
+    target = outcome.result_destination.directory
+    report = target if shared else outcome.configured_report_root
+    destination, roots = owner._prepare_local_evidence_destination(target, report)
+    outcome = replace(
+        outcome,
+        result_destination=destination,
+        evidence_roots=roots,
+        configured_report_root=report,
+        project_root_observation=_observe_artifact_root(tmp_path.resolve()),
+    )
+    prior = target / "evidence" / ("run-" + "f" * 32)
+    prior.mkdir()
+    (prior / "keep.csv").write_bytes(b"previous")
+    target_bundle = target / "evidence" / outcome.run_id
+    report_bundle = report / "evidence" / outcome.run_id
+    first = target_bundle / "check-1.csv"
+    second = target_bundle / "check-2.csv"
+    html = report_bundle / "report.html"
+    attempts = []
+    original_replace = os.replace
+    original_unlink = Path.unlink
+
+    def commit(stage, final):
+        attempts.append(final.name)
+        assert stage.parent == final.parent
+        if final == destination.final_path:
+            assert first.is_file() and second.is_file() and html.is_file()
+            candidate = json.loads(stage.read_bytes())
+            assert candidate["artifact_version"] == 2
+            assert candidate["invocation"]["exit_code"] == 1
+            assert candidate["evidence"]["report_status"] == "written"
+            assert len(candidate["artifact_refs"]) == 4
+            if fault != "none":
+                if fault == "foreign_json":
+                    final.write_bytes(b"other invocation")
+                elif fault == "foreign_csv":
+                    first.rename(first.with_suffix(".moved"))
+                    first.write_bytes(b"foreign evidence")
+                elif fault == "foreign_bundle":
+                    target_bundle.rename(target_bundle.with_name("moved-bundle"))
+                    target_bundle.mkdir()
+                    (target_bundle / "keep").write_bytes(b"foreign bundle")
+                raise OSError("private-canary")
+        return original_replace(stage, final)
+
+    def unlink(path, *args, **kwargs):
+        if fault == "unlink" and path == first:
+            raise PermissionError("private-canary")
+        if fault == "json_stage" and path.name.startswith(".run_results.json."):
+            raise PermissionError("private-canary")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", commit)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    primary = outcome.service_result
+    result = publication._finalize_run_publication(
+        outcome, generated_at=_TIMESTAMP, artifact_version=2
+    )
+    assert outcome.service_result is primary
+    assert attempts == ["check-1.csv", "check-2.csv", "report.html", "run_results.json"]
+    assert (prior / "keep.csv").read_bytes() == b"previous"
+    assert "private-canary" not in repr(result)
+    codes = [diag.code for diag in result.diagnostics]
+    if fault == "none":
+        assert result.exit_category is ExitCategory.CHECK_FAILURE
+        assert destination.final_path.is_file()
+        assert first.is_file() and second.is_file() and html.is_file()
+        assert "run_results.json written" in result.message
+        assert codes == []
+        return
+
+    assert result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert "Run result not written" in result.message
+    assert "primary: check_failure" in result.message
+    assert "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED" in codes
+    assert ("RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN" in codes) is (fault == "json_stage")
+    assert ("RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes) is (
+        fault in ("foreign_csv", "unlink", "foreign_bundle")
+    )
+    if fault == "foreign_json":
+        assert destination.final_path.read_bytes() == b"other invocation"
+    else:
+        assert not destination.final_path.exists()
+    if fault == "foreign_csv":
+        assert first.read_bytes() == b"foreign evidence"
+        assert first.with_suffix(".moved").is_file()
+    elif fault == "unlink":
+        assert first.is_file()
+    elif fault == "foreign_bundle":
+        assert (target_bundle / "keep").read_bytes() == b"foreign bundle"
+        moved = target_bundle.with_name("moved-bundle")
+        assert (moved / "check-1.csv").is_file()
+        assert (moved / "check-2.csv").is_file()
+        if shared:
+            assert (moved / "report.html").is_file()
+    else:
+        assert not target_bundle.exists()
+    assert not second.exists()
+    assert not html.exists()
+    if not shared:
+        assert not report_bundle.exists()
+    assert bool(list(target.glob(".run_results.json.*.tmp"))) is (fault == "json_stage")
