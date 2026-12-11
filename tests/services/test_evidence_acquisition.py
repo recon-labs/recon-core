@@ -1720,9 +1720,7 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
         assert [diagnostic["code"] for diagnostic in diagnostics] == [
             "RC_EVIDENCE_DETAIL_UNAVAILABLE"
         ]
-        assert diagnostics[0]["severity"] == (
-            "error" if detail_policy == "required" else "warning"
-        )
+        assert diagnostics[0]["severity"] == ("error" if detail_policy == "required" else "warning")
         assert (project / "warehouse.duckdb").read_bytes() == original_database
 
 
