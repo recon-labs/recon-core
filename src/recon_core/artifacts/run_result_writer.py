@@ -3,7 +3,7 @@
 import json
 import os
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -142,7 +142,12 @@ def _publish_result(destination: _ResultDestination, snapshot: object) -> None:
         raise _ResultPublicationError(cleanup_uncertain=cleanup_uncertain) from None
 
 
-def _publish_v2_result(destination: _ResultDestination, snapshot: object) -> None:
+def _publish_v2_result(
+    destination: _ResultDestination,
+    snapshot: object,
+    *,
+    before_replace: Callable[[], None] | None = None,
+) -> None:
     """Publish a validated v2 snapshot with ordinary destination inheritance."""
 
     def chunks() -> Iterator[bytes]:
@@ -158,6 +163,7 @@ def _publish_v2_result(destination: _ResultDestination, snapshot: object) -> Non
             verify=destination.verify,
             chunks=chunks(),
             replace_existing=True,
+            before_replace=before_replace,
         )
     except _OutputPublicationError as error:
         raise _ResultPublicationError(cleanup_uncertain=error.cleanup_uncertain) from None
