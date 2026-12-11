@@ -568,7 +568,8 @@ def destination_access_fixture(
                 [
                     "chmod",
                     "+a",
-                    "everyone allow list,search,readattr,readsecurity,file_inherit,directory_inherit",
+                    "everyone allow list,search,readattr,readsecurity,"
+                    "file_inherit,directory_inherit",
                     str(parent),
                 ],
                 check=True,
