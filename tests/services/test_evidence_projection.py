@@ -1162,8 +1162,10 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
         project_identity=_inspect_artifact_directory(tmp_path.resolve()),
     )
     report_status = (
-        "written" if fault in ("none", "csv")
-        else "unavailable" if fault in ("view", "view_cleanup")
+        "written"
+        if fault in ("none", "csv")
+        else "unavailable"
+        if fault in ("view", "view_cleanup")
         else "failed"
     )
     assert facts.report_status == report_status
@@ -1192,12 +1194,12 @@ def test_actual_evidence_publication_handoff(tmp_path, monkeypatch, shared, faul
         assert codes[0] == "RC_EVIDENCE_DETAIL_PUBLICATION_FAILED"
     if report_status != "written":
         assert (
-            "RC_EVIDENCE_REPORT_UNAVAILABLE" if report_status == "unavailable"
+            "RC_EVIDENCE_REPORT_UNAVAILABLE"
+            if report_status == "unavailable"
             else "RC_EVIDENCE_REPORT_PUBLICATION_FAILED"
         ) in codes
     assert ("RC_EVIDENCE_CLEANUP_UNCERTAIN" in codes) is (
-        fault in ("report_cleanup", "report_receipt")
-        or (fault == "view_cleanup" and not shared)
+        fault in ("report_cleanup", "report_receipt") or (fault == "view_cleanup" and not shared)
     )
     assert candidate["command"]["exit_code"] == (3 if fault in ("csv", "both") else 1)
     assert candidate["invocation"]["exit_code"] == 1
