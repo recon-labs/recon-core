@@ -1726,7 +1726,9 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     report_policy = (
         report_enabled.removeprefix("failed-")
         if isinstance(report_enabled, str)
-        else requirement if report_enabled else "disabled"
+        else requirement
+        if report_enabled
+        else "disabled"
     )
     policy = _parse_evidence_policy({"failure-details": requirement, "report": report_policy})
     service = RunService(start_path=project)
