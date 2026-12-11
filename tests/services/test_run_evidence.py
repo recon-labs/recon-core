@@ -94,17 +94,20 @@ def _single_check(snapshot):
 
 def _stable_execution(execution, expected_calls):
     # Compare every stable execution fact, including admission and release.
-    # Auto memory assignments legitimately depend on the host at run time.
+    # Automatic memory and spill targets use fresh host capacity observations.
+    # Require each assignment and readback to agree in its own invocation,
+    # while retaining every other stable control and execution fact.
     stable = deepcopy(execution)
-    memory = stable["native_controls"]["memory"]
-    adjusted = memory.pop("adjusted")
-    assigned = memory.pop("assignment")
-    assert type(adjusted) is int and adjusted > 0
-    assert assigned == adjusted
-    lower = memory.pop("reported_lower")
-    upper = memory.pop("reported_upper")
-    assert type(lower) is int and type(upper) is int
-    assert lower <= assigned <= upper
+    for setting, minimum in (("memory", 1), ("spill", 0)):
+        control = stable["native_controls"][setting]
+        adjusted = control.pop("adjusted")
+        assigned = control.pop("assignment")
+        assert type(adjusted) is int and adjusted >= minimum
+        assert type(assigned) is int and assigned == adjusted
+        lower = control.pop("reported_lower")
+        upper = control.pop("reported_upper")
+        assert type(lower) is int and type(upper) is int
+        assert 0 <= lower <= assigned <= upper
     # M9.1 bounded acquisition uses the existing key-safety reader; row-count
     # summary evidence reuses comparison values without another native query.
     assert stable.pop("native_execute_attempts") == expected_calls
