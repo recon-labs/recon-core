@@ -458,7 +458,7 @@ def _project_evidence_command(
                 for ref in command.cleanup_uncertain_csv_refs
             )
             and type(command.report_cleanup_uncertain) is bool
-            and (not command.report_cleanup_uncertain or report_status == "failed")
+            and (not command.report_cleanup_uncertain or report_status in ("failed", "unavailable"))
             and len(command.result.diagnostics)
             == failures
             + len(command.cleanup_uncertain_csv_refs)
