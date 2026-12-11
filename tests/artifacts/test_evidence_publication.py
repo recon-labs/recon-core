@@ -487,7 +487,9 @@ def test_namespace_verification_rejects_inconsistent_shared_and_generated_facts(
     batch = _batch(roots, destination, _sealed())
     csv, html = batch.namespaces
     if variant == "different_parents":
-        candidate = replace(csv, roots=csv.roots + html.roots, parents=csv.parents + html.parents, report=True)
+        candidate = replace(
+            csv, roots=csv.roots + html.roots, parents=csv.parents + html.parents, report=True
+        )
     elif variant == "duplicate":
         candidate = replace(csv, csv_refs=(1, 1))
     elif variant == "bool_ref":
