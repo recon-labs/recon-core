@@ -1700,14 +1700,14 @@ def _process_evidence_outcome(root: Path, report: Path, run_id: str):
 
 
 def _run_evidence_process(root: Path, report: Path, run_id: str, leaf: str, boundary: str):
-    """Terminate the child at a real replacement call; no cleanup handler runs."""
+    """Exercise a real replacement boundary in an independent process."""
     from recon_core.services._run_publication import _finalize_run_publication
 
     outcome = _process_evidence_outcome(root, report, run_id)
     original = os.replace
 
     def commit(stage, final):
-        if final.name == leaf and boundary in ("wait_success", "wait_fail"):
+        if final.name == leaf and boundary.startswith("wait_"):
             import time
 
             # Synchronize independent real processes outside the output roots.
@@ -1720,12 +1720,12 @@ def _run_evidence_process(root: Path, report: Path, run_id: str, leaf: str, boun
                 time.sleep(0.01)
             if boundary == "wait_fail":
                 raise OSError("Injected required JSON replacement failure")
-        if final.name == leaf and boundary == "before":
+        if final.name == leaf and boundary in ("before", "wait_exit_before"):
             assert stage.parent == final.parent
             assert stage.stat().st_size > 0
             os._exit(_PROCESS_EXIT)
         original(stage, final)
-        if final.name == leaf and boundary == "after":
+        if final.name == leaf and boundary in ("after", "wait_exit_after"):
             assert final.is_file()
             os._exit(_PROCESS_EXIT)
 
@@ -1868,7 +1868,7 @@ def _await_replacement_gate(process, root, run_id):
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
 @pytest.mark.parametrize("shared", (False, True))
 @pytest.mark.parametrize("order", ("first_then_second", "second_then_first"))
-@pytest.mark.parametrize("second_fails", (False, True))
+@pytest.mark.parametrize("second_fails", (False, True, "abrupt_before", "abrupt_after"))
 def test_overlapping_publication_processes(tmp_path, shared, order, second_fails):
     root = tmp_path.resolve()
     target = root / "target"
@@ -1883,12 +1883,19 @@ def test_overlapping_publication_processes(tmp_path, shared, order, second_fails
         for path in directory.iterdir()
     }
     processes = {}
-    snapshots = {}
+    candidates = {}
     bundles = {}
 
     try:
         for run_id in (_RUN, _OLD):
-            boundary = "wait_fail" if run_id == _OLD and second_fails else "wait_success"
+            boundary = "wait_success"
+            if run_id == _OLD:
+                boundary = {
+                    False: "wait_success",
+                    True: "wait_fail",
+                    "abrupt_before": "wait_exit_before",
+                    "abrupt_after": "wait_exit_after",
+                }[second_fails]
             processes[run_id] = subprocess.Popen(
                 _evidence_process_command(root, report, run_id, "run_results.json", boundary),
                 cwd=Path(__file__).resolve().parents[2],
@@ -1906,6 +1913,17 @@ def test_overlapping_publication_processes(tmp_path, shared, order, second_fails
             assert not (target / "run_results.json").exists()
 
         assert all(process.poll() is None for process in processes.values())
+        # Read the complete, closed stage of each paused writer before
+        # releasing either replacement. Compare the authoritative file with
+        # these independent byte-level oracles, not with itself after commit.
+        for stage in target.glob(".run_results.json.*.tmp"):
+            data = stage.read_bytes()
+            staged = json.loads(data)
+            run_id = staged["invocation_id"]
+            assert run_id in processes and run_id not in candidates
+            candidates[run_id] = data
+        assert set(candidates) == {_RUN, _OLD}
+        assert candidates[_RUN] != candidates[_OLD]
         # Both invocations are actually poised to commit different complete
         # snapshots. The final authoritative file follows actual replace order.
         release_order = (_RUN, _OLD) if order == "first_then_second" else (_OLD, _RUN)
@@ -1913,20 +1931,22 @@ def test_overlapping_publication_processes(tmp_path, shared, order, second_fails
         for run_id in release_order:
             (root / f"{run_id}.release").touch()
             _, stderr = processes[run_id].communicate(timeout=30)
-            assert processes[run_id].returncode == 0, stderr
-            if run_id == _OLD and second_fails:
+            outcome = second_fails if run_id == _OLD else False
+            abrupt = outcome in ("abrupt_before", "abrupt_after")
+            assert processes[run_id].returncode == (_PROCESS_EXIT if abrupt else 0), stderr
+            if outcome is True:
                 assert all(not path.exists() for path in bundles[run_id])
                 assert not (target / "evidence" / run_id).exists()
                 assert not (report / "evidence" / run_id).exists()
             else:
-                last_success = run_id
-                _assert_process_snapshot(target, report, run_id)
-                snapshots[run_id] = (target / "run_results.json").read_bytes()
+                if outcome != "abrupt_before":
+                    last_success = run_id
+                    _assert_process_snapshot(target, report, run_id)
                 assert all(path.read_bytes() == data for path, data in bundles[run_id].items())
             if last_success is None:
                 assert not (target / "run_results.json").exists()
             else:
-                assert (target / "run_results.json").read_bytes() == snapshots[last_success]
+                assert (target / "run_results.json").read_bytes() == candidates[last_success]
             assert all(path.read_bytes() == data for path, data in previous_files.items())
 
         assert last_success is not None
@@ -1934,10 +1954,18 @@ def test_overlapping_publication_processes(tmp_path, shared, order, second_fails
         assert all(
             path.read_bytes() == data
             for run_id, files in bundles.items()
-            if not (run_id == _OLD and second_fails)
+            if not (run_id == _OLD and second_fails is True)
             for path, data in files.items()
         )
-        assert not any(path for base in {target, report} for path in base.rglob("*.tmp"))
+        stages = {path for base in {target, report} for path in base.rglob("*.tmp")}
+        if second_fails == "abrupt_before":
+            assert len(stages) == 1
+            stage = stages.pop()
+            assert stage.parent == target
+            assert stage.name.startswith(".run_results.json.")
+            assert stage.read_bytes() == candidates[_OLD]
+        else:
+            assert not stages
     finally:
         # Always reap our own test children, including assertion/timeout paths.
         for process in processes.values():
