@@ -188,6 +188,7 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
     if fault in ("unavailable", "disabled"):
+
         def observe(path):
             if fault == "disabled":
                 pytest.fail("Disabled report inspected project identity")
@@ -229,4 +230,3 @@ def test_project_identity_is_retained_before_publication_preflight(tmp_path, mon
     assert snapshot.read_bytes() == before
     assert facts.command.result.exit_category is outcome.service_result.exit_category
     assert "private-project-canary" not in repr(facts)
-
