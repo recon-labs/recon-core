@@ -50,6 +50,7 @@ def _commit_ordinary_output(
     chunks: Iterable[bytes],
     expected_bytes: int | None = None,
     replace_existing: bool = False,
+    before_replace: Callable[[], None] | None = None,
 ) -> tuple[tuple[int, int], int]:
     """Commit authorized bytes using the destination's ordinary creation policy.
 
@@ -100,6 +101,8 @@ def _commit_ordinary_output(
         if _inspect_regular_artifact(final) is not None and not replace_existing:
             raise OSError("Reserved output already exists.")
         verify()
+        if before_replace is not None:
+            before_replace()
         if _inspect_regular_artifact(stage) != identity or stage.lstat().st_size != count:
             raise OSError("Output stage identity or size changed.")
         if _inspect_regular_artifact(final) is not None and not replace_existing:
