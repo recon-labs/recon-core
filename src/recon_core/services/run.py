@@ -47,6 +47,7 @@ from recon_core.artifacts import (
     LoadedCompiledContractArtifact,
 )
 from recon_core.artifacts._evidence_publication import _prepare_local_evidence_destination
+from recon_core.artifacts._paths import _observe_artifact_root
 from recon_core.artifacts.compiled_contract_loader import _ToleranceReferenceState
 from recon_core.check_engine import (
     CHECK_ENGINE_INTERNAL_ERROR,
@@ -259,6 +260,13 @@ class RunService:
             invocation.evidence_policy = context.config._evidence_policy
             if invocation.evidence_policy.report is not _EvidenceRequirement.DISABLED:
                 invocation.configured_report_root = context.paths.report_path
+                try:
+                    observation = _observe_artifact_root(context.project_root)
+                    if not observation.missing:
+                        invocation.project_root_observation = observation
+                except (OSError, ValueError):
+                    # Report context is optional proof, not a new execution admission rule.
+                    pass
         if (
             invocation.publication_required
             and invocation.evidence_policy is not None
