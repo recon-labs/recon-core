@@ -920,7 +920,6 @@ def _verify_snapshot_receipts(
                 _verify_csv_receipt(receipt, target, written)
                 if receipt.encoded_bytes != encoded_bytes[receipt.check_ref]:
                     raise _invalid_receipt()
-            target.verify(invocation_id)
         if report_receipt is not None:
             if (
                 type(report_receipt) is not _ReportReceipt
@@ -933,10 +932,12 @@ def _verify_snapshot_receipts(
             report.verify(invocation_id)
             _matching_artifact_entries(report_receipt.path)
             report_receipt._verify_file()
-            report.verify(invocation_id)
         destination.verify()
         if report_receipt is not None:
             _verify_report_root_binding(roots, report_root, report_receipt.bundle)
+            report_receipt.bundle.verify(invocation_id)
+        if csv_receipts:
+            csv_receipts[0].bundle.verify(invocation_id)
         # Context verification can outlive an earlier leaf observation. Recheck
         # each reserved leaf after the final guards without a per-leaf scan.
         if csv_receipts:
@@ -1019,6 +1020,7 @@ def _verify_references(
         if written:
             raise _invalid_receipt()
         _verify_report_project(context)
+        report.verify(invocation_id)
         return {}
     if type(target) is not _EvidenceBundle:
         raise _invalid_receipt()
@@ -1054,9 +1056,9 @@ def _verify_references(
         ):
             raise _invalid_receipt()
         references[receipt.check_ref] = reference
+    _verify_report_project(context)
     report.verify(invocation_id)
     target.verify(invocation_id)
-    _verify_report_project(context)
     _matching_artifact_entries_batch(target.directory, names)
     for receipt in context.csv_receipts:
         _verify_csv_receipt(receipt, target, written)
