@@ -1192,6 +1192,7 @@ def test_cancellation_before_projection_seal_cannot_return_success(
     _assert_no_runtime_outputs(tmp_path)
 
 
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.regression_capture("run-invocation-identity-timing")
 def test_cancelled_run_never_dispatches_later_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1235,6 +1236,37 @@ def test_cancelled_run_never_dispatches_later_checks(
     assert outcome.scope_facts.complete is True
     assert outcome.scope_facts.finalized_check_count == 2
     _assert_no_runtime_outputs(tmp_path)
+
+    # Repeat through the public finalizer, preserving the original execution-only proof.
+    event.clear()
+    dispatched.clear()
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: required, failure-details: required}\n",
+        encoding="utf-8",
+    )
+    public = RunService(start_path=tmp_path).execute(cancel_event=event)
+    assert dispatched == ["first"]
+    assert public.exit_category is ExitCategory.RUNTIME_ERROR
+    snapshot = json.loads((tmp_path / "target" / "run_results.json").read_bytes())
+    assert snapshot["invocation"]["exit_code"] == snapshot["command"]["exit_code"] == 3
+    assert snapshot["invocation"]["stop_cause"] == "run_cancelled"
+    assert snapshot["command"]["diagnostics"] == []
+    assert snapshot["diagnostics"] == public.to_dict()["diagnostics"]
+    assert snapshot["summary"]["pass"] == snapshot["summary"]["not_executable"] == 1
+    actual = snapshot["contract_results"][0]["check_results"]
+    assert [check["status"] for check in actual] == ["pass", "not_executable"]
+    assert [check["evidence"]["reason_code"] for check in actual] == [
+        "not_failed",
+        "not_executed",
+    ]
+    assert snapshot["evidence"]["report_status"] == "written"
+    assert snapshot["evidence"]["detail_status_counts"]["skipped"] == 2
+    assert not (tmp_path / "target" / "evidence").exists()
+    report = tmp_path / "reports" / "evidence" / snapshot["invocation_id"] / "report.html"
+    assert report.is_file()
+    assert not list(tmp_path.rglob("*.tmp"))
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")

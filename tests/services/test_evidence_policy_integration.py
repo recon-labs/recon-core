@@ -106,11 +106,15 @@ def test_untrusted_configuration_preserves_existing_outputs(
 ) -> None:
     write_project(tmp_path)
     config = tmp_path / "recon_project.yml"
-    if not early_stop:
-        config.write_text(
-            config.read_text(encoding="utf-8") + "evidence: {permissions: private}\n",
-            encoding="utf-8",
-        )
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + (
+            "evidence: {report: required, failure-details: required}\n"
+            if early_stop
+            else "evidence: {report: required, permissions: PRIVATE_CANARY}\n"
+        ),
+        encoding="utf-8",
+    )
     target = tmp_path / "target"
     target.mkdir()
     result_path = target / "run_results.json"
@@ -132,8 +136,32 @@ def test_untrusted_configuration_preserves_existing_outputs(
 
     monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", unexpected_preflight)
     monkeypatch.setattr(run_module, "_finalize_run_publication", finalize)
-    RunService(start_path=tmp_path).execute(cancel_event=cancel)
+    previous_csv = target / "evidence" / "old.csv"
+    previous_report = tmp_path / "reports" / "old.html"
+    for path in (previous_csv, previous_report):
+        path.parent.mkdir()
+        path.write_bytes(b"old-evidence")
+    result = RunService(start_path=tmp_path).execute(cancel_event=cancel)
     assert result_path.read_bytes() == b"old-result"
+    assert previous_csv.read_bytes() == previous_report.read_bytes() == b"old-evidence"
+    assert result.to_dict()["exit_code"] == (3 if early_stop else 4)
+    assert len(result.diagnostics) == 1
+    diagnostic = result.diagnostics[0]
+    assert diagnostic.code == (
+        "RC_RUNTIME_RUN_CANCELLED" if early_stop else "RC_CONFIG_INVALID_PROJECT_CONFIG"
+    )
+    assert diagnostic.message == (
+        "Run cancellation was requested." if early_stop else "Unknown or invalid evidence setting."
+    )
+    assert diagnostic.hint == (
+        "Start a new invocation when ready."
+        if early_stop
+        else "Use documented project evidence settings."
+    )
+    assert diagnostic.severity.value == "error"
+    assert "Run result not written" in result.message
+    assert "PRIVATE_CANARY" not in repr(result.to_dict())
+    assert not list(tmp_path.rglob("*.tmp"))
     assert len(captured) == 1
     assert captured[0].result_destination is None
     assert captured[0].evidence_policy is None

@@ -57,6 +57,12 @@ def test_public_run_preflight_failure_blocks_compiled_loading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_project(tmp_path)
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "evidence: {report: required, failure-details: required}\n",
+        encoding="utf-8",
+    )
     final = tmp_path / "target" / "run_results.json"
     final.mkdir(parents=True)
     sentinel = final / "keep"
@@ -76,6 +82,22 @@ def test_public_run_preflight_failure_blocks_compiled_loading(
     assert sentinel.read_text(encoding="utf-8") == "keep"
     assert result.message is not None
     assert "not written" in result.message.lower()
+    assert result.to_dict()["diagnostics"] == [
+        {
+            "code": "RC_RUNTIME_RUN_RESULT_PREFLIGHT_FAILED",
+            "severity": "error",
+            "message": "Run result destination could not be safely prepared.",
+            "resource_type": "run_results",
+            "resource_name": None,
+            "path": None,
+            "line": None,
+            "column": None,
+            "hint": "Inspect the configured target locally; a previous snapshot may remain.",
+        }
+    ]
+    assert not (tmp_path / "reports").exists()
+    assert not (tmp_path / "target" / "evidence").exists()
+    assert not list(tmp_path.rglob("*.tmp"))
 
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")

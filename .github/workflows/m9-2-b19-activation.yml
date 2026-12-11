@@ -30,6 +30,9 @@ jobs:
       - name: Remaining primary status publication and blocked mixed policy
         if: always()
         run: pytest -q --tb=short tests/services/test_run_service.py tests/services/test_run_service_bound_execution.py tests/services/test_evidence_acquisition.py -k 'test_run_invocation_preserves_outcome_and_private_values or test_preflight_never_opens_session or test_passing_and_blocked_checks_do_not_consume_evidence'
+      - name: B20 early failures and stop precedence
+        if: always()
+        run: pytest -q --tb=short tests/services/test_run_evidence.py tests/services/test_run_service.py tests/services/test_run_result_publication.py tests/services/test_evidence_policy_integration.py -k 'test_public_stop_and_report_precedence or test_cancelled_run_never_dispatches_later_checks or test_untrusted_configuration_preserves_existing_outputs or test_public_run_preflight_failure_blocks_compiled_loading'
       - name: B20 real combined CSV report and JSON faults
         if: always()
         run: pytest -q --tb=short tests/services/test_run_evidence.py -k test_json_last_commit_and_evidence_failures

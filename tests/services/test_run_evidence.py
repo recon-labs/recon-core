@@ -5,11 +5,13 @@ import json
 import os
 from copy import deepcopy
 from pathlib import Path
+from threading import Event
 
 import pytest
 from click.testing import CliRunner
 
 import recon_core.services._run_publication as publication
+import recon_core.services.run as run_module
 from recon_core.adapters.duckdb import _bound_execution as binding
 from recon_core.cli.main import main
 from recon_core.services import RunService
@@ -698,3 +700,90 @@ def test_json_last_commit_and_evidence_failures(
     for surface in (json.dumps(candidate), repr(result.to_dict())):
         assert "private-combined-canary" not in surface
         assert str(root) not in surface
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("requirement", ("optional", "required"))
+@pytest.mark.parametrize("timing", ("before_seal", "after_seal"))
+@pytest.mark.parametrize("report_fault", (False, True), ids=("written", "failed"))
+def test_public_stop_and_report_precedence(
+    tmp_path, monkeypatch, requirement, timing, report_fault
+):
+    root = tmp_path.resolve()
+    database = _native_project(root, "row_count_diff", True)
+    config = root / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + f"evidence: {{failure-details: {requirement}, report: {requirement}}}\n",
+        encoding="utf-8",
+    )
+    before = database.read_bytes()
+    event = Event()
+    outcomes = []
+    original_project = run_module._run_service_result
+    original_invoke = RunService._execute_invocation
+    original_replace = os.replace
+
+    def project(result):
+        projected = original_project(result)
+        assert projected.exit_category is ExitCategory.CHECK_FAILURE
+        if timing == "before_seal":
+            event.set()
+        return projected
+
+    def invoke(service, **kwargs):
+        outcome = original_invoke(service, **kwargs)
+        outcomes.append(outcome)
+        if timing == "after_seal":
+            event.set()
+        return outcome
+
+    def commit(stage, final):
+        if final.name == "report.html" and report_fault:
+            raise OSError("private-stop-report-canary")
+        return original_replace(stage, final)
+
+    monkeypatch.setattr(run_module, "_run_service_result", project)
+    monkeypatch.setattr(RunService, "_execute_invocation", invoke)
+    monkeypatch.setattr(os, "replace", commit)
+    result = RunService(start_path=root).execute(cancel_event=event)
+    assert event.is_set() and len(outcomes) == 1
+    stopped = timing == "before_seal"
+    primary_code = 3 if stopped else 1
+    expected = 3 if stopped or (report_fault and requirement == "required") else 1
+    snapshot = _read_snapshot(root)
+    assert snapshot["invocation"]["exit_code"] == primary_code
+    assert snapshot["invocation"]["stop_cause"] == ("run_cancelled" if stopped else None)
+    assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected
+    assert snapshot["reconciliation_status"] == "fail"
+    assert snapshot["scope"]["executed_check_count"] == 1
+    assert snapshot["summary"]["fail"] == 1
+    original = _prepare_run_envelope(outcomes[0], generated_at=snapshot["generated_at"])
+    for key, value in original.items():
+        if key not in ("artifact_version", "artifact_refs", "contract_results"):
+            assert snapshot[key] == value, key
+    stop = [d for d in snapshot["diagnostics"] if d["code"] == "RC_RUNTIME_RUN_CANCELLED"]
+    assert len(stop) == int(stopped)
+    if stopped:
+        assert stop[0]["severity"] == "error"
+        assert stop[0]["message"] == "Run cancellation was requested."
+        assert stop[0]["hint"] == "Start a new invocation when ready."
+    command = snapshot["command"]["diagnostics"]
+    assert [d["code"] for d in command] == (
+        ["RC_EVIDENCE_REPORT_PUBLICATION_FAILED"] if report_fault else []
+    )
+    if report_fault:
+        assert command[0]["severity"] == ("error" if requirement == "required" else "warning")
+        assert command[0]["message"] == "Report publication failed."
+    assert result.to_dict()["diagnostics"] == snapshot["diagnostics"] + command
+    assert snapshot["evidence"]["report_status"] == ("failed" if report_fault else "written")
+    run_id = snapshot["invocation_id"]
+    assert (root / "reports" / "evidence" / run_id / "report.html").is_file() is not report_fault
+    check = _single_check(snapshot)
+    assert check["status"] == "fail"
+    assert check["evidence"]["status"] == "written"
+    assert (root / "target" / "evidence" / run_id / "check-1.csv").is_file()
+    assert database.read_bytes() == before
+    assert not list(root.rglob("*.tmp"))
+    assert "private-stop-report-canary" not in repr(result.to_dict())
+    assert str(root) not in json.dumps(snapshot)
