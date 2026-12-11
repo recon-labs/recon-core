@@ -1,0 +1,28 @@
+name: M9.2 B16 directory cleanup
+on:
+  push:
+    branches: [audit/m9-2-b16-faults-20261211]
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Directory and stage fault regressions
+        run: pytest -q tests/artifacts/test_evidence_publication.py tests/artifacts/test_run_result_writer.py
+      - name: Format lint and typing
+        if: always()
+        run: |
+          status=0
+          ruff format --diff src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
+          ruff check src/recon_core/artifacts/_paths.py src/recon_core/artifacts/_evidence_publication.py tests/artifacts/test_evidence_publication.py || status=1
+          mypy src || status=1
+          exit "$status"
