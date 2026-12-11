@@ -6,7 +6,7 @@ are handled by the later publication lifecycle in this same module.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -19,7 +19,11 @@ from recon_core.artifacts._paths import (
     _regular_artifact_identity,
     _UnverifiedRootAliasError,
 )
-from recon_core.artifacts.run_result_writer import _RUN_RESULTS_FILENAME, _ResultDestination
+from recon_core.artifacts.run_result_writer import (
+    _prepare_result_destination,
+    _RUN_RESULTS_FILENAME,
+    _ResultDestination,
+)
 from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
 from recon_core.evidence._retention import _RetainedCheckEvidence, _SealedEvidence
 
@@ -145,6 +149,66 @@ def _verify_root_extension(
         raise _unsafe_destination()
 
 
+def _refresh_prepared_roots(
+    roots: _EvidenceRootPlan, destination: _ResultDestination
+) -> _EvidenceRootPlan:
+    """Revalidate target preparation and retain only independently proven report facts."""
+    try:
+        if str(destination.directory) != str(roots.target_path):
+            raise _unsafe_destination()
+        destination.verify()
+        target = _observe_artifact_root(destination.directory)
+        if target.missing or target.chain[-1][1] != destination.identity:
+            raise _unsafe_destination()
+        if roots.target is not None:
+            _verify_root_extension(roots.target, target)
+    except (OSError, ValueError):
+        raise _unsafe_destination() from None
+
+    report = None
+    report_failed = roots.report_failed
+    if roots.report is not None and not report_failed:
+        try:
+            observed = _observe_artifact_root(roots.report.original)
+            previous = roots.target.visited if roots.target is not None else ()
+            created = frozenset(identity for _, identity in target.visited[len(previous) :])
+            _verify_root_extension(roots.report, observed, created=created)
+            if _reserved_bundle_suffix(target.suffix_under(observed)):
+                raise _unsafe_destination()
+            suffix = observed.suffix_under(target)
+            if _reserved_bundle_suffix(suffix) or (
+                suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
+            ):
+                raise _unsafe_destination()
+            report = observed
+        except (OSError, ValueError):
+            report_failed = True
+
+    return replace(
+        roots,
+        target=target,
+        report=report,
+        report_failed=report_failed,
+        shared_root=report is not None and report.suffix_under(target) == (),
+    )
+
+
+def _prepare_local_evidence_destination(
+    target_path: Path, report_path: Path | None
+) -> tuple[_ResultDestination, _EvidenceRootPlan]:
+    """Check configured roles before the existing mandatory target writer mutates anything."""
+    initial = _preflight_evidence_roots(target_path, report_path)
+    current = _preflight_evidence_roots(target_path, report_path)
+    if initial.target != current.target:
+        raise _unsafe_destination()
+    if initial.report_failed or initial.report != current.report:
+        current = replace(current, report=None, report_failed=True, shared_root=False)
+    if current.target is not None:
+        current.target.verify()
+    destination = _prepare_result_destination(target_path)
+    return destination, _refresh_prepared_roots(current, destination)
+
+
 def _inspect_namespace_parent(root: _ObservedArtifactRoot) -> _ObservedArtifactRoot:
     root.verify()
     if not root.missing:
@@ -219,17 +283,9 @@ def _preflight_evidence_batch(
     """
     if type(roots) is not _EvidenceRootPlan or not _valid_invocation(invocation_id):
         raise _unsafe_destination()
-    try:
-        if str(destination.directory) != str(roots.target_path):
-            raise _unsafe_destination()
-        destination.verify()
-        target = _observe_artifact_root(destination.directory)
-        if target.missing or target.chain[-1][1] != destination.identity:
-            raise _unsafe_destination()
-        if roots.target is not None:
-            _verify_root_extension(roots.target, target)
-    except (OSError, ValueError):
-        raise _unsafe_destination() from None
+    roots = _refresh_prepared_roots(roots, destination)
+    target = roots.target
+    assert target is not None
 
     eligible: tuple[_RetainedCheckEvidence, ...] = ()
     csv_invalid = False
@@ -242,24 +298,8 @@ def _preflight_evidence_batch(
             csv_invalid = True
     refs = tuple(record.check_ref for record in eligible)
 
-    report = None
+    report = roots.report
     report_failed = roots.report_failed
-    if roots.report is not None and not report_failed:
-        try:
-            observed = _observe_artifact_root(roots.report.original)
-            previous = roots.target.visited if roots.target is not None else ()
-            created = frozenset(identity for _, identity in target.visited[len(previous) :])
-            _verify_root_extension(roots.report, observed, created=created)
-            if _reserved_bundle_suffix(target.suffix_under(observed)):
-                raise _unsafe_destination()
-            suffix = observed.suffix_under(target)
-            if _reserved_bundle_suffix(suffix) or (
-                suffix and suffix[0].casefold() == _RUN_RESULTS_FILENAME
-            ):
-                raise _unsafe_destination()
-            report = observed
-        except (OSError, ValueError):
-            report_failed = True
 
     namespaces: list[_EvidenceNamespacePlan] = []
     failed_refs: tuple[int, ...] = ()
