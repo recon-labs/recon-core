@@ -488,3 +488,30 @@ def test_service_revalidates_observed_roots_before_old_snapshot_invalidation(
         assert outcome.scope_facts.complete is True
         assert outcome.service_result.exit_category is ExitCategory.SUCCESS
         assert not (target / "run_results.json").exists()
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_service_target_change_at_writer_entry_preserves_replacement_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recon_core.artifacts import _evidence_publication as owner
+
+    write_project(tmp_path)
+    target = tmp_path / "target"
+    target.mkdir()
+    previous = target / "run_results.json"
+    previous.write_bytes(b"previous")
+    original = owner._prepare_result_destination
+
+    def prepare(*args, **kwargs):
+        target.rename(tmp_path / "moved")
+        target.mkdir()
+        previous.write_bytes(b"replacement")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, "_prepare_result_destination", prepare)
+    outcome = RunService(start_path=tmp_path)._execute_invocation(publication_required=True)
+    assert outcome.result_destination is None
+    assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
+    assert previous.read_bytes() == b"replacement"
+    assert (tmp_path / "moved" / "run_results.json").read_bytes() == b"previous"
