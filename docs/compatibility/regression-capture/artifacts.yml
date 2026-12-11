@@ -173,6 +173,7 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_batch_preserves_prior_bundles_and_rejects_report_redirect
       - tests/artifacts/test_evidence_publication.py::test_batch_rechecks_earlier_namespace_after_later_preflight
       - tests/artifacts/test_evidence_publication.py::test_batch_target_binding_survives_unverified_original_alias
+      - tests/artifacts/test_evidence_publication.py::test_namespace_verification_rejects_inconsistent_shared_and_generated_facts
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
