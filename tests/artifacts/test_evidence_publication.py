@@ -674,3 +674,39 @@ def test_ordinary_output_creation_is_exclusive_and_identity_bound(
         assert existing.read_bytes() == b"foreign"
     else:
         assert not path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("change", ("directory", "parent"))
+def test_ordinary_output_directory_refuses_changed_identity_at_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    owner = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "parent"
+    parent.mkdir()
+    path = parent / "generated"
+    identity = owner._inspect_artifact_directory(parent)
+    original = owner._matching_artifact_entries
+    changed = False
+
+    def inspect(candidate):
+        nonlocal changed
+        entries = original(candidate)
+        if candidate == path and entries and not changed:
+            changed = True
+            if change == "directory":
+                path.rename(parent / "moved")
+                path.mkdir()
+            else:
+                parent.rename(root / "moved-parent")
+                parent.mkdir()
+                (root / "moved-parent" / "generated").rename(path)
+            (path / "foreign").write_bytes(b"keep")
+        return entries
+
+    monkeypatch.setattr(owner, "_matching_artifact_entries", inspect)
+    with pytest.raises(OSError, match="identity changed"):
+        owner._create_output_directory(path, parent_identity=identity)
+    assert changed
+    assert (path / "foreign").read_bytes() == b"keep"
