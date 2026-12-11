@@ -3164,3 +3164,63 @@ identity-loss/cleanup uncertainty faults, B17 receipt and JSON-last
 truth, B18 overlap/abrupt exit, B4 actual native platform/CLI/browser
 acceptance. No hostile concurrent writer guarantee. Local checkout
 unavailable; approved remote CI fallback. No main merge, PR, tag or release.
+
+## B3 B16 stage fault and cleanup checkpoint - 2026-12-11
+
+B16 in progress; isolated branch `audit/m9-2-b16-faults-20261211`
+from B15 feature head c28fa6e3ef559b8de2fc56a2a4ea3946715f2793.
+Verified P5 readiness/implementation approval and prior permission
+boundary in public/companion prework; no material change.
+Test-first 6317410541ebfdd79dd1a6199a47cbd846adb763:
+[RED run 48751870402](https://github.com/recon-labs/recon-core/actions/runs/48751870402),
+job 149869372953, three intended failures, 134 passed, one Linux
+Windows-junction skip. Seven injected IO points (exclusive open denied,
+fdopen, ENOSPC write, short write, flush, stream close, replace) and
+four cleanup uncertainty cases (replaced leaf, hardlink, replaced
+parent, denied unlink) initially passed. Three failures reproduced
+a changed stage before cleanup, changed stage before commit and
+late foreign final leaf before commit. Fix f825934247929d2bd249f4ce33854002484782ac:
+repeat owned stage/final inspection after final destination check,
+without claiming atomic compare-and-delete or hostile race protection.
+Formatting correction 7fdef073d59ed940c03b2558953502d6865f6ac6.
+[GREEN run 48752028041](https://github.com/recon-labs/recon-core/actions/runs/48752028041),
+job 149869905180: 137 passed, one skip, formatting/lint/mypy GREEN.
+
+Fresh review found stream close before releasing handle can leak a
+descriptor and a descriptor-close fault can bypass confirmation.
+Test-first e8b8ea44f475347dba69cc73be1251b311d6344f:
+[RED run 48752199298](https://github.com/recon-labs/recon-core/actions/runs/48752199298),
+job 149870493018: two intended failures, 137 passed, one skip.
+Fix bd386a5291f130b7062f6443b548c448fbb44b50 retains single descriptor
+ownership with closefd=False, closes explicitly once, does not retry an
+uncertain close, and preserves cleanup uncertainty. Test style
+correction 641158e6353095869978d697e91d17b9c3791bd0.
+
+Pinned cumulative checkpoint fb7fed0bfa7da88309d0acb17b1e60ffeb9f81a1:
+[GREEN run 48752394950](https://github.com/recon-labs/recon-core/actions/runs/48752394950),
+job 149871146830: 554 passed, one Windows junction skip on Ubuntu,
+4.08s across artifacts, HTML, service projection/publication/policy.
+Formatting/lint clean, mypy 132 sources, capture validation and
+73 capture-script tests passed, advisory clear. 16 new test cases,
+six new capture anchors, prior 606 references preserved, 612 total.
+regression_capture_decision: row-added (existing capture extended).
+Temporary workflow removed at 3c1d78285c8bfd58b81b6da84bbe6cc55133cade,
+removal-only comparison. Feature branch unchanged; only shared stage
+source, existing artifact tests and capture metadata changed.
+Split Decision: Follow Existing Split. Anti-pattern check: existing
+stage/path/receipt owners, no permission policy or v1 writer changes.
+Review-fix: five functional findings reproduced, fixed and revalidated;
+format/lint findings fixed. B16 cumulative acceptance not yet complete.
+
+Remaining B16: actual directory creation failures and verified
+invocation-residue cleanup; complete file identity/open/handle failure
+matrix and compound cleanup failures (including actual buffered stream
+closure semantics, non-retry uncertainty, failure before ownership
+proof); keep safe fault facts through owned namespace/CSV/report
+publication and command diagnostic handoff. Preserve committed siblings
+and prior/foreign bundles, no recursive cleanup. Native Windows/macOS
+fault tests, cumulative affected suites and review-fix mandatory.
+B17 receipt/JSON-last, B18 abrupt/overlap and B4 full validation remain.
+No live v2 activation or integration of partial B16. Local checkout
+unavailable; approved remote CI fallback. No merge to main, PR, tag or
+release. No material design or permission-management decision changed.
