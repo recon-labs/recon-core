@@ -1190,3 +1190,100 @@ def test_owned_stage_rechecks_reserved_entries_after_last_destination_verificati
         assert not final.exists()
         assert error.value.cleanup_uncertain
         assert next(parent.glob("*.tmp")).read_bytes() == b"foreign"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_stage_descriptor_closed_when_stream_close_fails_before_releasing_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    original = os.fdopen
+    streams = []
+    descriptors = []
+
+    class FailingClose:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            return self.stream
+
+        def __exit__(self, *args):
+            raise OSError("private-canary")
+
+    def open_stream(fd, *args, **kwargs):
+        descriptors.append(fd)
+        stream = original(fd, *args, **kwargs)
+        streams.append(stream)
+        return FailingClose(stream)
+
+    def verify():
+        assert paths._inspect_artifact_directory(parent) == identity
+
+    monkeypatch.setattr(os, "fdopen", open_stream)
+    try:
+        with pytest.raises(owner._OutputPublicationError) as error:
+            owner._commit_ordinary_output(
+                parent / "check-1.csv",
+                parent_identity=identity,
+                verify=verify,
+                chunks=(b"authorized",),
+            )
+        assert not error.value.cleanup_uncertain
+        assert len(descriptors) == 1
+        with pytest.raises(OSError):
+            os.fstat(descriptors[0])
+        assert not list(parent.iterdir())
+    finally:
+        for stream in streams:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_stage_does_not_retry_uncertain_descriptor_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    original_open = owner._open_output_stage
+    original_close = os.close
+    descriptors = []
+    attempted = []
+
+    def open_stage(*args, **kwargs):
+        fd = original_open(*args, **kwargs)
+        descriptors.append(fd)
+        return fd
+
+    def close(fd):
+        if fd in descriptors:
+            attempted.append(fd)
+            original_close(fd)
+            raise OSError("private-canary")
+        return original_close(fd)
+
+    def verify():
+        assert paths._inspect_artifact_directory(parent) == identity
+
+    monkeypatch.setattr(owner, "_open_output_stage", open_stage)
+    monkeypatch.setattr(os, "close", close)
+    with pytest.raises(owner._OutputPublicationError) as error:
+        owner._commit_ordinary_output(
+            parent / "check-1.csv",
+            parent_identity=identity,
+            verify=verify,
+            chunks=(b"authorized",),
+        )
+    assert error.value.cleanup_uncertain
+    assert len(descriptors) == 1 and attempted == descriptors
+    assert not (parent / "check-1.csv").exists()
+    with pytest.raises(OSError):
+        os.fstat(descriptors[0])
