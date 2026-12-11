@@ -1,6 +1,7 @@
 """Finalize public run output without changing the sealed execution outcome."""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from recon_core.artifacts._evidence_publication import (
     _claim_evidence_namespaces,
@@ -12,10 +13,12 @@ from recon_core.artifacts._evidence_publication import (
     _publish_owned_report_result,
     _ReportReceipt,
     _ReportReceiptContext,
+    _rollback_unpublished_receipts,
 )
 from recon_core.artifacts.run_result_writer import (
     _RUN_RESULTS_FILENAME,
     _publish_result,
+    _publish_v2_result,
     _ResultPublicationError,
 )
 from recon_core.check_engine.models import CheckStatus
@@ -30,6 +33,7 @@ from recon_core.services._run_result_projection import (
     _prepare_report_view,
     _prepare_run_envelope,
     _prepare_structural_scope,
+    _prepare_v2_run_envelope,
     _trusted_evidence_records,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
@@ -56,6 +60,20 @@ _EVIDENCE_DIAGNOSTICS = {
         "Inspect the configured report destination and available storage locally.",
     ),
 }
+
+
+def _evidence_cleanup_diagnostic(
+    resource_type: str, resource_name: str | None, severity: DiagnosticSeverity
+) -> Diagnostic:
+    cleanup = Diagnostic(
+        code="RC_EVIDENCE_CLEANUP_UNCERTAIN",
+        severity=severity,
+        message="Evidence file cleanup could not be confirmed.",
+        resource_type=resource_type,
+        resource_name=resource_name,
+        hint="Inspect the configured evidence destination locally; do not remove unverified files.",
+    )
+    return _with_run_projection(cleanup, cleanup)
 
 
 def _resolve_evidence_command(
@@ -126,18 +144,9 @@ def _resolve_evidence_command(
         )
         diagnostics.append(_with_run_projection(diag, diag))
         if cleanup_uncertain:
-            cleanup = Diagnostic(
-                code="RC_EVIDENCE_CLEANUP_UNCERTAIN",
-                severity=diag.severity,
-                message="Evidence file cleanup could not be confirmed.",
-                resource_type=resource_type,
-                resource_name=resource_name,
-                hint=(
-                    "Inspect the configured evidence destination locally; "
-                    "do not remove unverified files."
-                ),
+            diagnostics.append(
+                _evidence_cleanup_diagnostic(resource_type, resource_name, diag.severity)
             )
-            diagnostics.append(_with_run_projection(cleanup, cleanup))
         if required and category not in {
             ExitCategory.VALIDATION_ERROR,
             ExitCategory.CONFIGURATION_ERROR,
@@ -284,21 +293,67 @@ def _count_label(value: int | None) -> str:
     return "unknown" if value is None else str(value)
 
 
-def _finalize_run_publication(outcome: _InvocationOutcome, *, generated_at: str) -> ServiceResult:
+def _finalize_run_publication(
+    outcome: _InvocationOutcome, *, generated_at: str, artifact_version: Literal[1, 2] = 1
+) -> ServiceResult:
+    """One finalizer; the private v2 path remains dormant until public activation."""
     primary = outcome.service_result
     category = primary.exit_category
     diagnostics = primary.diagnostics
     structural_scope = None
     written = False
+    evidence: _LocalEvidenceFacts | None = None
     try:
         structural_scope = _prepare_structural_scope(outcome)
         if outcome.result_destination is not None:
-            snapshot = _prepare_run_envelope(
-                outcome, generated_at=generated_at, structural_scope=structural_scope
-            )
-            _publish_result(outcome.result_destination, snapshot)
+            if artifact_version == 2:
+                evidence = _publish_local_evidence(outcome)
+                category = evidence.command.result.exit_category
+                diagnostics += evidence.command.result.diagnostics
+                candidate = _prepare_v2_run_envelope(
+                    outcome,
+                    generated_at=generated_at,
+                    details=evidence.details,
+                    report_status=evidence.report_status,
+                    csv_receipts=evidence.csv_receipts,
+                    report_receipt=evidence.report_receipt,
+                    failed_csv_refs=evidence.failed_csv_refs,
+                    command=evidence.command,
+                )
+                _publish_v2_result(outcome.result_destination, candidate)
+            else:
+                snapshot = _prepare_run_envelope(
+                    outcome, generated_at=generated_at, structural_scope=structural_scope
+                )
+                _publish_result(outcome.result_destination, snapshot)
             written = True
     except Exception as error:
+        if evidence is not None:
+            uncertain_csv, uncertain_report = _rollback_unpublished_receipts(
+                outcome.run_id, evidence.csv_receipts, evidence.report_receipt
+            )
+            policy = outcome.evidence_policy
+            assert policy is not None
+            for ref in uncertain_csv:
+                diagnostics += (
+                    _evidence_cleanup_diagnostic(
+                        "failure_details",
+                        f"check-{ref}",
+                        DiagnosticSeverity.ERROR
+                        if policy.failure_details is _EvidenceRequirement.REQUIRED
+                        else DiagnosticSeverity.WARNING,
+                    ),
+                )
+            if uncertain_report:
+                diagnostics += (
+                    _evidence_cleanup_diagnostic(
+                        "html_report",
+                        None,
+                        DiagnosticSeverity.ERROR
+                        if policy.report is _EvidenceRequirement.REQUIRED
+                        else DiagnosticSeverity.WARNING,
+                    ),
+                )
         if outcome.result_destination is not None:
             diagnostics += _publication_failure(
                 cleanup_uncertain=isinstance(error, _ResultPublicationError)
