@@ -150,6 +150,7 @@ captures:
       - tests/services/test_evidence_projection.py::test_v2_combined_failure_order_and_shared_detail_facts
       - tests/services/test_evidence_projection.py::test_v2_cleanup_uncertainty_is_adjacent_and_preserves_primary
       - tests/services/test_evidence_projection.py::test_v2_cleanup_uncertainty_requires_matching_failed_role
+      - tests/services/test_evidence_projection.py::test_actual_evidence_publication_handoff
       - tests/services/test_evidence_projection.py::test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget
       - tests/services/test_evidence_projection.py::test_v2_valid_limited_or_omitted_total_does_not_fail_command
       - tests/services/test_run_result_projection.py::test_snapshot_validation_rejects_known_diagnostic_in_wrong_check
