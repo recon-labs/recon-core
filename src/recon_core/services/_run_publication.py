@@ -206,8 +206,7 @@ def _publish_local_evidence(
         if (
             outcome.configured_report_root is None
             or (
-                roots.report is not None
-                and roots.report.original != outcome.configured_report_root
+                roots.report is not None and roots.report.original != outcome.configured_report_root
             )
             or (roots.report is None and not roots.report_failed)
         ):
