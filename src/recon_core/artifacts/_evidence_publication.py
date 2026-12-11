@@ -1,8 +1,8 @@
-"""Private local evidence receipt verification and report reference ownership.
+"""Private local evidence namespace ownership, publication and receipt verification.
 
 Bundle identities and receipts are supplied by the publication owner, never
-adopted from an existing arbitrary directory. Exclusive creation and staging
-are handled by the later publication lifecycle in this same module.
+adopted from an existing arbitrary directory. Shared same-directory staging
+uses ordinary destination creation; this owner controls evidence roles.
 """
 
 import re
@@ -10,7 +10,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
+from recon_core.artifacts._output_stage import _commit_ordinary_output
 from recon_core.artifacts._paths import (
+    _create_output_directory,
     _inspect_artifact_directory,
     _matching_artifact_entries,
     _matching_artifact_entries_batch,
@@ -25,7 +27,8 @@ from recon_core.artifacts.run_result_writer import (
     _prepare_result_destination,
     _ResultDestination,
 )
-from recon_core.evidence._failure_csv import _prepare_failure_csv_batch
+from recon_core.evidence._failure_csv import _failure_csv_chunks, _prepare_failure_csv_batch
+from recon_core.evidence._html_report import _report_fragments, _ReportView
 from recon_core.evidence._retention import _RetainedCheckEvidence, _SealedEvidence
 
 _Identity = tuple[int, int]
@@ -351,6 +354,7 @@ class _EvidenceBundle:
     root_identity: _Identity = field(repr=False)
     parent_identity: _Identity = field(repr=False)
     directory_identity: _Identity = field(repr=False)
+    observed: _ObservedArtifactRoot | None = field(default=None, repr=False)
 
     @property
     def directory(self) -> Path:
@@ -370,6 +374,8 @@ class _EvidenceBundle:
         ):
             raise _invalid_receipt()
         directory = self.directory
+        if self.observed is not None:
+            self.observed.verify()
         if (
             _inspect_artifact_directory(self.root) != self.root_identity
             or _inspect_artifact_directory(directory.parent) != self.parent_identity
@@ -378,6 +384,148 @@ class _EvidenceBundle:
             raise _invalid_receipt()
         _matching_artifact_entries(directory.parent)
         _matching_artifact_entries(directory)
+
+
+@dataclass(frozen=True, slots=True)
+class _OwnedEvidenceNamespace:
+    target: _EvidenceBundle | None = field(repr=False)
+    report: _EvidenceBundle | None = field(repr=False)
+    csv_refs: tuple[int, ...]
+    eligible: tuple[_RetainedCheckEvidence, ...] = field(default=(), repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _OwnedEvidenceBatch:
+    namespaces: tuple[_OwnedEvidenceNamespace, ...]
+    failed_csv_refs: tuple[int, ...]
+    report_failed: bool
+    eligible: tuple[_RetainedCheckEvidence, ...] = field(repr=False)
+    csv_invalid: bool
+
+
+def _refresh_namespace(
+    plan: _EvidenceNamespacePlan, created: set[_Identity]
+) -> _EvidenceNamespacePlan:
+    roots = tuple(_observe_artifact_root(root.original) for root in plan.roots)
+    parents = tuple(_inspect_namespace_parent(root) for root in roots)
+    for before, after in zip(plan.roots + plan.parents, roots + parents, strict=True):
+        _verify_root_extension(before, after, created=frozenset(created))
+    refreshed = replace(plan, roots=roots, parents=parents)
+    refreshed.verify()
+    return refreshed
+
+
+def _materialize_configured_root(
+    root: _ObservedArtifactRoot,
+    created: set[_Identity],
+    reserved: set[tuple[_Identity, str]],
+) -> _ObservedArtifactRoot:
+    """Create only missing authored components, preserving their actual spelling."""
+    while root.missing:
+        root.verify()
+        prefix = root.original.parents[len(root.missing) - 1]
+        child = prefix / root.missing[0]
+        parent_identity = root.chain[-1][1]
+        if (
+            _inspect_artifact_directory(prefix) != parent_identity
+            or (parent_identity, child.name.casefold()) in reserved
+        ):
+            raise _unsafe_destination()
+        # Authored components are not generated reserved names. Do not impose
+        # a case-insensitive spelling policy on otherwise valid configured roots.
+        child.mkdir(mode=0o777)
+        identity = _inspect_artifact_directory(child)
+        if identity is None or _inspect_artifact_directory(prefix) != parent_identity:
+            raise _unsafe_destination()
+        updated = _observe_artifact_root(root.original)
+        _verify_root_extension(root, updated, created=frozenset((identity,)))
+        if len(updated.missing) != len(root.missing) - 1:
+            raise _unsafe_destination()
+        updated.verify()
+        created.add(identity)
+        root = updated
+    return root
+
+
+def _claim_namespace(
+    plan: _EvidenceNamespacePlan,
+    created: set[_Identity],
+    reserved: set[tuple[_Identity, str]],
+) -> _OwnedEvidenceNamespace:
+    plan = _refresh_namespace(plan, created)
+    root = _materialize_configured_root(plan.roots[0], created, reserved)
+    plan = _refresh_namespace(plan, created)
+    parent = plan.parents[0]
+    reserved.add((root.chain[-1][1], "evidence"))
+    if parent.missing:
+        if parent.missing != ("evidence",):
+            raise _unsafe_destination()
+        identity = _create_output_directory(parent.original, parent_identity=root.chain[-1][1])
+        created.add(identity)
+    plan = _refresh_namespace(plan, created)
+    parent_identity = plan.parents[0].chain[-1][1]
+    reserved.add((parent_identity, plan.invocation_id))
+    directory_identity = _create_output_directory(plan.directory, parent_identity=parent_identity)
+    bundles = []
+    for root, parent in zip(plan.roots, plan.parents, strict=True):
+        root.verify()
+        parent.verify()
+        observation = _observe_artifact_root(parent.original / plan.invocation_id)
+        if observation.missing or observation.chain[-1][1] != directory_identity:
+            raise _unsafe_destination()
+        bundle = _EvidenceBundle(
+            root.original,
+            plan.invocation_id,
+            root.chain[-1][1],
+            parent.chain[-1][1],
+            directory_identity,
+            observation,
+        )
+        bundle.verify(plan.invocation_id)
+        bundles.append(bundle)
+    target = bundles[0] if plan.csv_refs else None
+    report = bundles[-1] if plan.report else None
+    return _OwnedEvidenceNamespace(target, report, plan.csv_refs)
+
+
+def _claim_evidence_namespaces(batch: _EvidenceBatchPlan) -> _OwnedEvidenceBatch:
+    """Create verified invocation directories, never adopt existing bundles.
+
+    Only actual ordinary ancestors created by this batch may explain an
+    observed missing-prefix transition for a later, independent namespace.
+    File staging and failure cleanup are separate publication steps.
+    """
+    created: set[_Identity] = set()
+    reserved: set[tuple[_Identity, str]] = set()
+    failed = set(batch.failed_csv_refs)
+    report_failed = batch.report_failed
+    owned: list[_OwnedEvidenceNamespace] = []
+    for plan in batch.namespaces:
+        try:
+            namespace = _claim_namespace(plan, created, reserved)
+            eligible = tuple(
+                record for record in batch.eligible if record.check_ref in plan.csv_refs
+            )
+            if tuple(record.check_ref for record in eligible) != plan.csv_refs:
+                raise _unsafe_destination()
+            owned.append(replace(namespace, eligible=eligible))
+        except (OSError, ValueError):
+            failed.update(plan.csv_refs)
+            report_failed |= plan.report
+    verified = []
+    for namespace in owned:
+        try:
+            for bundle in (namespace.target, namespace.report):
+                if bundle is not None:
+                    bundle.verify(bundle.invocation_id)
+        except (OSError, ValueError):
+            failed.update(namespace.csv_refs)
+            report_failed |= namespace.report is not None
+        else:
+            verified.append(namespace)
+    return _OwnedEvidenceBatch(
+        tuple(verified), tuple(sorted(failed)), report_failed, batch.eligible, batch.csv_invalid
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,6 +591,48 @@ class _ReportReceipt:
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
 
 
+def _publish_owned_csv(
+    namespace: _OwnedEvidenceNamespace,
+    sealed: _SealedEvidence,
+    record: _RetainedCheckEvidence,
+) -> _CsvReceipt:
+    bundle = namespace.target
+    if (
+        bundle is None
+        or bundle.invocation_id != sealed.invocation_id
+        or not any(candidate is record for candidate in namespace.eligible)
+        or record.check_ref not in namespace.csv_refs
+    ):
+        raise _invalid_receipt()
+    identity, count = _commit_ordinary_output(
+        bundle.directory / f"check-{record.check_ref}.csv",
+        parent_identity=bundle.directory_identity,
+        verify=lambda: bundle.verify(sealed.invocation_id),
+        chunks=_failure_csv_chunks(sealed, record),
+        expected_bytes=record.encoded_bytes,
+    )
+    receipt = _CsvReceipt(bundle, record.check_ref, identity, count, len(record.detail.units))
+    bundle.verify(sealed.invocation_id)
+    receipt._verify_file()
+    return receipt
+
+
+def _publish_owned_report(namespace: _OwnedEvidenceNamespace, view: _ReportView) -> _ReportReceipt:
+    bundle = namespace.report
+    if bundle is None or bundle.invocation_id != view.invocation_id:
+        raise _invalid_receipt()
+    identity, count = _commit_ordinary_output(
+        bundle.directory / "report.html",
+        parent_identity=bundle.directory_identity,
+        verify=lambda: bundle.verify(view.invocation_id),
+        chunks=_report_fragments(view),
+    )
+    receipt = _ReportReceipt(bundle, identity, count)
+    bundle.verify(view.invocation_id)
+    receipt._verify_file()
+    return receipt
+
+
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
     if (
         type(receipts) is not tuple
@@ -472,8 +662,8 @@ def _verify_snapshot_receipts(
 ) -> None:
     """Check owner-supplied evidence leaves against the invocation destinations.
 
-    The later writer owns exclusive creation and the final commit event. This
-    verification never adopts an existing file as an invocation-owned receipt.
+    The publication owner supplies exclusive creation and the final commit
+    facts. Verification never adopts an existing file as an owned receipt.
     """
     try:
         _validate_csv_receipt_order(csv_receipts, written)

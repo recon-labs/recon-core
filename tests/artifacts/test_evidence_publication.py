@@ -1,6 +1,11 @@
 """Test-first local evidence namespace preflight; never adopt prior output."""
 
+import json
 import os
+import stat
+import subprocess
+import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
@@ -506,3 +511,453 @@ def test_namespace_verification_rejects_inconsistent_shared_and_generated_facts(
         candidate.verify()
     assert not (target / "evidence").exists()
     assert not report.exists()
+
+
+def _output_acl(path: Path) -> tuple[str, ...]:
+    if os.name == "nt":
+        lines = subprocess.run(
+            ["icacls", str(path)], check=True, capture_output=True, text=True, timeout=15
+        ).stdout.splitlines()
+        return tuple(
+            line.strip()
+            for line in (lines[0][len(str(path)) :], *lines[1:])
+            if line.strip() and "processed" not in line.lower()
+        )
+    if sys.platform == "darwin":
+        lines = subprocess.run(
+            ["ls", "-lde", str(path)], check=True, capture_output=True, text=True, timeout=15
+        ).stdout.splitlines()
+        return tuple(line.strip() for line in lines[1:])
+    return ()
+
+
+def _output_access(path: Path) -> tuple[int, int, tuple[str, ...]]:
+    info = path.stat()
+    return stat.S_IMODE(info.st_mode), info.st_gid, _output_acl(path)
+
+
+_OUTPUT_CASES = (
+    ("ordinary", "restrictive", "shared")
+    if os.name == "nt"
+    else ("mask027", "mask077", "setgid") + (("inherited_acl",) if sys.platform == "darwin" else ())
+)
+
+
+@pytest.fixture(params=_OUTPUT_CASES)
+def destination_access_fixture(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> Iterator[tuple[Path, str]]:
+    """Configure test destinations only; the product must not set access policy."""
+    case = request.param
+    parent = tmp_path.resolve() / "destination"
+    mask = None
+    if case == "restrictive":
+        from recon_core.adapters._windows_scratch_security import _create_private_directory
+
+        _create_private_directory(parent)
+    else:
+        parent.mkdir()
+        if case == "shared":
+            subprocess.run(
+                ["icacls", str(parent), "/grant", "*S-1-1-0:(OI)(CI)RX"],
+                check=True,
+                capture_output=True,
+                timeout=15,
+            )
+        elif case == "inherited_acl":
+            subprocess.run(
+                [
+                    "chmod",
+                    "+a",
+                    "everyone allow list,search,readattr,readsecurity,"
+                    "file_inherit,directory_inherit",
+                    str(parent),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=15,
+            )
+        elif case == "setgid":
+            parent.chmod(0o2750)
+        elif case in ("mask027", "mask077"):
+            mask = int(case[4:], 8)
+    previous = os.umask(mask) if mask is not None else None
+    try:
+        yield parent, case
+    finally:
+        if previous is not None:
+            assert os.umask(previous) == mask
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_output_uses_destination_permissions(destination_access_fixture) -> None:
+    parent, case = destination_access_fixture
+    owner = import_module("recon_core.artifacts._paths")
+    mkdir = getattr(owner, "_create_output_directory", None)
+    open_stage = getattr(owner, "_open_output_stage", None)
+    assert callable(mkdir) and callable(open_stage), "Ordinary output creation is not implemented."
+    parent_before = _output_access(parent)
+    identity = owner._inspect_artifact_directory(parent)
+    assert identity is not None
+    control_parent = parent / "control"
+    control_parent.mkdir()
+    control_bundle = control_parent / "run"
+    control_bundle.mkdir()
+    control = control_bundle / "normal"
+    control.write_bytes(b"control")
+    evidence = parent / "evidence"
+    evidence_identity = mkdir(evidence, parent_identity=identity)
+    bundle = evidence / _RUN
+    bundle_identity = mkdir(bundle, parent_identity=evidence_identity)
+    assert _output_access(evidence) == _output_access(control_parent)
+    assert _output_access(bundle) == _output_access(control_bundle)
+    assert owner._inspect_artifact_directory(bundle) == bundle_identity
+    if case in ("mask027", "mask077"):
+        mask = int(case[4:], 8)
+        assert stat.S_IMODE(bundle.stat().st_mode) == 0o777 & ~mask
+        assert stat.S_IMODE(control.stat().st_mode) == 0o666 & ~mask
+    for directory, directory_identity, name, data, oracle in (
+        (bundle, bundle_identity, "check-1.csv", b"int:42\n", control),
+        (bundle, bundle_identity, "report.html", b"<p>Report</p>\n", control),
+        (parent, identity, "run_results.json", b'{"current":true}\n', parent / "normal-json"),
+    ):
+        if name == "run_results.json":
+            oracle.write_bytes(b"control")
+        stage = directory / (".stage-" + name)
+        fd = open_stage(stage, parent_identity=directory_identity)
+        with os.fdopen(fd, "wb") as stream:
+            sid = owner._regular_artifact_identity(os.fstat(stream.fileno()))
+            assert owner._inspect_regular_artifact(stage) == sid
+            assert _output_access(stage) == _output_access(oracle)
+            stream.write(data)
+            stream.flush()
+        final = directory / name
+        # Commit simulation: the real writer lifecycle is tested in B16/B17.
+        os.replace(stage, final)
+        assert owner._inspect_regular_artifact(final) == sid
+        assert not stage.exists()
+        assert final.read_bytes() == data
+        assert _output_access(final) == _output_access(oracle)
+        if case == "shared":
+            assert any("everyone" in line.lower() and "(I)" in line for line in _output_acl(final))
+        if case == "inherited_acl":
+            assert any("everyone" in line and "inherited" in line for line in _output_acl(final))
+        if case == "restrictive":
+            from recon_core.adapters._windows_scratch_security import _verify_private_file
+
+            _verify_private_file(final)
+    assert _output_access(parent) == parent_before
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("kind", ("directory", "stage"))
+@pytest.mark.parametrize("collision", ("exact", "case", "changed_parent"))
+def test_ordinary_output_creation_is_exclusive_and_identity_bound(
+    tmp_path: Path, kind: str, collision: str
+) -> None:
+    owner = import_module("recon_core.artifacts._paths")
+    create = getattr(
+        owner, "_create_output_directory" if kind == "directory" else "_open_output_stage", None
+    )
+    assert callable(create)
+    parent = tmp_path.resolve() / "parent"
+    parent.mkdir()
+    identity = owner._inspect_artifact_directory(parent)
+    path = parent / "generated"
+    existing = parent / ("GENERATED" if collision == "case" else "generated")
+    if collision == "changed_parent":
+        parent.rename(parent.with_name("moved"))
+        parent.mkdir()
+    else:
+        existing.write_bytes(b"foreign")
+    with pytest.raises(OSError):
+        create(path, parent_identity=identity)
+    if collision != "changed_parent":
+        assert existing.read_bytes() == b"foreign"
+    else:
+        assert not path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("change", ("directory", "parent"))
+def test_ordinary_output_directory_refuses_changed_identity_at_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    owner = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "parent"
+    parent.mkdir()
+    path = parent / "generated"
+    identity = owner._inspect_artifact_directory(parent)
+    original = owner._matching_artifact_entries
+    changed = False
+
+    def inspect(candidate):
+        nonlocal changed
+        entries = original(candidate)
+        if candidate == path and entries and not changed:
+            changed = True
+            if change == "directory":
+                path.rename(parent / "moved")
+                path.mkdir()
+            else:
+                parent.rename(root / "moved-parent")
+                parent.mkdir()
+                (root / "moved-parent" / "generated").rename(path)
+            (path / "foreign").write_bytes(b"keep")
+        return entries
+
+    monkeypatch.setattr(owner, "_matching_artifact_entries", inspect)
+    with pytest.raises(OSError, match="identity changed"):
+        owner._create_output_directory(path, parent_identity=identity)
+    assert changed
+    assert (path / "foreign").read_bytes() == b"keep"
+
+
+def _claim(batch):
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    claim = getattr(owner, "_claim_evidence_namespaces", None)
+    assert callable(claim), "Verified namespace ownership is not implemented."
+    return claim(batch)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "relation", ("same", "alias", "distinct", "nested", "reverse_nested", "evidence_parent")
+)
+def test_owned_namespace_creation_preserves_verified_roles(tmp_path: Path, relation: str) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    (target / "ordinary").mkdir(parents=True)
+    report = {
+        "same": target,
+        "alias": target / "ordinary" / "..",
+        "distinct": root / "reports",
+        "nested": target / "ordinary" / "reports",
+        "reverse_nested": root,
+        "evidence_parent": target / "evidence",
+    }[relation]
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == ()
+    assert not owned.report_failed
+    assert len(owned.namespaces) == (1 if relation in ("same", "alias") else 2)
+    csv = owned.namespaces[0].target
+    html = owned.namespaces[-1].report
+    assert csv is not None and html is not None
+    assert csv.root == target and html.root == report
+    assert csv.directory.is_dir() and html.directory.is_dir()
+    assert (csv.directory_identity == html.directory_identity) is (relation in ("same", "alias"))
+    csv.verify(_RUN)
+    html.verify(_RUN)
+    assert not list(csv.directory.iterdir())
+    assert not list(html.directory.iterdir())
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_handles_report_parent_created_by_csv(tmp_path: Path) -> None:
+    target = tmp_path.resolve() / "target"
+    report = target / "evidence" / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == () and not owned.report_failed
+    assert len(owned.namespaces) == 2
+    assert (report / "evidence" / _RUN).is_dir()
+    assert (target / "evidence" / _RUN).is_dir()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+def test_owned_namespace_creation_never_adopts_late_foreign_bundle(tmp_path: Path, shared: bool):
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = target if shared else root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    foreign = target / "evidence" / _RUN
+    foreign.mkdir(parents=True)
+    (foreign / "keep").write_bytes(b"foreign")
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == (1, 3)
+    assert owned.report_failed is shared
+    assert len(owned.namespaces) == (0 if shared else 1)
+    assert (foreign / "keep").read_bytes() == b"foreign"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_uses_destination_permissions(destination_access_fixture) -> None:
+    parent, _ = destination_access_fixture
+    previous = _output_access(parent)
+    target = parent / "target"
+    report = target / "evidence"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == () and not owned.report_failed
+    control = parent / "control"
+    control.mkdir()
+    for _ in range(3):
+        control /= "ordinary"
+        control.mkdir()
+    assert _output_access(target) == _output_access(parent / "control")
+    assert _output_access(report) == _output_access(parent / "control" / "ordinary")
+    assert _output_access(target / "evidence" / _RUN) == _output_access(control.parent)
+    assert _output_access(report / "evidence" / _RUN) == _output_access(control)
+    assert _output_access(parent) == previous
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_prevents_generated_parent_case_conflict(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    probe = root / "probe"
+    probe.mkdir()
+    if (root / "PROBE").exists():
+        pytest.skip("Requires a case-sensitive filesystem")
+    target = root / "target"
+    report = target / "EVIDENCE" / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == ()
+    assert owned.report_failed
+    assert not (target / "EVIDENCE").exists()
+    assert len(owned.namespaces) == 1
+    owned.namespaces[0].target.verify(_RUN)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    original = owner._create_output_directory
+    directory = target / "evidence" / _RUN
+
+    def create(path, **kwargs):
+        identity = original(path, **kwargs)
+        if path == report / "evidence" / _RUN:
+            directory.rename(directory.with_name("moved"))
+            directory.mkdir()
+            (directory / "foreign").write_bytes(b"keep")
+        return identity
+
+    monkeypatch.setattr(owner, "_create_output_directory", create)
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == (1, 3)
+    assert not owned.report_failed
+    assert len(owned.namespaces) == 1 and owned.namespaces[0].report is not None
+    assert (directory / "foreign").read_bytes() == b"keep"
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_publishes_ordinary_output(
+    destination_access_fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recon_core.evidence._failure_csv import _failure_csv_chunks
+    from recon_core.evidence._html_report import _report_fragments
+    from recon_core.services._run_result_projection import (
+        _prepare_report_view,
+        _prepare_structural_scope,
+    )
+    from tests.services.test_run_result_projection import _outcome
+
+    parent, _ = destination_access_fixture
+    before = _output_access(parent)
+    target = parent / "target"
+    report = target
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    sealed = _sealed()
+    owned = _claim(_batch(roots, destination, sealed))
+    namespace = owned.namespaces[0]
+    assert namespace.target is not None and namespace.report is not None
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    csv = getattr(owner, "_publish_owned_csv", None)
+    html = getattr(owner, "_publish_owned_report", None)
+    writer = import_module("recon_core.artifacts.run_result_writer")
+    publish_json = getattr(writer, "_publish_v2_result", None)
+    assert callable(csv) and callable(html) and callable(publish_json)
+    control = namespace.target.directory / "ordinary-control"
+    control.write_bytes(b"control")
+    json_control = target / "ordinary-control"
+    json_control.write_bytes(b"control")
+    original = os.replace
+    observed = []
+
+    def commit(stage, final):
+        oracle = json_control if final.name == "run_results.json" else control
+        assert stage.parent == final.parent
+        assert _output_access(stage) == _output_access(oracle)
+        observed.append(final)
+        return original(stage, final)
+
+    monkeypatch.setattr(os, "replace", commit)
+    receipt = csv(namespace, sealed, sealed.records[0])
+    assert receipt.path.read_bytes() == b"".join(_failure_csv_chunks(sealed, sealed.records[0]))
+    assert receipt.encoded_bytes == sealed.records[0].encoded_bytes
+    receipt._verify_file()
+    outcome = replace(
+        _outcome(None, None, known_empty=True),
+        run_id=_RUN,
+        evidence_policy=_parse_evidence_policy({"report": "optional"}),
+    )
+    view = _prepare_report_view(outcome, _prepare_structural_scope(outcome), {})
+    report_receipt = html(namespace, view)
+    assert report_receipt.path.read_bytes() == b"".join(_report_fragments(view))
+    report_receipt._verify_file()
+    snapshot = {"artifact_version": 2, "invocation_id": _RUN}
+    publish_json(destination, snapshot)
+    assert json.loads(destination.final_path.read_bytes()) == snapshot
+    assert observed == [receipt.path, report_receipt.path, destination.final_path]
+    assert _output_access(receipt.path) == _output_access(control)
+    assert _output_access(report_receipt.path) == _output_access(control)
+    assert _output_access(destination.final_path) == _output_access(json_control)
+    assert _output_access(parent) == before
+    assert not list(target.rglob("*.tmp"))
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_ordinary_output_stage_never_writes_beyond_expected_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = import_module("recon_core.artifacts._paths")
+    owner = import_module("recon_core.artifacts._output_stage")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    final = parent / "check-1.csv"
+    original = owner._discard_output_stage
+    contents = []
+
+    def discard(stage, stage_identity, verify):
+        contents.append(stage.read_bytes())
+        return original(stage, stage_identity, verify)
+
+    def verify():
+        assert paths._inspect_artifact_directory(parent) == identity
+
+    monkeypatch.setattr(owner, "_discard_output_stage", discard)
+    with pytest.raises(owner._OutputPublicationError) as failure:
+        owner._commit_ordinary_output(
+            final,
+            parent_identity=identity,
+            verify=verify,
+            chunks=(b"allowed", b"overflow"),
+            expected_bytes=len(b"allowed"),
+        )
+    assert not failure.value.cleanup_uncertain
+    assert contents == [b"allowed"]
+    assert not final.exists()
+    assert not list(parent.iterdir())

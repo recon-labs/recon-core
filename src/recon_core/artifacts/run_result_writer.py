@@ -3,10 +3,12 @@
 import json
 import os
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
+from recon_core.artifacts._output_stage import _commit_ordinary_output, _OutputPublicationError
 from recon_core.artifacts._paths import (
     _inspect_artifact_directory,
     _inspect_regular_artifact,
@@ -138,3 +140,24 @@ def _publish_result(destination: _ResultDestination, snapshot: object) -> None:
             destination, stage, identity
         )
         raise _ResultPublicationError(cleanup_uncertain=cleanup_uncertain) from None
+
+
+def _publish_v2_result(destination: _ResultDestination, snapshot: object) -> None:
+    """Publish a validated v2 snapshot with ordinary destination inheritance."""
+
+    def chunks() -> Iterator[bytes]:
+        encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False)
+        for fragment in encoder.iterencode(snapshot):
+            yield fragment.encode("utf-8")
+        yield b"\n"
+
+    try:
+        _commit_ordinary_output(
+            destination.final_path,
+            parent_identity=destination.identity,
+            verify=destination.verify,
+            chunks=chunks(),
+            replace_existing=True,
+        )
+    except _OutputPublicationError as error:
+        raise _ResultPublicationError(cleanup_uncertain=error.cleanup_uncertain) from None
