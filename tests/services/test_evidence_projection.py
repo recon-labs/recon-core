@@ -1393,3 +1393,57 @@ def test_receipt_revalidation_after_final_context_guard(tmp_path, monkeypatch, b
         else:
             assert not leaf.path.exists()
     assert not outcome.result_destination.final_path.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("drift", ("none", "missing", "replaced"))
+def test_report_project_guard_precedes_final_csv_verification(tmp_path, monkeypatch, drift):
+    from recon_core.artifacts import _evidence_publication as owner
+    from recon_core.artifacts._paths import _ObservedArtifactRoot
+
+    outcome, _, synthetic_csv, synthetic_report = _written_fixture(tmp_path)
+    for receipt in (*synthetic_csv, synthetic_report):
+        receipt.path.unlink()
+    synthetic_csv[0].bundle.directory.rmdir()
+    synthetic_report.bundle.directory.rmdir()
+    target = outcome.result_destination.directory
+    report = outcome.configured_report_root
+    destination, roots = owner._prepare_local_evidence_destination(target, report)
+    project = _observe_artifact_root(tmp_path.resolve())
+    outcome = replace(
+        outcome,
+        result_destination=destination,
+        evidence_roots=roots,
+        project_root_observation=project,
+    )
+    leaf = target / "evidence" / outcome.run_id / "check-1.csv"
+    original = _ObservedArtifactRoot.verify
+    observed = False
+    changed = False
+
+    def verify(observation):
+        nonlocal observed, changed
+        original(observation)
+        if observation is project:
+            observed = True
+            if drift != "none" and not changed:
+                changed = True
+                leaf.rename(leaf.with_suffix(".moved"))
+                if drift == "replaced":
+                    leaf.write_bytes(b"foreign")
+
+    monkeypatch.setattr(_ObservedArtifactRoot, "verify", verify)
+    facts = publication._publish_local_evidence(outcome)
+    assert observed
+    assert changed is (drift != "none")
+    assert facts.report_status == ("written" if drift == "none" else "unavailable")
+    assert (facts.report_receipt is not None) is (drift == "none")
+    if drift != "none":
+        assert leaf.with_suffix(".moved").is_file()
+        assert not (report / "evidence" / outcome.run_id / "report.html").exists()
+        if drift == "replaced":
+            assert leaf.read_bytes() == b"foreign"
+        else:
+            assert not leaf.exists()
+    assert (target / "evidence" / outcome.run_id / "check-2.csv").is_file()
+    assert not destination.final_path.exists()
