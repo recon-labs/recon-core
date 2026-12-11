@@ -1,6 +1,10 @@
 """Test-first local evidence namespace preflight; never adopt prior output."""
 
 import os
+import stat
+import subprocess
+import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
@@ -506,3 +510,154 @@ def test_namespace_verification_rejects_inconsistent_shared_and_generated_facts(
         candidate.verify()
     assert not (target / "evidence").exists()
     assert not report.exists()
+
+
+def _output_acl(path: Path) -> tuple[str, ...]:
+    if os.name == "nt":
+        lines = subprocess.run(
+            ["icacls", str(path)], check=True, capture_output=True, text=True, timeout=15
+        ).stdout.splitlines()
+        return tuple(
+            line.strip()
+            for line in (lines[0][len(str(path)) :], *lines[1:])
+            if line.strip() and "processed" not in line.lower()
+        )
+    if sys.platform == "darwin":
+        lines = subprocess.run(
+            ["ls", "-lde", str(path)], check=True, capture_output=True, text=True, timeout=15
+        ).stdout.splitlines()
+        return tuple(line.strip() for line in lines[1:])
+    return ()
+
+
+def _output_access(path: Path) -> tuple[int, int, tuple[str, ...]]:
+    info = path.stat()
+    return stat.S_IMODE(info.st_mode), info.st_gid, _output_acl(path)
+
+
+_OUTPUT_CASES = (
+    ("ordinary", "restrictive", "shared")
+    if os.name == "nt"
+    else ("mask027", "mask077", "setgid") + (("inherited_acl",) if sys.platform == "darwin" else ())
+)
+
+
+@pytest.fixture(params=_OUTPUT_CASES)
+def destination_access_fixture(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[Path, str]]:
+    """Configure test destinations only; the product must not set access policy."""
+    case = request.param
+    parent = tmp_path.resolve() / "destination"
+    mask = None
+    if case == "restrictive":
+        from recon_core.adapters._windows_scratch_security import _create_private_directory
+
+        _create_private_directory(parent)
+    else:
+        parent.mkdir()
+        if case == "shared":
+            subprocess.run(
+                ["icacls", str(parent), "/grant", "*S-1-1-0:(OI)(CI)RX"],
+                check=True, capture_output=True, timeout=15,
+            )
+        elif case == "inherited_acl":
+            subprocess.run(
+                ["chmod", "+a", "everyone allow list,search,readattr,readsecurity,file_inherit,directory_inherit", str(parent)],
+                check=True, capture_output=True, timeout=15,
+            )
+        elif case == "setgid":
+            parent.chmod(0o2750)
+        elif case in ("mask027", "mask077"):
+            mask = int(case[4:], 8)
+    previous = os.umask(mask) if mask is not None else None
+    try:
+        yield parent, case
+    finally:
+        if previous is not None:
+            assert os.umask(previous) == mask
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_output_uses_destination_permissions(destination_access_fixture) -> None:
+    parent, case = destination_access_fixture
+    owner = import_module("recon_core.artifacts._paths")
+    mkdir = getattr(owner, "_create_output_directory", None)
+    open_stage = getattr(owner, "_open_output_stage", None)
+    assert callable(mkdir) and callable(open_stage), "Ordinary output creation is not implemented."
+    parent_before = _output_access(parent)
+    identity = owner._inspect_artifact_directory(parent)
+    assert identity is not None
+    control_parent = parent / "control"
+    control_parent.mkdir()
+    control_bundle = control_parent / "run"
+    control_bundle.mkdir()
+    control = control_bundle / "normal"
+    control.write_bytes(b"control")
+    evidence = parent / "evidence"
+    evidence_identity = mkdir(evidence, parent_identity=identity)
+    bundle = evidence / _RUN
+    bundle_identity = mkdir(bundle, parent_identity=evidence_identity)
+    assert _output_access(evidence) == _output_access(control_parent)
+    assert _output_access(bundle) == _output_access(control_bundle)
+    assert owner._inspect_artifact_directory(bundle) == bundle_identity
+    if case in ("mask027", "mask077"):
+        mask = int(case[4:], 8)
+        assert stat.S_IMODE(bundle.stat().st_mode) == 0o777 & ~mask
+        assert stat.S_IMODE(control.stat().st_mode) == 0o666 & ~mask
+    for directory, directory_identity, name, data, oracle in (
+        (bundle, bundle_identity, "check-1.csv", b"int:42\n", control),
+        (bundle, bundle_identity, "report.html", b"<p>Report</p>\n", control),
+        (parent, identity, "run_results.json", b'{"current":true}\n', parent / "normal-json"),
+    ):
+        if name == "run_results.json":
+            oracle.write_bytes(b"control")
+        stage = directory / (".stage-" + name)
+        fd = open_stage(stage, parent_identity=directory_identity)
+        with os.fdopen(fd, "wb") as stream:
+            sid = owner._regular_artifact_identity(os.fstat(stream.fileno()))
+            assert owner._inspect_regular_artifact(stage) == sid
+            assert _output_access(stage) == _output_access(oracle)
+            stream.write(data)
+            stream.flush()
+        final = directory / name
+        # Commit simulation: the real writer lifecycle is tested in B16/B17.
+        os.replace(stage, final)
+        assert owner._inspect_regular_artifact(final) == sid
+        assert not stage.exists()
+        assert final.read_bytes() == data
+        assert _output_access(final) == _output_access(oracle)
+        if case == "shared":
+            assert any("everyone" in line.lower() and "(I)" in line for line in _output_acl(final))
+        if case == "inherited_acl":
+            assert any("everyone" in line and "inherited" in line for line in _output_acl(final))
+        if case == "restrictive":
+            from recon_core.adapters._windows_scratch_security import _verify_private_file
+
+            _verify_private_file(final)
+    assert _output_access(parent) == parent_before
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("kind", ("directory", "stage"))
+@pytest.mark.parametrize("collision", ("exact", "case", "changed_parent"))
+def test_ordinary_output_creation_is_exclusive_and_identity_bound(
+    tmp_path: Path, kind: str, collision: str
+) -> None:
+    owner = import_module("recon_core.artifacts._paths")
+    create = getattr(owner, "_create_output_directory" if kind == "directory" else "_open_output_stage", None)
+    assert callable(create)
+    parent = tmp_path.resolve() / "parent"
+    parent.mkdir()
+    identity = owner._inspect_artifact_directory(parent)
+    path = parent / "generated"
+    existing = parent / ("GENERATED" if collision == "case" else "generated")
+    if collision == "changed_parent":
+        parent.rename(parent.with_name("moved"))
+        parent.mkdir()
+    else:
+        existing.write_bytes(b"foreign")
+    with pytest.raises(OSError):
+        create(path, parent_identity=identity)
+    if collision != "changed_parent":
+        assert existing.read_bytes() == b"foreign"
+    else:
+        assert not path.exists()
