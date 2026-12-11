@@ -1020,7 +1020,11 @@ def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, varia
 @pytest.mark.parametrize("requirement", ("optional", "required"))
 def test_v2_cleanup_uncertainty_is_adjacent_and_preserves_primary(tmp_path, requirement):
     outcome, _, receipts, report_receipt = _written_fixture(tmp_path)
-    policy = _parse_evidence_policy({"failure-details": requirement, "report": requirement})
+    policy = replace(
+        outcome.evidence_policy,
+        failure_details=type(outcome.evidence_policy.failure_details)(requirement),
+        report=type(outcome.evidence_policy.report)(requirement),
+    )
     sealed = replace(outcome.evidence, policy=policy)
     outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
     for receipt in receipts:
@@ -1037,8 +1041,12 @@ def test_v2_cleanup_uncertainty_is_adjacent_and_preserves_primary(tmp_path, requ
         report_cleanup_uncertain=True,
     )
     candidate = projection._prepare_v2_run_envelope(
-        outcome, generated_at=_TIMESTAMP, details=details, report_status="failed",
-        failed_csv_refs=(1, 2), command=command,
+        outcome,
+        generated_at=_TIMESTAMP,
+        details=details,
+        report_status="failed",
+        failed_csv_refs=(1, 2),
+        command=command,
     )
     diagnostics = candidate["command"]["diagnostics"]
     assert [(d["code"], d["resource_name"]) for d in diagnostics] == [
@@ -1074,6 +1082,9 @@ def test_v2_cleanup_uncertainty_requires_matching_failed_role(tmp_path, refs, re
     receipts[1].path.unlink()
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         publication._resolve_evidence_command(
-            outcome, details, report_status="disabled",
-            cleanup_uncertain_csv_refs=refs, report_cleanup_uncertain=report_uncertain,
+            outcome,
+            details,
+            report_status="disabled",
+            cleanup_uncertain_csv_refs=refs,
+            report_cleanup_uncertain=report_uncertain,
         )
