@@ -6,6 +6,7 @@ from typing import Literal
 from recon_core.artifacts._evidence_publication import (
     _claim_evidence_namespaces,
     _CsvReceipt,
+    _discard_empty_owned_namespace,
     _EvidenceRootPlan,
     _OwnedEvidenceNamespace,
     _preflight_evidence_batch,
@@ -35,6 +36,7 @@ from recon_core.services._run_result_projection import (
     _prepare_structural_scope,
     _prepare_v2_run_envelope,
     _trusted_evidence_records,
+    _validate_v2_run_envelope,
 )
 from recon_core.services.results import ExitCategory, ServiceResult
 
@@ -188,6 +190,50 @@ class _LocalEvidenceFacts:
     command: _EvidenceCommandFacts = field(repr=False)
 
 
+def _rollback_uncertainty_diagnostics(
+    outcome: _InvocationOutcome,
+    csv_receipts: tuple[_CsvReceipt, ...],
+    report_receipt: _ReportReceipt | None,
+    *,
+    extra_csv: tuple[int, ...] = (),
+    extra_report: bool = False,
+) -> tuple[Diagnostic, ...]:
+    uncertain_csv, uncertain_report = _rollback_unpublished_receipts(
+        outcome.run_id, csv_receipts, report_receipt
+    )
+    policy = outcome.evidence_policy
+    assert policy is not None
+    diagnostics = tuple(
+        _evidence_cleanup_diagnostic(
+            "failure_details",
+            f"check-{ref}",
+            DiagnosticSeverity.ERROR
+            if policy.failure_details is _EvidenceRequirement.REQUIRED
+            else DiagnosticSeverity.WARNING,
+        )
+        for ref in sorted(set(uncertain_csv) | set(extra_csv))
+    )
+    if uncertain_report or extra_report:
+        diagnostics += (
+            _evidence_cleanup_diagnostic(
+                "html_report",
+                None,
+                DiagnosticSeverity.ERROR
+                if policy.report is _EvidenceRequirement.REQUIRED
+                else DiagnosticSeverity.WARNING,
+            ),
+        )
+    return diagnostics
+
+
+class _EvidenceHandoffError(ValueError):
+    """Required publication failure before the complete facts can be handed off."""
+
+    def __init__(self, diagnostics: tuple[Diagnostic, ...]) -> None:
+        super().__init__("Invalid run result snapshot.")
+        self.diagnostics = diagnostics
+
+
 def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
     """Use the sealed owner facts, not a second execution or public finalizer.
 
@@ -223,47 +269,70 @@ def _publish_local_evidence(outcome: _InvocationOutcome) -> _LocalEvidenceFacts:
     plan = _preflight_evidence_batch(roots, destination, outcome.run_id, sealed)
     batch = _claim_evidence_namespaces(plan)
     csv = _publish_owned_csv_batch(batch, sealed)
-    details = _prepare_evidence_details(
-        outcome,
-        scope,
-        failed_csv_refs=csv.failed_csv_refs,
-        csv_receipts=csv.csv_receipts,
-    )
-
-    def prepare_view(namespace: _OwnedEvidenceNamespace) -> _ReportView:
-        assert namespace.report is not None
-        project = outcome.project_root_observation
-        if project is None or project.missing:
-            raise ValueError("Report project context unavailable.")
-        project.verify()
-        context = _ReportReceiptContext(
-            namespace.report,
-            csv.csv_receipts[0].bundle if csv.csv_receipts else None,
-            project.original,
-            project.chain[-1][1],
-            csv.csv_receipts,
-            project_observation=project,
+    report_receipt: _ReportReceipt | None = None
+    report_uncertain = batch.report_cleanup_uncertain
+    report_resolved = False
+    try:
+        details = _prepare_evidence_details(
+            outcome,
+            scope,
+            failed_csv_refs=csv.failed_csv_refs,
+            csv_receipts=csv.csv_receipts,
         )
-        return _prepare_report_view(outcome, scope, details, receipt_context=context)
 
-    report_status = "disabled"
-    report_receipt = None
-    report_uncertain = False
-    if report_enabled:
-        report = _publish_owned_report_result(batch, csv, prepare_view)
-        report_status = report.status
-        report_receipt = report.receipt
-        report_uncertain = report.cleanup_uncertain
-    command = _resolve_evidence_command(
-        outcome,
-        details,
-        report_status=report_status,
-        cleanup_uncertain_csv_refs=csv.cleanup_uncertain_csv_refs,
-        report_cleanup_uncertain=report_uncertain,
-    )
-    return _LocalEvidenceFacts(
-        details, csv.csv_receipts, csv.failed_csv_refs, report_status, report_receipt, command
-    )
+        def prepare_view(namespace: _OwnedEvidenceNamespace) -> _ReportView:
+            assert namespace.report is not None
+            project = outcome.project_root_observation
+            if project is None or project.missing:
+                raise ValueError("Report project context unavailable.")
+            project.verify()
+            context = _ReportReceiptContext(
+                namespace.report,
+                csv.csv_receipts[0].bundle if csv.csv_receipts else None,
+                project.original,
+                project.chain[-1][1],
+                csv.csv_receipts,
+                project_observation=project,
+            )
+            return _prepare_report_view(outcome, scope, details, receipt_context=context)
+
+        report_status = "disabled"
+        if report_enabled:
+            report = _publish_owned_report_result(batch, csv, prepare_view)
+            report_status = report.status
+            report_receipt = report.receipt
+            report_uncertain = report.cleanup_uncertain
+            report_resolved = True
+        command = _resolve_evidence_command(
+            outcome,
+            details,
+            report_status=report_status,
+            cleanup_uncertain_csv_refs=csv.cleanup_uncertain_csv_refs,
+            report_cleanup_uncertain=report_uncertain,
+        )
+        return _LocalEvidenceFacts(
+            details, csv.csv_receipts, csv.failed_csv_refs, report_status, report_receipt, command
+        )
+    except Exception:
+        # The finalizer has not received the receipts yet. Do not abandon
+        # successful siblings or an unused independently owned report bundle.
+        if not report_resolved:
+            csv_bundles = {receipt.bundle.directory_identity for receipt in csv.csv_receipts}
+            for namespace in batch.namespaces:
+                if (
+                    namespace.report is not None
+                    and namespace.report.directory_identity not in csv_bundles
+                    and not _discard_empty_owned_namespace(namespace)
+                ):
+                    report_uncertain = True
+        diagnostics = _rollback_uncertainty_diagnostics(
+            outcome,
+            csv.csv_receipts,
+            report_receipt,
+            extra_csv=csv.cleanup_uncertain_csv_refs,
+            extra_report=report_uncertain,
+        )
+        raise _EvidenceHandoffError(diagnostics) from None
 
 
 def _publication_failure(*, cleanup_uncertain: bool) -> tuple[Diagnostic, ...]:
@@ -320,7 +389,20 @@ def _finalize_run_publication(
                     failed_csv_refs=evidence.failed_csv_refs,
                     command=evidence.command,
                 )
-                _publish_v2_result(outcome.result_destination, candidate)
+                _publish_v2_result(
+                    outcome.result_destination,
+                    candidate,
+                    before_replace=lambda: _validate_v2_run_envelope(
+                        candidate,
+                        outcome=outcome,
+                        details=evidence.details,
+                        report_status=evidence.report_status,
+                        csv_receipts=evidence.csv_receipts,
+                        report_receipt=evidence.report_receipt,
+                        failed_csv_refs=evidence.failed_csv_refs,
+                        command=evidence.command,
+                    ),
+                )
             else:
                 snapshot = _prepare_run_envelope(
                     outcome, generated_at=generated_at, structural_scope=structural_scope
@@ -329,31 +411,11 @@ def _finalize_run_publication(
             written = True
     except Exception as error:
         if evidence is not None:
-            uncertain_csv, uncertain_report = _rollback_unpublished_receipts(
-                outcome.run_id, evidence.csv_receipts, evidence.report_receipt
+            diagnostics += _rollback_uncertainty_diagnostics(
+                outcome, evidence.csv_receipts, evidence.report_receipt
             )
-            policy = outcome.evidence_policy
-            assert policy is not None
-            for ref in uncertain_csv:
-                diagnostics += (
-                    _evidence_cleanup_diagnostic(
-                        "failure_details",
-                        f"check-{ref}",
-                        DiagnosticSeverity.ERROR
-                        if policy.failure_details is _EvidenceRequirement.REQUIRED
-                        else DiagnosticSeverity.WARNING,
-                    ),
-                )
-            if uncertain_report:
-                diagnostics += (
-                    _evidence_cleanup_diagnostic(
-                        "html_report",
-                        None,
-                        DiagnosticSeverity.ERROR
-                        if policy.report is _EvidenceRequirement.REQUIRED
-                        else DiagnosticSeverity.WARNING,
-                    ),
-                )
+        elif isinstance(error, _EvidenceHandoffError):
+            diagnostics += error.diagnostics
         if outcome.result_destination is not None:
             diagnostics += _publication_failure(
                 cleanup_uncertain=isinstance(error, _ResultPublicationError)
