@@ -927,3 +927,37 @@ def test_owned_namespace_publishes_ordinary_output(
     assert _output_access(destination.final_path) == _output_access(json_control)
     assert _output_access(parent) == before
     assert not list(target.rglob("*.tmp"))
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_ordinary_output_stage_never_writes_beyond_expected_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = import_module("recon_core.artifacts._paths")
+    owner = import_module("recon_core.artifacts._output_stage")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    final = parent / "check-1.csv"
+    original = owner._discard_output_stage
+    contents = []
+
+    def discard(stage, stage_identity, verify):
+        contents.append(stage.read_bytes())
+        return original(stage, stage_identity, verify)
+
+    def verify():
+        assert paths._inspect_artifact_directory(parent) == identity
+
+    monkeypatch.setattr(owner, "_discard_output_stage", discard)
+    with pytest.raises(owner._OutputPublicationError) as failure:
+        owner._commit_ordinary_output(
+            final,
+            parent_identity=identity,
+            verify=verify,
+            chunks=(b"allowed", b"overflow"),
+            expected_bytes=len(b"allowed"),
+        )
+    assert not failure.value.cleanup_uncertain
+    assert contents == [b"allowed"]
+    assert not final.exists()
+    assert not list(parent.iterdir())
