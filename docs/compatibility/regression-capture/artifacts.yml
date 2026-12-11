@@ -195,6 +195,8 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_empty_owned_namespace_cleanup_preserves_unrelated_entries
       - tests/artifacts/test_evidence_publication.py::test_owned_directory_cleanup_rechecks_parent_after_reserved_entry_inspection
       - tests/artifacts/test_evidence_publication.py::test_shared_namespace_creation_uncertainty_retains_both_roles
+      - tests/artifacts/test_evidence_publication.py::test_owned_csv_batch_retains_success_and_combined_failure_facts
+      - tests/artifacts/test_evidence_publication.py::test_owned_stage_absence_confirmation_rechecks_destination
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
