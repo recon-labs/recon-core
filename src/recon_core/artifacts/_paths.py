@@ -180,6 +180,28 @@ def _observe_artifact_root(path: Path) -> _ObservedArtifactRoot:
     return _ObservedArtifactRoot(original, tuple(chain), tuple(missing), tuple(visited))
 
 
+def _verify_root_extension(
+    before: _ObservedArtifactRoot,
+    after: _ObservedArtifactRoot,
+    *,
+    created: frozenset[tuple[int, int]] | None = None,
+) -> None:
+    # Only the mandatory target preparation may explain newly observed
+    # components. A changed existing identity is never a creation.
+    if (
+        before.original != after.original
+        or after.visited[: len(before.visited)] != before.visited
+        or after.chain[: len(before.chain)] != before.chain
+        or tuple(path.name for path, _ in after.chain[len(before.chain) :]) + after.missing
+        != before.missing
+        or (
+            created is not None
+            and any(identity not in created for _, identity in after.visited[len(before.visited) :])
+        )
+    ):
+        raise OSError("Artifact root observation changed.")
+
+
 def _inspect_artifact_directory(
     path: Path, *, allow_missing: bool = False
 ) -> tuple[int, int] | None:
