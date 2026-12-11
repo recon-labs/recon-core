@@ -923,6 +923,22 @@ class _ReportReceiptContext:
     project_directory: Path = field(repr=False)
     project_identity: _Identity = field(repr=False)
     csv_receipts: tuple[_CsvReceipt, ...] = field(repr=False)
+    project_observation: _ObservedArtifactRoot | None = field(default=None, repr=False)
+
+
+def _verify_report_project(context: _ReportReceiptContext) -> None:
+    observation = context.project_observation
+    if observation is not None:
+        if (
+            type(observation) is not _ObservedArtifactRoot
+            or observation.original != context.project_directory
+            or observation.missing
+            or observation.chain[-1][1] != context.project_identity
+        ):
+            raise _invalid_receipt()
+        observation.verify()
+    if _inspect_artifact_directory(context.project_directory) != context.project_identity:
+        raise _invalid_receipt()
 
 
 def _verified_report_references(
@@ -965,6 +981,7 @@ def _verify_references(
     if target is None:
         if written:
             raise _invalid_receipt()
+        _verify_report_project(context)
         return {}
     if type(target) is not _EvidenceBundle:
         raise _invalid_receipt()
@@ -1002,8 +1019,7 @@ def _verify_references(
         references[receipt.check_ref] = reference
     report.verify(invocation_id)
     target.verify(invocation_id)
-    if _inspect_artifact_directory(context.project_directory) != context.project_identity:
-        raise _invalid_receipt()
+    _verify_report_project(context)
     _matching_artifact_entries_batch(target.directory, names)
     for receipt in context.csv_receipts:
         _verify_csv_receipt(receipt, target, written)
