@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
-from recon_core.artifacts._output_stage import _commit_ordinary_output
+from recon_core.artifacts._output_stage import _commit_ordinary_output, _OutputPublicationError
 from recon_core.artifacts._paths import (
     _create_output_directory,
     _inspect_artifact_directory,
@@ -725,6 +725,46 @@ def _publish_owned_report(namespace: _OwnedEvidenceNamespace, view: _ReportView)
     bundle.verify(view.invocation_id)
     receipt._verify_file()
     return receipt
+
+
+@dataclass(frozen=True, slots=True)
+class _CsvPublicationFacts:
+    csv_receipts: tuple[_CsvReceipt, ...] = field(repr=False)
+    failed_csv_refs: tuple[int, ...]
+    cleanup_uncertain_csv_refs: tuple[int, ...]
+
+
+def _publish_owned_csv_batch(
+    batch: _OwnedEvidenceBatch, sealed: _SealedEvidence | None
+) -> _CsvPublicationFacts:
+    """Attempt each preflight-authorized CSV once; preserve independent successes."""
+    receipts: list[_CsvReceipt] = []
+    failed = set(batch.failed_csv_refs)
+    uncertain = set(batch.cleanup_uncertain_csv_refs)
+    for namespace in batch.namespaces:
+        if not namespace.csv_refs:
+            continue
+        written = False
+        for record in namespace.eligible:
+            try:
+                if sealed is None:
+                    raise _invalid_receipt()
+                receipt = _publish_owned_csv(namespace, sealed, record)
+            except (OSError, ValueError) as error:
+                failed.add(record.check_ref)
+                if isinstance(error, _OutputPublicationError) and error.cleanup_uncertain:
+                    uncertain.add(record.check_ref)
+            else:
+                receipts.append(receipt)
+                written = True
+        # A shared report writer still needs its namespace. Only a CSV-only
+        # bundle with no successful publication is eligible for empty cleanup.
+        if not written and namespace.report is None:
+            if not _discard_empty_owned_namespace(namespace):
+                uncertain.update(namespace.csv_refs)
+    return _CsvPublicationFacts(
+        tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain))
+    )
 
 
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
