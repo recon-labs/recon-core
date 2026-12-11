@@ -1674,7 +1674,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     fault: str,
     report_enabled: bool,
 ) -> None:
-    """Exercise actual configured acquisition through the CLI and existing v1 writer."""
+    """Preserve the historical privacy capture through actual public v2 publication."""
     caplog.set_level("DEBUG")
     duckdb = _duckdb_module()
     with duckdb.connect(str(project / "warehouse.duckdb")) as conn:
@@ -1790,7 +1790,7 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         assert "RC_ADAPTER_QUERY_FAILED" in cli.output
     else:
         assert checks == original
-        assert cli.exit_code == 1
+        assert cli.exit_code == (3 if fault == "malformed" and requirement == "required" else 1)
         assert outcome.service_result.exit_category is ExitCategory.CHECK_FAILURE
         assert bool(records[4].detail.units) is (fault == "none")
         assert (records[4].encoded_bytes == 0) is (fault == "malformed")
@@ -1799,11 +1799,108 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
     snapshot_path = project / "target" / "run_results.json"
     snapshot_text = snapshot_path.read_text(encoding="utf-8")
     snapshot = json.loads(snapshot_text)
-    assert snapshot == _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
-    assert snapshot["artifact_version"] == 1
-    assert "evidence" not in snapshot
+    # Compare every original primary field with the historical v1 oracle.
+    # Only the explicitly approved v2 fields differ.
+    primary = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+    assert snapshot["artifact_version"] == 2
+    assert set(snapshot) == set(primary) | {"evidence", "command"}
+    for field, value in primary.items():
+        if field not in ("artifact_version", "artifact_refs", "contract_results"):
+            assert snapshot[field] == value, field
     assert snapshot["publication"]["status"] == "written"
-    assert snapshot["invocation"]["exit_code"] == cli.exit_code
+    assert snapshot["invocation"]["exit_code"] == (
+        3 if fault == "native_error" else 1
+    )
+    assert snapshot["command"]["exit_code"] == cli.exit_code
+    diagnostics = snapshot["command"]["diagnostics"]
+    if fault == "malformed":
+        assert [d["code"] for d in diagnostics] == ["RC_EVIDENCE_DETAIL_UNAVAILABLE"]
+        assert diagnostics[0]["severity"] == ("error" if requirement == "required" else "warning")
+        assert "RC_EVIDENCE_DETAIL_UNAVAILABLE" in cli.output
+    else:
+        assert diagnostics == []
+    run_id = snapshot["invocation_id"]
+    expected_refs = [
+        {
+            "artifact_type": "run_results",
+            "artifact_version": 2,
+            "root": "target",
+            "path": "run_results.json",
+            "invocation_id": run_id,
+            "check_ref": None,
+        }
+    ]
+    evidence = snapshot["evidence"]
+    assert evidence["failure_details_policy"] == requirement
+    assert evidence["report_policy"] == report_policy
+    assert evidence["report_status"] == ("written" if report_enabled else "disabled")
+    report_path = project / "reports" / "evidence" / run_id / "report.html"
+    if report_enabled:
+        expected_report = {
+            "artifact_type": "html_report",
+            "artifact_version": 1,
+            "root": "report",
+            "path": f"evidence/{run_id}/report.html",
+            "invocation_id": run_id,
+            "check_ref": None,
+        }
+        assert evidence["report_ref"] == expected_report
+        expected_refs.append(expected_report)
+        assert report_path.is_file()
+    else:
+        assert evidence["report_ref"] is None
+        assert not (project / "reports").exists()
+    assert len(snapshot["contract_results"]) == len(primary["contract_results"]) == 1
+    actual_contract = snapshot["contract_results"][0]
+    original_contract = primary["contract_results"][0]
+    assert {k: v for k, v in actual_contract.items() if k != "check_results"} == {
+        k: v for k, v in original_contract.items() if k != "check_results"
+    }
+    csv_contents = {}
+    for actual, original_check in zip(
+        actual_contract["check_results"], original_contract["check_results"], strict=True
+    ):
+        assert {k: v for k, v in actual.items() if k not in ("artifact_refs", "evidence")} == {
+            k: v for k, v in original_check.items() if k != "artifact_refs"
+        }
+        ref = actual["check_ref"]
+        detail = actual["evidence"]
+        if ref == 4 and fault != "none":
+            assert detail["status"] == ("unavailable" if fault == "malformed" else "skipped")
+            assert detail["artifact_ref"] is None
+            assert actual["artifact_refs"] == []
+            assert not (project / "target" / "evidence" / run_id / "check-4.csv").exists()
+            continue
+        assert detail["status"] == "written"
+        expected_csv = {
+            "artifact_type": "failure_details",
+            "artifact_version": 1,
+            "root": "target",
+            "path": f"evidence/{run_id}/check-{ref}.csv",
+            "invocation_id": run_id,
+            "check_ref": ref,
+        }
+        assert actual["artifact_refs"] == [expected_csv]
+        assert detail["artifact_ref"] == expected_csv
+        expected_refs.append(expected_csv)
+        csv_path = project / "target" / expected_csv["path"]
+        raw = csv_path.read_bytes()
+        assert len(raw) == records[ref].encoded_bytes
+        csv_contents[ref] = raw.decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(csv_contents[ref], newline="")))
+        assert len(rows) == detail["exported_records"] == len(records[ref].detail.units)
+        assert all(row["invocation_id"] == run_id and row["check_ref"] == str(ref) for row in rows)
+    assert snapshot["artifact_refs"] == expected_refs
+    assert set(csv_contents) == (set(range(1, 10)) if fault == "none" else set(range(1, 10)) - {4})
+    assert "private-canary" in csv_contents[6]
+    assert "12345678901234567" in csv_contents[9]
+    for content in csv_contents.values():
+        assert "private-native-error-canary" not in content
+        assert "private-malformed-canary" not in content
+        assert str(project) not in content
+        assert "qa.source_customers" not in content and "qa.target_customers" not in content
+    assert not list((project / "target").rglob("*.tmp"))
+    assert not list((project / "reports").rglob("*.tmp"))
     surfaces = (
         cli.output,
         snapshot_text,
@@ -1814,25 +1911,9 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
         caplog.text,
     )
     if report_enabled:
-        scope = _prepare_structural_scope(outcome)
-        details = {
-            ref: (
-                _ReportDetail("unavailable", "unknown", None, "acquisition_unavailable")
-                if check.executed and check.status is CheckStatus.FAIL
-                else _ReportDetail(
-                    "skipped",
-                    "not_applicable",
-                    0,
-                    "not_failed" if check.executed else "not_executed",
-                )
-            )
-            for ref, check in enumerate(checks, 1)
-        }
-        html = b"".join(_report_fragments(_prepare_report_view(outcome, scope, details))).decode(
-            "utf-8"
-        )
+        html = report_path.read_text(encoding="utf-8")
         assert "Full admitted scope compared." in html
-        assert ".csv" not in html
+        assert ".csv" in html
         if fault == "native_error":
             assert "RC_ADAPTER_QUERY_FAILED" in html
         surfaces += (html,)
@@ -1847,8 +1928,6 @@ def test_private_evidence_actual_cli_and_committed_v1_privacy(
             str(project),
         ):
             assert canary not in surface
-    assert not (project / "target" / "evidence").exists()
-    assert not (project / "reports").exists()
     assert (project / "warehouse.duckdb").read_bytes() == before
 
 
