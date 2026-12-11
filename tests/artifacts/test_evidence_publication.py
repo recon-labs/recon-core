@@ -100,7 +100,9 @@ def test_target_inside_reserved_report_bundle_preserves_existing_snapshot(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("kind", ("json_leaf", "json_case", "missing_bundle", "missing_dotdot", "file"))
+@pytest.mark.parametrize(
+    "kind", ("json_leaf", "json_case", "missing_bundle", "missing_dotdot", "file")
+)
 def test_independent_invalid_report_root_does_not_mutate_target(tmp_path: Path, kind: str) -> None:
     root = tmp_path.resolve()
     target = root / "target"
