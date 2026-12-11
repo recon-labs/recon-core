@@ -18,6 +18,7 @@ from recon_core.artifacts._paths import (
     _ObservedArtifactRoot,
     _regular_artifact_identity,
     _UnverifiedRootAliasError,
+    _verify_root_extension,
 )
 from recon_core.artifacts.run_result_writer import (
     _RUN_RESULTS_FILENAME,
@@ -127,28 +128,6 @@ def _preflight_evidence_roots(target_path: Path, report_path: Path | None) -> _E
     return _EvidenceRootPlan(target, report, False, suffix == (), target_path.absolute())
 
 
-def _verify_root_extension(
-    before: _ObservedArtifactRoot,
-    after: _ObservedArtifactRoot,
-    *,
-    created: frozenset[_Identity] | None = None,
-) -> None:
-    # Only the mandatory target preparation may explain newly observed
-    # components. A changed existing identity is never a creation.
-    if (
-        before.original != after.original
-        or after.visited[: len(before.visited)] != before.visited
-        or after.chain[: len(before.chain)] != before.chain
-        or tuple(path.name for path, _ in after.chain[len(before.chain) :]) + after.missing
-        != before.missing
-        or (
-            created is not None
-            and any(identity not in created for _, identity in after.visited[len(before.visited) :])
-        )
-    ):
-        raise _unsafe_destination()
-
-
 def _refresh_prepared_roots(
     roots: _EvidenceRootPlan, destination: _ResultDestination
 ) -> _EvidenceRootPlan:
@@ -205,7 +184,7 @@ def _prepare_local_evidence_destination(
         current = replace(current, report=None, report_failed=True, shared_root=False)
     if current.target is not None:
         current.target.verify()
-    destination = _prepare_result_destination(target_path)
+    destination = _prepare_result_destination(target_path, observed=current.target)
     return destination, _refresh_prepared_roots(current, destination)
 
 
