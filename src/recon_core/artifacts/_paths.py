@@ -1,5 +1,6 @@
 """Filesystem safeguards for generated artifact writers."""
 
+import os
 import stat
 from dataclasses import dataclass, field
 from os import stat_result
@@ -233,6 +234,41 @@ def _regular_artifact_identity(info: stat_result) -> tuple[int, int]:
     if _is_redirect(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise OSError("Unsafe reserved artifact entry.")
     return _artifact_identity(info)
+
+
+def _verify_output_parent(path: Path, parent_identity: tuple[int, int]) -> None:
+    """Require a verified existing parent and a vacant generated entry."""
+    if (
+        not path.is_absolute()
+        or path.name in ("", ".", "..")
+        or _inspect_artifact_directory(path.parent) != parent_identity
+        or _matching_artifact_entries(path)
+        or _inspect_artifact_directory(path.parent) != parent_identity
+    ):
+        raise OSError("Unsafe local output creation.")
+
+
+def _create_output_directory(path: Path, *, parent_identity: tuple[int, int]) -> tuple[int, int]:
+    """Exclusively create a generated directory using ordinary OS inheritance."""
+    _verify_output_parent(path, parent_identity)
+    path.mkdir(mode=0o777)
+    identity = _inspect_artifact_directory(path)
+    if identity is None or _inspect_artifact_directory(path.parent) != parent_identity:
+        raise OSError("Local output directory identity changed.")
+    _matching_artifact_entries(path)
+    return identity
+
+
+def _open_output_stage(path: Path, *, parent_identity: tuple[int, int]) -> int:
+    """Open an ordinary exclusive output stage; caller owns the returned descriptor.
+
+    No ACL/mode adjustment, umask change or private-scratch policy. The
+    publication owner must record handle identity, verify the path and parent,
+    close the descriptor and handle only proven-owned residue.
+    """
+    _verify_output_parent(path, parent_identity)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    return os.open(path, flags, 0o666)
 
 
 def _validate_artifact_filename_stem(artifact_name: str) -> None:
