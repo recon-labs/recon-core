@@ -6,6 +6,7 @@ uses ordinary destination creation; this owner controls evidence roles.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -685,6 +686,18 @@ class _ReportReceipt:
         _verify_receipt_file(self.path, self.identity, self.encoded_bytes)
 
 
+def _verify_committed_receipt(receipt: _CsvReceipt | _ReportReceipt) -> None:
+    """A commit with lost proof is not a successful receipt."""
+    try:
+        receipt.bundle.verify(receipt.bundle.invocation_id)
+        _matching_artifact_entries(receipt.path)
+        receipt._verify_file()
+        receipt.bundle.verify(receipt.bundle.invocation_id)
+    except (OSError, ValueError):
+        # Do not delete or rewrite a final entry after losing its proof.
+        raise _OutputPublicationError(cleanup_uncertain=True) from None
+
+
 def _publish_owned_csv(
     namespace: _OwnedEvidenceNamespace,
     sealed: _SealedEvidence,
@@ -706,8 +719,7 @@ def _publish_owned_csv(
         expected_bytes=record.encoded_bytes,
     )
     receipt = _CsvReceipt(bundle, record.check_ref, identity, count, len(record.detail.units))
-    bundle.verify(sealed.invocation_id)
-    receipt._verify_file()
+    _verify_committed_receipt(receipt)
     return receipt
 
 
@@ -722,8 +734,7 @@ def _publish_owned_report(namespace: _OwnedEvidenceNamespace, view: _ReportView)
         chunks=_report_fragments(view),
     )
     receipt = _ReportReceipt(bundle, identity, count)
-    bundle.verify(view.invocation_id)
-    receipt._verify_file()
+    _verify_committed_receipt(receipt)
     return receipt
 
 
@@ -766,6 +777,56 @@ def _publish_owned_csv_batch(
         ):
             uncertain.update(namespace.csv_refs)
     return _CsvPublicationFacts(tuple(receipts), tuple(sorted(failed)), tuple(sorted(uncertain)))
+
+
+@dataclass(frozen=True, slots=True)
+class _ReportPublicationFacts:
+    status: Literal["written", "failed", "unavailable"]
+    receipt: _ReportReceipt | None = field(default=None, repr=False)
+    cleanup_uncertain: bool = False
+
+
+def _publish_owned_report_result(
+    batch: _OwnedEvidenceBatch,
+    csv: _CsvPublicationFacts,
+    prepare_view: Callable[[_OwnedEvidenceNamespace], _ReportView],
+) -> _ReportPublicationFacts:
+    """Preserve successful sibling files; report only actual writer outcomes."""
+    if batch.report_failed:
+        return _ReportPublicationFacts("failed", cleanup_uncertain=batch.report_cleanup_uncertain)
+    namespaces = tuple(namespace for namespace in batch.namespaces if namespace.report is not None)
+    if len(namespaces) != 1:
+        raise _invalid_receipt()
+    namespace = namespaces[0]
+    bundle = namespace.report
+    assert bundle is not None
+
+    def failure(
+        status: Literal["failed", "unavailable"], uncertain: bool = False
+    ) -> _ReportPublicationFacts:
+        has_csv = any(
+            receipt.bundle.directory_identity == bundle.directory_identity
+            for receipt in csv.csv_receipts
+        )
+        if not has_csv and not _discard_empty_owned_namespace(namespace):
+            uncertain = True
+        return _ReportPublicationFacts(status, cleanup_uncertain=uncertain)
+
+    try:
+        bundle.verify(bundle.invocation_id)
+    except (OSError, ValueError):
+        return failure("failed")
+    try:
+        view = prepare_view(namespace)
+    except Exception:
+        return failure("unavailable")
+    try:
+        receipt = _publish_owned_report(namespace, view)
+    except Exception as error:
+        return failure(
+            "failed", isinstance(error, _OutputPublicationError) and error.cleanup_uncertain
+        )
+    return _ReportPublicationFacts("written", receipt)
 
 
 def _validate_csv_receipt_order(receipts: tuple[_CsvReceipt, ...], written: dict[int, int]) -> None:
