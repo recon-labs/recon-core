@@ -809,3 +809,53 @@ def test_owned_namespace_creation_uses_destination_permissions(destination_acces
     assert _output_access(target / "evidence" / _RUN) == _output_access(control.parent)
     assert _output_access(report / "evidence" / _RUN) == _output_access(control)
     assert _output_access(parent) == previous
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_prevents_generated_parent_case_conflict(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    probe = root / "probe"
+    probe.mkdir()
+    if (root / "PROBE").exists():
+        pytest.skip("Requires a case-sensitive filesystem")
+    target = root / "target"
+    report = target / "EVIDENCE" / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == ()
+    assert owned.report_failed
+    assert not (target / "EVIDENCE").exists()
+    assert len(owned.namespaces) == 1
+    owned.namespaces[0].target.verify(_RUN)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = root / "reports"
+    roots = _preflight(target, report)
+    destination = _prepare_result_destination(target)
+    batch = _batch(roots, destination, _sealed())
+    owner = import_module("recon_core.artifacts._evidence_publication")
+    original = owner._create_output_directory
+    directory = target / "evidence" / _RUN
+
+    def create(path, **kwargs):
+        identity = original(path, **kwargs)
+        if path == report / "evidence" / _RUN:
+            directory.rename(directory.with_name("moved"))
+            directory.mkdir()
+            (directory / "foreign").write_bytes(b"keep")
+        return identity
+
+    monkeypatch.setattr(owner, "_create_output_directory", create)
+    owned = _claim(batch)
+    assert owned.failed_csv_refs == (1, 3)
+    assert not owned.report_failed
+    assert len(owned.namespaces) == 1 and owned.namespaces[0].report is not None
+    assert (directory / "foreign").read_bytes() == b"keep"
