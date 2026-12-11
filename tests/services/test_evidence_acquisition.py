@@ -1103,9 +1103,11 @@ def test_evidence_native_resource_admission(
 
 
 @pytest.mark.parametrize("memory_mib", (16, 256))
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 def test_evidence_actual_managed_memory_pressure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory_mib: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory_mib: int, publication: str
 ) -> None:
     """Real wide/high-cardinality grouped input, not an injected exception."""
     database = tmp_path / "warehouse.duckdb"
@@ -1197,11 +1199,29 @@ def test_evidence_actual_managed_memory_pressure(
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", trace)
     before = database.read_bytes()
-    outcome = RunService(start_path=tmp_path)._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "limits": {"rows-per-check": 3}}
-        )
-    )
+    service = RunService(start_path=tmp_path)
+    policy = {
+        "failure-details": "optional" if publication == "private" else publication,
+        "limits": {"rows-per-check": 3},
+    }
+    if publication == "private":
+        outcome = service._execute_invocation(evidence_policy=_parse_evidence_policy(policy))
+    else:
+        policy["report"] = publication
+        config["evidence"] = policy
+        project_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+        outcomes = []
+        original_invoke = RunService._execute_invocation
+
+        def observe_invocation(service, **kwargs):
+            outcome = original_invoke(service, **kwargs)
+            outcomes.append(outcome)
+            return outcome
+
+        monkeypatch.setattr(RunService, "_execute_invocation", observe_invocation)
+        result = service.execute()
+        assert len(outcomes) == 1
+        outcome = outcomes[0]
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.scope_facts.complete is True
     first, grouped, last = outcome.run_result.contract_results[0].check_results
@@ -1243,7 +1263,48 @@ def test_evidence_actual_managed_memory_pressure(
         assert all(0 <= unit.keys[0] < cardinality for unit in detail.units)
     assert not any(scratch.iterdir())
     assert database.read_bytes() == before
-    assert not (tmp_path / "target" / "evidence").exists()
+    if publication == "private":
+        assert not (tmp_path / "target" / "evidence").exists()
+    else:
+        snapshot = json.loads((tmp_path / "target" / "run_results.json").read_bytes())
+        assert snapshot["artifact_version"] == 2
+        primary = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+        for key, value in primary.items():
+            if key not in ("artifact_version", "artifact_refs", "contract_results"):
+                assert snapshot[key] == value, key
+        expected = 3 if memory_mib == 16 else 1
+        assert snapshot["invocation"]["exit_code"] == expected
+        assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected
+        assert snapshot["command"]["diagnostics"] == []
+        assert snapshot["diagnostics"] == result.to_dict()["diagnostics"]
+        assert snapshot["evidence"]["report_status"] == "written"
+        checks = snapshot["contract_results"][0]["check_results"]
+        assert [check["evidence"]["status"] for check in checks] == [
+            "written",
+            "skipped" if memory_mib == 16 else "written",
+            "written",
+        ]
+        if memory_mib == 16:
+            assert checks[1]["evidence"]["reason_code"] == "not_executed"
+        else:
+            assert checks[1]["evidence"]["coverage"] == "truncated"
+            assert checks[1]["evidence"]["exported_records"] == 3
+        run_id = snapshot["invocation_id"]
+        bundle = tmp_path / "target" / "evidence" / run_id
+        assert {path.name for path in bundle.iterdir()} == {
+            f"check-{record.check_ref}.csv" for record in records
+        }
+        for record in records:
+            path = bundle / f"check-{record.check_ref}.csv"
+            assert path.stat().st_size == record.encoded_bytes
+            with path.open(encoding="utf-8", newline="") as stream:
+                assert len(list(csv.DictReader(stream))) == len(record.detail.units)
+        report = tmp_path / "reports" / "evidence" / run_id / "report.html"
+        assert report.is_file()
+        for surface in (json.dumps(snapshot), report.read_text(encoding="utf-8")):
+            assert str(tmp_path) not in surface
+            assert "qa.source_customers" not in surface
+        assert not list(tmp_path.rglob("*.tmp"))
 
 
 def _summary_csv_size(run_id: str, ordinal: int) -> int:

@@ -806,3 +806,86 @@ def test_public_stop_and_report_precedence(
     assert not list(root.rglob("*.tmp"))
     assert "private-stop-report-canary" not in repr(result.to_dict())
     assert str(root) not in json.dumps(snapshot)
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("family", _FAMILIES)
+@pytest.mark.parametrize("failing", (False, True), ids=("pass", "fail"))
+def test_stop_resource_and_terminal_only_truth(tmp_path, monkeypatch, family, failing):
+    root = tmp_path.resolve()
+    database = _native_project(root, family, failing)
+    config = root / "recon_project.yml"
+    original = config.read_text(encoding="utf-8")
+    service = RunService(start_path=root)
+    config.write_text(
+        original + "evidence: {report: required, failure-details: required}\n",
+        encoding="utf-8",
+    )
+    previous = service.execute()
+    assert previous.exit_category is (
+        ExitCategory.CHECK_FAILURE if failing else ExitCategory.SUCCESS
+    )
+    prior = _read_snapshot(root)
+    run_id = prior["invocation_id"]
+    report = root / "reports" / "evidence" / run_id / "report.html"
+    assert report.is_file()
+    csv_path = root / "target" / "evidence" / run_id / "check-1.csv"
+    assert csv_path.is_file() is failing
+    config.write_text(original, encoding="utf-8")
+    outcomes = []
+    calls = []
+    original_invoke = RunService._execute_invocation
+    native_execute = binding._VerifiedReadConnection.execute
+    native_fetchmany = binding._ControlledReadCursor.fetchmany
+    native_fetchall = binding._ControlledReadCursor.fetchall
+
+    def invoke(service, **kwargs):
+        outcome = original_invoke(service, **kwargs)
+        outcomes.append(outcome)
+        return outcome
+
+    def execute(connection, *args, **kwargs):
+        calls.append("execute")
+        return native_execute(connection, *args, **kwargs)
+
+    def fetchmany(cursor, *args, **kwargs):
+        calls.append("fetchmany")
+        return native_fetchmany(cursor, *args, **kwargs)
+
+    def fetchall(cursor, *args, **kwargs):
+        calls.append("fetchall")
+        return native_fetchall(cursor, *args, **kwargs)
+
+    monkeypatch.setattr(RunService, "_execute_invocation", invoke)
+    monkeypatch.setattr(binding._VerifiedReadConnection, "execute", execute)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchmany", fetchmany)
+    monkeypatch.setattr(binding._ControlledReadCursor, "fetchall", fetchall)
+    local = service.execute()
+    snapshot = _read_snapshot(root)
+    assert snapshot["artifact_version"] == 2
+    assert snapshot["evidence"]["report_status"] == "disabled"
+    assert snapshot["evidence"]["failure_details_policy"] == "disabled"
+    assert local.exit_category is previous.exit_category
+    baseline_calls = tuple(calls)
+    assert baseline_calls
+    calls.clear()
+    config.write_text(original + "evidence: {mode: terminal_only}\n", encoding="utf-8")
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    terminal = service.execute()
+    assert tuple(calls) == baseline_calls
+    assert len(outcomes) == 2
+    assert all(outcome.evidence is None for outcome in outcomes)
+    assert outcomes[1].result_destination is None
+    assert outcomes[0].run_result is not None and outcomes[1].run_result is not None
+    assert outcomes[0].run_result.contract_results == outcomes[1].run_result.contract_results
+    assert outcomes[0].execution_facts == outcomes[1].execution_facts
+    assert terminal.exit_category is local.exit_category
+    assert terminal.diagnostics == local.diagnostics
+    assert terminal.message is not None
+    assert "Run result not written" in terminal.message
+    assert "planned: 1; finalized: 1; executed: 1" in terminal.message
+    for status, count in snapshot["summary"].items():
+        assert f"{status}={count}" in terminal.message
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+    assert report.is_file() and csv_path.is_file() is failing
+    assert database.read_bytes() == before[database]
