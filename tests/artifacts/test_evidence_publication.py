@@ -1707,6 +1707,19 @@ def _run_evidence_process(root: Path, report: Path, run_id: str, leaf: str, boun
     original = os.replace
 
     def commit(stage, final):
+        if final.name == leaf and boundary in ("wait_success", "wait_fail"):
+            import time
+
+            # Synchronize independent real processes outside the output roots.
+            # The parent releases the exact replacement order.
+            (root / f"{run_id}.ready").touch()
+            deadline = time.monotonic() + 45
+            while not (root / f"{run_id}.release").exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Replacement gate not released")
+                time.sleep(0.01)
+            if boundary == "wait_fail":
+                raise OSError("Injected required JSON replacement failure")
         if final.name == leaf and boundary == "before":
             assert stage.parent == final.parent
             assert stage.stat().st_size > 0
@@ -1721,12 +1734,19 @@ def _run_evidence_process(root: Path, report: Path, run_id: str, leaf: str, boun
         result = _finalize_run_publication(
             outcome, generated_at=_PROCESS_TIMESTAMP, artifact_version=2
         )
-        assert result.exit_category.value == "check_failure", result
-        assert "run_results.json written" in result.message
-        assert not result.diagnostics
+        if boundary == "wait_fail":
+            assert result.exit_category.value == "runtime_error", result
+            assert "Run result not written" in result.message
+            assert [diagnostic.code for diagnostic in result.diagnostics] == [
+                "RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED"
+            ]
+        else:
+            assert result.exit_category.value == "check_failure", result
+            assert "run_results.json written" in result.message
+            assert not result.diagnostics
     finally:
         os.replace = original
-    if boundary != "complete":
+    if boundary not in ("complete", "wait_success", "wait_fail"):
         raise AssertionError("Requested replacement boundary was not reached")
 
 
@@ -1802,9 +1822,8 @@ def test_abrupt_publication_process_exit(tmp_path, shared, leaf, boundary):
         for path in directory.iterdir()
     }
     process = _completed_evidence_process(root, report, _RUN, leaf, boundary)
-    assert process.returncode == (
-        0 if boundary == "complete" else _PROCESS_EXIT
-    ), process.stderr
+    expected_exit = 0 if boundary == "complete" else _PROCESS_EXIT
+    assert process.returncode == expected_exit, process.stderr
     assert all(path.read_bytes() == data for path, data in previous_files.items())
 
     finals = [
@@ -1832,3 +1851,96 @@ def test_abrupt_publication_process_exit(tmp_path, shared, leaf, boundary):
         _assert_process_snapshot(target, report, _RUN)
     else:
         assert not (target / "run_results.json").exists()
+
+
+def _await_replacement_gate(process, root, run_id):
+    import time
+
+    deadline = time.monotonic() + 30
+    while not (root / f"{run_id}.ready").exists():
+        assert process.poll() is None, process.communicate()
+        if time.monotonic() >= deadline:
+            pytest.fail("Child did not reach the replacement gate")
+        time.sleep(0.01)
+    assert process.poll() is None
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("shared", (False, True))
+@pytest.mark.parametrize("order", ("first_then_second", "second_then_first"))
+@pytest.mark.parametrize("second_fails", (False, True))
+def test_overlapping_publication_processes(tmp_path, shared, order, second_fails):
+    root = tmp_path.resolve()
+    target = root / "target"
+    report = target if shared else root / "reports"
+    earlier = "run-" + "c" * 32
+    previous = _completed_evidence_process(root, report, earlier)
+    assert previous.returncode == 0, previous.stderr
+    _assert_process_snapshot(target, report, earlier)
+    previous_files = {
+        path: path.read_bytes()
+        for directory in {target / "evidence" / earlier, report / "evidence" / earlier}
+        for path in directory.iterdir()
+    }
+    processes = {}
+    snapshots = {}
+    bundles = {}
+
+    try:
+        for run_id in (_RUN, _OLD):
+            boundary = "wait_fail" if run_id == _OLD and second_fails else "wait_success"
+            processes[run_id] = subprocess.Popen(
+                _evidence_process_command(root, report, run_id, "run_results.json", boundary),
+                cwd=Path(__file__).resolve().parents[2],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            _await_replacement_gate(processes[run_id], root, run_id)
+            bundles[run_id] = {
+                path: path.read_bytes()
+                for directory in {target / "evidence" / run_id, report / "evidence" / run_id}
+                for path in directory.iterdir()
+            }
+            assert len(bundles[run_id]) == 3
+            assert not (target / "run_results.json").exists()
+
+        assert all(process.poll() is None for process in processes.values())
+        # Both invocations are actually poised to commit different complete
+        # snapshots. The final authoritative file follows actual replace order.
+        release_order = (_RUN, _OLD) if order == "first_then_second" else (_OLD, _RUN)
+        last_success = None
+        for run_id in release_order:
+            (root / f"{run_id}.release").touch()
+            _, stderr = processes[run_id].communicate(timeout=30)
+            assert processes[run_id].returncode == 0, stderr
+            if run_id == _OLD and second_fails:
+                assert all(not path.exists() for path in bundles[run_id])
+                assert not (target / "evidence" / run_id).exists()
+                assert not (report / "evidence" / run_id).exists()
+            else:
+                last_success = run_id
+                _assert_process_snapshot(target, report, run_id)
+                snapshots[run_id] = (target / "run_results.json").read_bytes()
+                assert all(path.read_bytes() == data for path, data in bundles[run_id].items())
+            if last_success is None:
+                assert not (target / "run_results.json").exists()
+            else:
+                assert (target / "run_results.json").read_bytes() == snapshots[last_success]
+            assert all(path.read_bytes() == data for path, data in previous_files.items())
+
+        assert last_success is not None
+        _assert_process_snapshot(target, report, last_success)
+        assert all(
+            path.read_bytes() == data
+            for run_id, files in bundles.items()
+            if not (run_id == _OLD and second_fails)
+            for path, data in files.items()
+        )
+        assert not any(path for base in {target, report} for path in base.rglob("*.tmp"))
+    finally:
+        # Always reap our own test children, including assertion/timeout paths.
+        for process in processes.values():
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=10)
