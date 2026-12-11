@@ -177,6 +177,13 @@ captures:
       - tests/artifacts/test_evidence_publication.py::test_output_uses_destination_permissions
       - tests/artifacts/test_evidence_publication.py::test_ordinary_output_creation_is_exclusive_and_identity_bound
       - tests/artifacts/test_evidence_publication.py::test_ordinary_output_directory_refuses_changed_identity_at_handoff
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_preserves_verified_roles
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_handles_report_parent_created_by_csv
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_never_adopts_late_foreign_bundle
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_uses_destination_permissions
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_prevents_generated_parent_case_conflict
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_creation_rechecks_earlier_bundle_before_handoff
+      - tests/artifacts/test_evidence_publication.py::test_owned_namespace_publishes_ordinary_output
     carryover_gates:
       - gate: artifact_publication_carryover
         status: deferred
