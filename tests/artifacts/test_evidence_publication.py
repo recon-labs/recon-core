@@ -961,3 +961,227 @@ def test_ordinary_output_stage_never_writes_beyond_expected_bytes(
     assert contents == [b"allowed"]
     assert not final.exists()
     assert not list(parent.iterdir())
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize(
+    "fault", ("open_denied", "fdopen", "write_disk_full", "short_write", "flush", "close", "replace")
+)
+def test_owned_publication_faults_and_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    import errno
+
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    parent = tmp_path.resolve()
+    prior = parent / "prior.csv"
+    prior.write_bytes(b"previous")
+    final = parent / "check-1.csv"
+    identity = paths._inspect_artifact_directory(parent)
+    original_fdopen = os.fdopen
+    descriptor = []
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(fault)
+        raise OSError(errno.ENOSPC if fault == "write_disk_full" else errno.EACCES, "private-canary")
+
+    class Stream:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.stream.close()
+            if fault == "close":
+                fail()
+
+        def write(self, data):
+            if fault == "write_disk_full":
+                fail()
+            if fault == "short_write":
+                calls.append(fault)
+                return self.stream.write(data[:1])
+            return self.stream.write(data)
+
+        def flush(self):
+            if fault == "flush":
+                fail()
+            self.stream.flush()
+
+        def fileno(self):
+            return self.stream.fileno()
+
+    def fdopen(fd, *args, **kwargs):
+        descriptor.append(fd)
+        if fault == "fdopen":
+            fail()
+        return Stream(original_fdopen(fd, *args, **kwargs))
+
+    def verify():
+        assert paths._inspect_artifact_directory(parent) == identity
+
+    if fault == "open_denied":
+        monkeypatch.setattr(owner, "_open_output_stage", fail)
+    else:
+        monkeypatch.setattr(os, "fdopen", fdopen)
+    if fault == "replace":
+        monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(owner._OutputPublicationError) as error:
+        owner._commit_ordinary_output(
+            final,
+            parent_identity=identity,
+            verify=verify,
+            chunks=(b"authorized",),
+            expected_bytes=10,
+        )
+    assert calls == [fault]
+    assert not error.value.cleanup_uncertain
+    assert "private-canary" not in str(error.value)
+    assert not final.exists()
+    assert list(parent.iterdir()) == [prior]
+    assert prior.read_bytes() == b"previous"
+    for fd in descriptor:
+        with pytest.raises(OSError):
+            os.fstat(fd)
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("change", ("leaf_replaced", "hardlink", "parent_replaced", "unlink_denied"))
+def test_owned_stage_cleanup_never_removes_unverified_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    root = tmp_path.resolve()
+    parent = root / "output"
+    parent.mkdir()
+    identity = paths._inspect_artifact_directory(parent)
+    final = parent / "check-1.csv"
+    seen = []
+    original_unlink = Path.unlink
+
+    def verify():
+        if paths._inspect_artifact_directory(parent) != identity:
+            raise OSError("private-canary")
+
+    def replace(stage, destination):
+        seen.append(stage)
+        if change == "leaf_replaced":
+            stage.rename(stage.with_suffix(".moved"))
+            stage.write_bytes(b"foreign")
+        elif change == "hardlink":
+            os.link(stage, parent / "foreign")
+        elif change == "parent_replaced":
+            parent.rename(root / "moved")
+            parent.mkdir()
+            stage.write_bytes(b"foreign")
+        raise OSError("private-canary")
+
+    def unlink(path, *args, **kwargs):
+        if change == "unlink_denied" and path in seen:
+            raise PermissionError("private-canary")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with pytest.raises(owner._OutputPublicationError) as error:
+        owner._commit_ordinary_output(
+            final, parent_identity=identity, verify=verify, chunks=(b"authorized",)
+        )
+    assert error.value.cleanup_uncertain
+    assert "private-canary" not in str(error.value)
+    assert len(seen) == 1 and not final.exists()
+    assert seen[0].read_bytes() == (
+        b"foreign" if change in ("leaf_replaced", "parent_replaced") else b"authorized"
+    )
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+def test_owned_stage_cleanup_rechecks_leaf_after_destination_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    final = parent / "check-1.csv"
+    failed = False
+    checks = 0
+    stage_path = None
+
+    def verify():
+        nonlocal checks
+        assert paths._inspect_artifact_directory(parent) == identity
+        if failed:
+            checks += 1
+            if checks == 2:
+                assert stage_path is not None
+                stage_path.rename(stage_path.with_suffix(".moved"))
+                stage_path.write_bytes(b"foreign")
+
+    def replace(stage, destination):
+        nonlocal failed, stage_path
+        failed = True
+        stage_path = stage
+        raise OSError("private-canary")
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(owner._OutputPublicationError) as error:
+        owner._commit_ordinary_output(
+            final, parent_identity=identity, verify=verify, chunks=(b"authorized",)
+        )
+    assert error.value.cleanup_uncertain
+    assert stage_path is not None and stage_path.read_bytes() == b"foreign"
+    assert not final.exists()
+
+
+@pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
+@pytest.mark.parametrize("change", ("stage", "final"))
+def test_owned_stage_rechecks_reserved_entries_after_last_destination_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    owner = import_module("recon_core.artifacts._output_stage")
+    paths = import_module("recon_core.artifacts._paths")
+    parent = tmp_path.resolve()
+    identity = paths._inspect_artifact_directory(parent)
+    final = parent / "check-1.csv"
+    original = owner._inspect_regular_artifact
+    ready = False
+    changed = False
+
+    def inspect(path):
+        nonlocal ready
+        result = original(path)
+        if path == final and list(parent.glob("*.tmp")):
+            ready = True
+        return result
+
+    def verify():
+        nonlocal changed
+        assert paths._inspect_artifact_directory(parent) == identity
+        if ready and not changed:
+            changed = True
+            if change == "final":
+                final.write_bytes(b"foreign")
+            else:
+                stage = next(parent.glob("*.tmp"))
+                stage.rename(stage.with_suffix(".moved"))
+                stage.write_bytes(b"foreign")
+
+    monkeypatch.setattr(owner, "_inspect_regular_artifact", inspect)
+    with pytest.raises(owner._OutputPublicationError) as error:
+        owner._commit_ordinary_output(
+            final, parent_identity=identity, verify=verify, chunks=(b"authorized",)
+        )
+    assert changed
+    if change == "final":
+        assert final.read_bytes() == b"foreign"
+        assert not error.value.cleanup_uncertain
+    else:
+        assert not final.exists()
+        assert error.value.cleanup_uncertain
+        assert next(parent.glob("*.tmp")).read_bytes() == b"foreign"
