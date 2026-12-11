@@ -849,6 +849,39 @@ def _verify_csv_receipt(
     receipt._verify_file()
 
 
+def _verify_report_root_binding(
+    roots: _EvidenceRootPlan | None, report_root: Path | None, report: _EvidenceBundle
+) -> None:
+    """Bind the receipt to the invocation's observed configured report root."""
+    if (
+        type(roots) is not _EvidenceRootPlan
+        or roots.report_failed
+        or roots.report is None
+        or report_root is None
+        or roots.report.original != report_root
+        or report.root != report_root
+    ):
+        raise _invalid_receipt()
+    current = _observe_artifact_root(report_root)
+    _verify_root_extension(roots.report, current)
+    if current.missing or current.chain[-1][1] != report.root_identity:
+        raise _invalid_receipt()
+    # A previously missing root needs the actual namespace owner's observation
+    # of its completed chain; the current pathname alone is insufficient.
+    observed = report.observed
+    if observed is None:
+        if roots.report.missing:
+            raise _invalid_receipt()
+    elif (
+        observed.original != report.directory
+        or observed.missing
+        or observed.chain[: len(current.chain)] != current.chain
+        or observed.visited[: len(current.visited)] != current.visited
+        or observed.chain[-1][1] != report.directory_identity
+    ):
+        raise _invalid_receipt()
+
+
 def _verify_snapshot_receipts(
     invocation_id: str,
     destination: _ResultDestination | None,
@@ -857,6 +890,8 @@ def _verify_snapshot_receipts(
     encoded_bytes: dict[int, int],
     csv_receipts: tuple[_CsvReceipt, ...],
     report_receipt: _ReportReceipt | None,
+    *,
+    roots: _EvidenceRootPlan | None,
 ) -> None:
     """Check owner-supplied evidence leaves against the invocation destinations.
 
@@ -900,6 +935,8 @@ def _verify_snapshot_receipts(
             report_receipt._verify_file()
             report.verify(invocation_id)
         destination.verify()
+        if report_receipt is not None:
+            _verify_report_root_binding(roots, report_root, report_receipt.bundle)
         # Context verification can outlive an earlier leaf observation. Recheck
         # each reserved leaf after the final guards without a per-leaf scan.
         if csv_receipts:
