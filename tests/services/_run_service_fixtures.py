@@ -405,6 +405,7 @@ def _aggregate_check_payload(*, grouped: bool) -> dict[str, object]:
     requirements["required_metrics"] = [kind]
     return check
 
+
 def _compiled_contract_payload(
     *,
     contract_name: str,
