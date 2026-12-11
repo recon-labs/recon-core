@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from recon_core._run_control import _RunControl
 from recon_core.services import RunService
+from recon_core.services._run_lifecycle import _InvocationOutcome
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
     _duckdb_module,
@@ -29,6 +31,27 @@ _FAMILIES = (
     "sum_diff",
     "grouped_aggregate_diff",
 )
+
+# Literal fixture-derived CSV values, independent of the production encoder.
+_SUMMARY_FIELDS = ("source", "target", "difference")
+_FAILURE_FIELDS = {
+    "row_count_diff": dict(zip(_SUMMARY_FIELDS, ("int:2", "int:1", "int:1"), strict=True)),
+    "null_source_keys": {"key_1": "null:"},
+    "null_target_keys": {"key_1": "null:"},
+    "duplicate_source_keys": {"key_1": "int:1", "occurrences": "int:2"},
+    "duplicate_target_keys": {"key_1": "int:1", "occurrences": "int:2"},
+    "missing_keys": {"key_1": "int:2"},
+    "extra_keys": {"key_1": "int:2"},
+    "sum_diff": dict(zip(_SUMMARY_FIELDS, ("int:7", "int:3", "int:4"), strict=True)),
+    "grouped_aggregate_diff": {
+        "key_1": "int:1",
+        "key_2": 'text:"month"',
+        "category": "outside_tolerance",
+        "source": "int:7",
+        "target": "int:3",
+        "difference": "int:4",
+    },
+}
 
 
 def _native_rows(family, failing):
@@ -118,8 +141,21 @@ def _stable_execution(execution, expected_calls):
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.parametrize("family", _FAMILIES)
 @pytest.mark.parametrize("failing", (False, True), ids=("pass", "fail"))
-@pytest.mark.parametrize("mode", ("disabled", "report", "details", "both"))
-def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, failing, mode):
+@pytest.mark.parametrize(
+    ("mode", "requirement"),
+    (
+        pytest.param("disabled", "required", id="disabled"),
+        pytest.param("report", "required", id="report"),
+        pytest.param("details", "required", id="details"),
+        pytest.param("both", "required", id="both"),
+        pytest.param("report", "optional", id="report-optional"),
+        pytest.param("details", "optional", id="details-optional"),
+        pytest.param("both", "optional", id="both-optional"),
+    ),
+)
+def test_real_native_evidence_preserves_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family, failing, mode, requirement
+):
     root = tmp_path.resolve()
     database = _native_project(root, family, failing)
     original_database = database.read_bytes()
@@ -127,6 +163,34 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     original_config = configuration.read_text(encoding="utf-8")
     service = RunService(start_path=root)
     expected = ExitCategory.CHECK_FAILURE if failing else ExitCategory.SUCCESS
+
+    invoke = RunService._execute_invocation
+    native_call = _RunControl.native_call
+    seal = _RunControl.seal
+    outcomes: list[_InvocationOutcome] = []
+    native_calls: list[_RunControl] = []
+    sealed: list[_RunControl] = []
+    late_calls: list[_RunControl] = []
+
+    def observe_invocation(service, **kwargs):
+        outcome = invoke(service, **kwargs)
+        outcomes.append(outcome)
+        return outcome
+
+    def observe_native(control, call, interrupt):
+        native_calls.append(control)
+        if control in sealed:
+            late_calls.append(control)
+        return native_call(control, call, interrupt)
+
+    def observe_seal(control):
+        cause = seal(control)
+        sealed.append(control)
+        return cause
+
+    monkeypatch.setattr(RunService, "_execute_invocation", observe_invocation)
+    monkeypatch.setattr(_RunControl, "native_call", observe_native)
+    monkeypatch.setattr(_RunControl, "seal", observe_seal)
 
     baseline_result = service.execute()
     assert baseline_result.exit_category is expected, baseline_result
@@ -142,14 +206,27 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
     configuration.write_text(
         original_config
         + "evidence: {report: "
-        + ("required" if report else "disabled")
+        + (requirement if report else "disabled")
         + ", failure-details: "
-        + ("required" if details else "disabled")
+        + (requirement if details else "disabled")
         + "}\n",
         encoding="utf-8",
     )
     result = service.execute()
     assert result.exit_category is expected, result
+    assert len(outcomes) == len(sealed) == 2
+    assert all(control in native_calls for control in sealed)
+    assert not late_calls
+    baseline_run, actual_run = (outcome.run_result for outcome in outcomes)
+    assert baseline_run is not None and actual_run is not None
+    original = baseline_run.contract_results[0].check_results[0]
+    observed = actual_run.contract_results[0].check_results[0]
+    assert observed == original
+    assert observed._comparison_facts is not None
+    assert observed._comparison_facts == original._comparison_facts
+    if family not in ("row_count_diff", "sum_diff", "grouped_aggregate_diff"):
+        assert observed.failure_count == int(failing)
+
     snapshot = _read_snapshot(root)
     assert snapshot["artifact_version"] == 2
     assert snapshot["invocation"]["exit_code"] == (1 if failing else 0)
@@ -197,6 +274,14 @@ def test_real_native_evidence_preserves_comparison(tmp_path: Path, family, faili
         assert rows[0]["encoding_version"] == "1"
         assert rows[0]["check_type"] == family
         assert rows[0]["total_failure_units"] == "int:1"
+        assert rows[0] == {
+            "invocation_id": run_id,
+            "check_ref": "1",
+            "encoding_version": "1",
+            "check_type": family,
+            "total_failure_units": "int:1",
+            **_FAILURE_FIELDS[family],
+        }
     assert html.is_file() == report
     assert len(snapshot["artifact_refs"]) == 1 + report + (details and failing)
     assert all(ref["invocation_id"] == run_id for ref in snapshot["artifact_refs"])
