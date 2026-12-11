@@ -1454,7 +1454,6 @@ def test_owned_directory_cleanup_rechecks_parent_after_reserved_entry_inspection
 def test_shared_namespace_creation_uncertainty_retains_both_roles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    owner = import_module("recon_core.artifacts._evidence_publication")
     paths = import_module("recon_core.artifacts._paths")
     target = tmp_path.resolve() / "target"
     (target / "ordinary").mkdir(parents=True)
