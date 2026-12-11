@@ -47,6 +47,8 @@ def _resolve_evidence_command(
     details: dict[int, _ReportDetail],
     *,
     report_status: str,
+    cleanup_uncertain_csv_refs: tuple[int, ...] = (),
+    report_cleanup_uncertain: bool = False,
 ) -> _EvidenceCommandFacts:
     """Own the command outcome without mutating the sealed comparison result.
 
@@ -68,6 +70,12 @@ def _resolve_evidence_command(
         )
         or type(report_status) is not str
         or report_status not in statuses
+        or type(cleanup_uncertain_csv_refs) is not tuple
+        or any(type(ref) is not int or ref <= 0 for ref in cleanup_uncertain_csv_refs)
+        or tuple(sorted(set(cleanup_uncertain_csv_refs))) != cleanup_uncertain_csv_refs
+        or any(ref not in details or details[ref].status != "failed" for ref in cleanup_uncertain_csv_refs)
+        or type(report_cleanup_uncertain) is not bool
+        or (report_cleanup_uncertain and report_status != "failed")
     ):
         raise ValueError("Invalid run result snapshot.")
 
@@ -80,6 +88,7 @@ def _resolve_evidence_command(
         resource_name: str | None,
         status: str,
         requirement: _EvidenceRequirement,
+        cleanup_uncertain: bool,
     ) -> None:
         nonlocal category
         if status not in ("unavailable", "failed"):
@@ -97,6 +106,16 @@ def _resolve_evidence_command(
             hint=hint,
         )
         diagnostics.append(_with_run_projection(diag, diag))
+        if cleanup_uncertain:
+            cleanup = Diagnostic(
+                code="RC_EVIDENCE_CLEANUP_UNCERTAIN",
+                severity=diag.severity,
+                message="Evidence file cleanup could not be confirmed.",
+                resource_type=resource_type,
+                resource_name=resource_name,
+                hint="Inspect the configured evidence destination locally; do not remove unverified files.",
+            )
+            diagnostics.append(_with_run_projection(cleanup, cleanup))
         if required and category not in {
             ExitCategory.VALIDATION_ERROR,
             ExitCategory.CONFIGURATION_ERROR,
@@ -104,10 +123,16 @@ def _resolve_evidence_command(
             category = ExitCategory.RUNTIME_ERROR
 
     for ref, status in detail_statuses:
-        failure("failure_details", f"check-{ref}", status, policy.failure_details)
-    failure("html_report", None, report_status, policy.report)
+        failure(
+            "failure_details", f"check-{ref}", status, policy.failure_details,
+            ref in cleanup_uncertain_csv_refs,
+        )
+    failure("html_report", None, report_status, policy.report, report_cleanup_uncertain)
     result = ServiceResult(category, diagnostics=tuple(diagnostics))
-    facts = _EvidenceCommandFacts(outcome, detail_statuses, report_status, result)
+    facts = _EvidenceCommandFacts(
+        outcome, detail_statuses, report_status, result,
+        cleanup_uncertain_csv_refs, report_cleanup_uncertain,
+    )
     # As with run diagnostic provenance, dataclasses.replace drops owner proof.
     object.__setattr__(facts, "_owner_result", result)
     return facts
