@@ -308,8 +308,9 @@ def test_terminal_only_retains_structural_counts_without_writes(
 
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.parametrize("terminal_only", (False, True))
+@pytest.mark.parametrize("artifact_version", (1, 2), ids=("v1", "v2"))
 def test_structural_projection_failure_does_not_publish_unverified_counts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_only: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_only: bool, artifact_version: int
 ) -> None:
     write_project(tmp_path)
     write_compiled_checks(tmp_path)
@@ -334,8 +335,10 @@ def test_structural_projection_failure_does_not_publish_unverified_counts(
 
     monkeypatch.setattr(run_publication_module, "_prepare_structural_scope", fail_projection)
     monkeypatch.setattr(run_publication_module, "_publish_result", unexpected_write)
+    monkeypatch.setattr(run_publication_module, "_publish_v2_result", unexpected_write)
+    monkeypatch.setattr(run_publication_module, "_publish_local_evidence", unexpected_write)
     result = run_publication_module._finalize_run_publication(
-        outcome, generated_at=outcome.finished_at
+        outcome, generated_at=outcome.finished_at, artifact_version=artifact_version
     )
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     assert result.message is not None

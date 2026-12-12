@@ -35,7 +35,7 @@ jobs:
         run: pytest -q --tb=short tests/services/test_run_evidence.py tests/services/test_evidence_acquisition.py -k 'test_stop_resource_and_terminal_only_truth or test_evidence_actual_managed_memory_pressure'
       - name: B21 terminal early incomplete and stopped scope
         if: always()
-        run: pytest -q --tb=short tests/services/test_run_evidence.py tests/services/test_run_service.py tests/services/test_run_service_bound_execution.py -k 'test_terminal_only_early_scope_preserves_previous_artifacts or test_invocation_rejects_results_outside_loaded_scope or test_native_stop_at_check_boundaries_preserves_cleanup'
+        run: pytest -q --tb=short tests/services/test_run_evidence.py tests/services/test_run_service.py tests/services/test_run_service_bound_execution.py tests/services/test_run_result_publication.py -k 'test_terminal_only_early_scope_preserves_previous_artifacts or test_invocation_rejects_results_outside_loaded_scope or test_native_stop_at_check_boundaries_preserves_cleanup or test_structural_projection_failure_does_not_publish_unverified_counts'
       - name: B21 actual resource admission and evidence exhaustion
         if: always()
         run: pytest -q --tb=short tests/services/test_evidence_acquisition.py -k 'test_evidence_native_resource_admission or test_cumulative_private_budget_and_no_extra_disabled_calls or test_cumulative_encoded_budget_at_actual_invocation_boundary'

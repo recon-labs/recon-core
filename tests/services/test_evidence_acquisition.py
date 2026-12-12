@@ -249,6 +249,7 @@ def _assert_lifecycle_publication(
     snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
     assert snapshot["artifact_version"] == 2
     primary = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+    assert set(snapshot) == set(primary) | {"evidence", "command"}
     for key, value in primary.items():
         if key not in ("artifact_version", "artifact_refs", "contract_results"):
             assert snapshot[key] == value, key
@@ -265,11 +266,33 @@ def _assert_lifecycle_publication(
         }
     else:
         assert not bundle.exists()
+    expected_refs = [
+        {
+            "artifact_type": "run_results",
+            "artifact_version": 2,
+            "root": "target",
+            "path": "run_results.json",
+            "invocation_id": run_id,
+            "check_ref": None,
+        },
+        {
+            "artifact_type": "html_report",
+            "artifact_version": 1,
+            "root": "report",
+            "path": f"evidence/{run_id}/report.html",
+            "invocation_id": run_id,
+            "check_ref": None,
+        },
+    ]
+    assert snapshot["evidence"]["report_ref"] == expected_refs[1]
     expected_unavailable = []
     counts = dict.fromkeys(("disabled", "skipped", "unavailable", "failed", "written"), 0)
     for actual_contract, original_contract in zip(
         snapshot["contract_results"], primary["contract_results"], strict=True
     ):
+        assert {k: v for k, v in actual_contract.items() if k != "check_results"} == {
+            k: v for k, v in original_contract.items() if k != "check_results"
+        }
         for actual, original in zip(
             actual_contract["check_results"], original_contract["check_results"], strict=True
         ):
@@ -287,8 +310,20 @@ def _assert_lifecycle_publication(
                 with path.open(encoding="utf-8", newline="") as stream:
                     rows = list(csv.DictReader(stream))
                 assert len(rows) == detail["exported_records"]
-                assert all(row["check_ref"] == str(ref) for row in rows)
-                assert actual["artifact_refs"] == [detail["artifact_ref"]]
+                assert all(
+                    row["check_ref"] == str(ref) and row["invocation_id"] == run_id for row in rows
+                )
+                expected_ref = {
+                    "artifact_type": "failure_details",
+                    "artifact_version": 1,
+                    "root": "target",
+                    "path": f"evidence/{run_id}/check-{ref}.csv",
+                    "invocation_id": run_id,
+                    "check_ref": ref,
+                }
+                assert detail["artifact_ref"] == expected_ref
+                assert actual["artifact_refs"] == [expected_ref]
+                expected_refs.append(expected_ref)
             else:
                 assert detail["artifact_ref"] is None
                 assert actual["artifact_refs"] == []
@@ -323,7 +358,7 @@ def _assert_lifecycle_publication(
         expected_code = 3
     assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected_code
     assert result.to_dict()["diagnostics"] == snapshot["diagnostics"] + diagnostics
-    assert len(snapshot["artifact_refs"]) == 2 + len(expected_written)
+    assert snapshot["artifact_refs"] == expected_refs
     report = project / "reports" / "evidence" / run_id / "report.html"
     assert report.is_file()
     for surface in (json.dumps(snapshot), report.read_text(encoding="utf-8")):
@@ -1412,28 +1447,15 @@ def test_evidence_actual_managed_memory_pressure(
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", trace)
     before = database.read_bytes()
     service = RunService(start_path=tmp_path)
-    policy = {
-        "failure-details": "optional" if publication == "private" else publication,
-        "limits": {"rows-per-check": 3},
-    }
+    limits = {"rows-per-check": 3}
     if publication == "private":
-        outcome = service._execute_invocation(evidence_policy=_parse_evidence_policy(policy))
+        outcome = service._execute_invocation(
+            evidence_policy=_parse_evidence_policy({"failure-details": "optional", "limits": limits})
+        )
     else:
-        policy["report"] = publication
-        config["evidence"] = policy
-        project_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-        outcomes = []
-        original_invoke = RunService._execute_invocation
-
-        def observe_invocation(service, **kwargs):
-            outcome = original_invoke(service, **kwargs)
-            outcomes.append(outcome)
-            return outcome
-
-        monkeypatch.setattr(RunService, "_execute_invocation", observe_invocation)
-        result = service.execute()
-        assert len(outcomes) == 1
-        outcome = outcomes[0]
+        outcome, result = _execute_configured_evidence(
+            tmp_path, monkeypatch, publication, limits=limits
+        )
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.scope_facts.complete is True
     first, grouped, last = outcome.run_result.contract_results[0].check_results
@@ -1478,12 +1500,8 @@ def test_evidence_actual_managed_memory_pressure(
     if publication == "private":
         assert not (tmp_path / "target" / "evidence").exists()
     else:
+        _assert_lifecycle_publication(tmp_path, outcome, result, publication)
         snapshot = json.loads((tmp_path / "target" / "run_results.json").read_bytes())
-        assert snapshot["artifact_version"] == 2
-        primary = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
-        for key, value in primary.items():
-            if key not in ("artifact_version", "artifact_refs", "contract_results"):
-                assert snapshot[key] == value, key
         expected = 3 if memory_mib == 16 else 1
         assert snapshot["invocation"]["exit_code"] == expected
         assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected
@@ -1502,15 +1520,6 @@ def test_evidence_actual_managed_memory_pressure(
             assert checks[1]["evidence"]["coverage"] == "truncated"
             assert checks[1]["evidence"]["exported_records"] == 3
         run_id = snapshot["invocation_id"]
-        bundle = tmp_path / "target" / "evidence" / run_id
-        assert {path.name for path in bundle.iterdir()} == {
-            f"check-{record.check_ref}.csv" for record in records
-        }
-        for record in records:
-            path = bundle / f"check-{record.check_ref}.csv"
-            assert path.stat().st_size == record.encoded_bytes
-            with path.open(encoding="utf-8", newline="") as stream:
-                assert len(list(csv.DictReader(stream))) == len(record.detail.units)
         report = tmp_path / "reports" / "evidence" / run_id / "report.html"
         assert report.is_file()
         for surface in (json.dumps(snapshot), report.read_text(encoding="utf-8")):
