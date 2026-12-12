@@ -15,13 +15,12 @@ Evidence, run results, result sinks, and state are related but separate:
 - state powers future runs and is not evidence by default,
 - execution placement does not decide sink placement.
 
-The check engine owns in-memory result/check-engine shape only. It must not
-write run-result artifacts, evidence, reports, failure details, result/evidence
-sinks, result tables, or state. The public run service now publishes the
-versioned local `run_results.json` through the dedicated M8.3 artifact writer
-at the configured target path. Basic local evidence, reports,
-and bounded failure details belong to the future evidence phase. Production
-result tables belong to later result-store work.
+The check engine owns in-memory comparison results, not artifact publication.
+The public run service publishes structural JSON version 2 at the configured
+target path and independently optional or required offline HTML and bounded
+typed CSV evidence. The default is JSON only; explicit terminal-only mode
+writes no result or evidence artifacts. External sinks and production result
+tables remain future work.
 
 ## Evidence types
 
@@ -75,54 +74,44 @@ Machine-readable run outcome:
 target/run_results.json
 ```
 
-This is the first durable machine-readable result artifact, implemented with
-version 1 under ADR 0028 at the configured target path. Its current closed shape
-publishes safe structural results, not raw source/target values or failure
-rows. Additional evidence references and sink records require the M9 and later
-approved contracts.
+The current closed artifact version 2 preserves primary version 1 facts and
+adds command outcome, evidence status, coverage and verified local references.
+It never embeds raw comparison values or failure rows. Version 1 is historical;
+readers dispatch by version. See [artifact versions](../compatibility/artifact-versions.md).
 
 ### Failure details
 
-Structured mismatch records:
+Optional bounded failure-unit records at the configured target path:
 
 ```text
-target/failures/customer_revenue__row_diff.csv
+target/evidence/<invocation-id>/check-<check-ref>.csv
 ```
 
-Fields may include run id, contract name, check name, key values, column name, source value, target value, normalized values, diff value, tolerance, and severity.
+CSV encoding version 1 supports summary records for row count and scalar SUM,
+key records for null/duplicate/missing/extra keys, and failing-group records
+for grouped SUM. Only trusted executed failures and explicitly authorized
+applicable data classes are eligible. Typed values, explicit omissions,
+record coverage and independent row/byte/width limits preserve meaning without
+exporting full source/target rows or unrelated columns. No useful records
+means no detail file. See the [writer contract](../implementation/evidence-writers.md)
+for exact fields and encoding.
 
-Failure details are optional, bounded, and privacy-controlled. They should not
-export raw rows, raw keys, raw source/target values, normalized values, or diff
-values unless policy explicitly allows that class of data. Row limits and
-truncation markers must be applied before writing detail files or sink rows.
-
-When tolerance, null, or normalization policy affects a value comparison,
-failure details and reports should show the resolved policy. Evidence should
-not imply that relative tolerance, timestamp tolerance, or string normalization
-was applied unless the compiled check and adapter execution actually used that
-resolved policy. When a string value becomes null because of
-`nulls.treat_as_null`, evidence should show the sentinel rule that caused it
-when evidence policy allows that detail.
-
-For key safety checks, failure details may include bounded examples of null or duplicate keys when evidence settings allow them.
-
-Future probabilistic key-diff strategies, such as Bloom-filter-like summaries
-or other set sketches, must not present suspected missing or extra records as
-exact failure details unless the strategy requires and performs exact
-confirmation. Evidence must distinguish exact, approximate, probabilistic,
-truncated, inconclusive, and confirmation-required outcomes.
+Future tolerance, normalization, sampling and probabilistic features must
+describe only policies actually applied. Probabilistic suspected differences
+must not be presented as exact failure units without required exact confirmation.
 
 ### HTML report
 
-Human-readable report:
+Optional human-readable report at the configured report path:
 
 ```text
-reports/customer_revenue.html
+reports/evidence/<invocation-id>/report.html
 ```
 
-It should include run summary, contract metadata, source/target, checks, sampling, tolerances, null/normalization rules, schema ignore rules, CDC mode, failures, and evidence links.
-
-Reports should also show which checks were blocked, which prerequisite checks blocked them, and whether each key-dependent check used `grain.keys` or `cdc.keys`.
+Report version 1 is offline and structural: overview, attention list,
+contract/check details, scope, diagnostics and verified evidence navigation.
+It does not embed sensitive comparison values or CSV records. Blocked and
+unexecuted checks remain distinct from actual comparison failures.
 
 ### Result tables
 
@@ -136,9 +125,9 @@ explicitly configured and the adapter declares compatible write/sink
 capabilities. Recon must not infer a sink destination from available adapters.
 
 Local HTML reports and local run-result artifacts are separate writers from
-table sinks. A future policy may allow local artifacts only, table sinks only,
-both, terminal-only output, or disabled optional writers, but each mode must be
-explicit and visible in run metadata.
+table sinks. Local-artifacts and terminal-only modes and independently disabled optional
+writers are implemented. Future table-sink modes must be separately explicit
+and visible in run metadata.
 
 ### Sample keys
 
@@ -150,7 +139,9 @@ powers future runs and has separate retention and privacy requirements.
 
 ## Evidence levels
 
-Possible levels are `summary`, `detailed`, and `debug`.
+Current output is structural JSON, with independently configurable HTML and
+failure-detail CSV writers. General summary/detailed/debug levels are future
+concepts, not current configuration values.
 
 ## Full versus sampled evidence
 
@@ -174,8 +165,9 @@ keys, normalized values, aggregate values, row counts, relation names, query
 text, and runtime error text. Those values should be emitted only when the
 policy classifies them as public or explicitly allows controlled export.
 
-Recon should support redaction, masking, hash-only keys, row limits, disabling
-failure export, and sensitive column policies.
+Current CSV supports bounded export, explicit data-class authorization and
+omission. General masking, hash-only export and sensitive-column policies
+remain future design work.
 
 Serialized probabilistic summaries, Bloom filters, set sketches, and
 intermediate probe outputs are sensitive or policy-controlled until a later
@@ -184,7 +176,7 @@ target key sets even when they do not contain raw rows.
 
 Published evidence must not be confused with private execution scratch.
 The approved local evidence contract uses the configured destination's
-ordinary filesystem permissions for published M9.2 output, with no
+ordinary filesystem permissions for published local output, with no
 Recon-managed access policy. Before enabling sensitive failure details,
 operators must protect the output destination and subsequent copies.
 Authorization to export a data class is not a guarantee that every reader
@@ -213,8 +205,8 @@ Current compile behavior produces manifest, compiled checks/contracts, and
 compiled SQL where supported. The first check-engine boundary should introduce
 in-memory check results only.
 
-The run-result artifact phase should add local run results. The basic evidence
-phase should add local evidence, reports, and bounded failure details.
+Local run results, reports and bounded failure details are implemented under
+the separate run-service publication boundary.
 
 Later state work should add local state and persisted sample visibility. Later
 result-store work should add production result table writing after state, result

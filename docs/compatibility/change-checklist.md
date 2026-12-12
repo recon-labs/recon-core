@@ -265,6 +265,16 @@ review. This checklist is a process guide; it is not a CI gate.
 - [ ] Updated `docs/compatibility/artifact-versions.md` when artifact version
       constants changed.
 
+## Local result and evidence compatibility
+
+- [ ] Preserved primary comparison facts and command/publication separation.
+- [ ] Checked JSON version dispatch, HTML/CSV version contracts, verified local
+      references, opt-in data classes, bounded transport/retention and omissions.
+- [ ] Preserved disabled/terminal-only behavior, optional/required precedence,
+      owned cleanup and prior bundles; no new permission policy or external sink.
+- [ ] Verified actual native platform lanes, approved offline browser design,
+      resource/scale proof and regression capture without weakening earlier gates.
+
 ## Review-fix loop and exit evidence
 
 - [ ] For authorized review-fix work or an implementation-bearing exit review,

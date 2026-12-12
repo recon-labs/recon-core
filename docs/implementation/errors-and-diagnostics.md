@@ -490,7 +490,7 @@ message
 ```
 
 This applies to terminal output, manifest diagnostics, compiled-check
-diagnostics, future run results, evidence/report output, debug/profile
+diagnostics, run results, evidence/report output, future debug/profile
 validation commands, and adapter test-kit assertions. Path, resource context,
 line, column, and hint should be preserved when available.
 
@@ -512,15 +512,15 @@ For the check-engine split, the first check-engine boundary owns diagnostics
 that do not require adapter execution. Row-count execution owns runtime adapter
 diagnostics, grain-key safety execution owns key-safety diagnostics, and
 aggregate execution owns aggregate diagnostics. Run-result diagnostics and
-evidence/report/failure-detail diagnostics remain separate later surfaces unless
-a later split explicitly changes those boundaries.
+evidence/report/failure-detail diagnostics are owned by the separate public
+run-service publication boundary.
 
 Do not pass raw low-level exception strings directly into public diagnostics
 when those exceptions can contain authored YAML snippets, rendered connection
 values, source/target query text, relation names, row values, or database error
 payloads. This includes YAML parser errors, adapter factory errors, adapter
 metadata/capability errors, database client errors, runtime execution errors,
-and future evidence writer errors. Public diagnostics should summarize the
+and evidence writer errors. Public diagnostics should summarize the
 failure with safe text and keep useful machine context through the diagnostic
 code, severity, path, resource fields, and safe hints.
 
@@ -578,3 +578,24 @@ first observed invocation stop. `RC_RUNTIME_RUN_CONTROL_UNAVAILABLE` reports
 an injected engine that cannot honor required control. Runtime stops retain
 existing exit 3, with earlier independent configuration or validation failure
 preserving its primary exit category. Cleanup diagnostics remain separate.
+
+## Local publication diagnostics
+
+The existing run-service finalizer emits fixed safe messages and hints:
+
+| Code | Meaning |
+| --- | --- |
+| `RC_EVIDENCE_DETAIL_UNAVAILABLE` | Requested failure details could not be obtained. |
+| `RC_EVIDENCE_DETAIL_PUBLICATION_FAILED` | Failure detail publication failed. |
+| `RC_EVIDENCE_REPORT_UNAVAILABLE` | Requested report could not be prepared from verified outcome facts. |
+| `RC_EVIDENCE_REPORT_PUBLICATION_FAILED` | Report publication failed. |
+| `RC_EVIDENCE_CLEANUP_UNCERTAIN` | Evidence file cleanup could not be confirmed. |
+| `RC_RUNTIME_RUN_RESULT_PUBLICATION_FAILED` | Required run result publication failed. |
+| `RC_RUNTIME_RUN_RESULT_CLEANUP_UNCERTAIN` | Temporary result file cleanup could not be confirmed. |
+
+Optional writer faults warn; required writer faults are errors and map to
+runtime exit 3 unless an earlier validation/configuration category takes
+precedence. Disabled or inapplicable evidence is not a writer fault.
+Comparison outcomes are not rewritten by publication failures. Unconfirmed
+cleanup is reported separately; raw paths, values and exceptions are not
+included. See [evidence writers](evidence-writers.md).

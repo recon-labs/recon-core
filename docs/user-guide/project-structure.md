@@ -102,6 +102,21 @@ referenced connection payloads instead of being passed to adapters.
 the selected target's connections referenced by compiled contracts. Plain
 `recon compile` does not require a profile file.
 
+## `recon_project.yml` evidence settings
+
+The optional project schema version 1 `evidence` mapping defaults to
+`mode: local_artifacts`, `report: disabled`, `failure-details: disabled`.
+Each writer independently accepts `disabled`, `optional` or `required`.
+The default data classes are `keys`, `counts`, `aggregates`, `differences`;
+a narrower explicit list restricts CSV export. Default limits are 100 rows
+per check, 1000 per run, 1048576 bytes per check, 8388608 per run and 4096 bytes
+per value. Limits are positive signed-64-bit integers. Unknown fields,
+duplicate classes, invalid values and enabled details with no classes are
+rejected before output preflight. `mode: terminal_only` requires both writers
+disabled and writes no result or evidence artifacts. Existing target and report
+roots determine local destinations; no new permission-management setting.
+See [evidence configuration](evidence.md).
+
 ## `contracts/`
 
 Contracts are the main source files.
@@ -150,13 +165,17 @@ target/manifest.json
 target/compiled_contracts/
 target/compiled_checks/
 target/compiled_sql/   # only when recon compile --render-sql succeeds
+target/run_results.json
+target/evidence/<invocation-id>/check-<check-ref>.csv
 ```
 
 ## `reports/`
 
-Generated human-readable evidence.
+Optional offline HTML at `reports/evidence/<invocation-id>/report.html`.
+JSON is the default run output; HTML and CSV require independent opt-in.
 
-Do not commit.
+Do not commit. Protect output roots and staging/residue before enabling
+sensitive CSV export.
 
 ## `state/`
 

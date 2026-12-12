@@ -140,8 +140,10 @@ evidence.
 
 ### Evidence diagnostics
 
-Evidence writer, report writer, redaction, failure-detail, and evidence
-artifact failures.
+The public run-service finalizer owns fixed safe evidence writer diagnostics,
+separate from comparison diagnostics. Optional faults warn; required faults
+follow command precedence. The mandatory JSON writer retains its runtime
+publication diagnostics. See [diagnostic codes](../implementation/errors-and-diagnostics.md#local-publication-diagnostics).
 
 Code family:
 

@@ -45,6 +45,21 @@ target-path: target
 report-path: reports
 ```
 
+## Local evidence configuration
+
+The optional project schema version 1 `evidence` mapping defaults to
+`mode: local_artifacts`, `report: disabled`, `failure-details: disabled`.
+Each writer independently accepts `disabled`, `optional` or `required`.
+The default data classes are `keys`, `counts`, `aggregates`, `differences`;
+a narrower explicit list restricts CSV export. Default limits are 100 rows
+per check, 1000 per run, 1048576 bytes per check, 8388608 per run and 4096 bytes
+per value. Limits are positive signed-64-bit integers. Unknown fields,
+duplicate classes, invalid values and enabled details with no classes are
+rejected before output preflight. `mode: terminal_only` requires both writers
+disabled and writes no result or evidence artifacts. Existing target and report
+roots determine local destinations; no new permission-management setting.
+See [evidence configuration](../user-guide/evidence.md).
+
 ## Path resolution
 
 Paths should be resolved relative to the project root unless explicitly absolute.
