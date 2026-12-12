@@ -208,6 +208,20 @@ def _validate_detail(
         )
     ):
         raise _invalid()
+    # Coverage and unit cardinality are independent of the encoded byte count.
+    # Scalar failures describe exactly one comparison, never multiple examples.
+    if check_type in _SUMMARY_TYPES and (
+        len(detail.units) > 1
+        or (type(detail.total_units) is int and detail.total_units != 1)
+        or (detail.units and detail.coverage is not _EvidenceCoverage.COMPLETE)
+        or (not detail.units and detail.coverage is not _EvidenceCoverage.UNKNOWN)
+    ):
+        raise _invalid()
+    if detail.coverage is _EvidenceCoverage.TRUNCATED and (
+        not detail.units
+        or (type(detail.total_units) is int and len(detail.units) >= detail.total_units)
+    ):
+        raise _invalid()
 
 
 def _csv_layout(
