@@ -101,7 +101,11 @@ def project(tmp_path: Path) -> Path:
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
-def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) -> None:
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_cumulative_private_budget_and_no_extra_disabled_calls(
+    project: Path, monkeypatch: pytest.MonkeyPatch, publication: str
+) -> None:
     service = RunService(start_path=project)
     before = (project / "warehouse.duckdb").read_bytes()
     baseline = service._execute_invocation()
@@ -115,10 +119,18 @@ def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) ->
     assert disabled.evidence is None
     assert disabled.execution_facts == baseline.execution_facts
 
-    policy = _parse_evidence_policy(
-        {"failure-details": "optional", "limits": {"rows-per-run": 2, "rows-per-check": 1}}
-    )
-    outcome = service._execute_invocation(evidence_policy=policy)
+    limits = {"rows-per-run": 2, "rows-per-check": 1}
+    requirement = "optional" if publication == "private" else publication
+    settings: dict[str, Any] = {"failure-details": requirement, "limits": limits}
+    if publication != "private":
+        settings["report"] = requirement
+    policy = _parse_evidence_policy(settings)
+    if publication == "private":
+        outcome = service._execute_invocation(evidence_policy=policy)
+    else:
+        outcome, result = _execute_configured_evidence(
+            project, monkeypatch, requirement, limits=limits
+        )
     assert outcome.run_result is not None
     assert outcome.scope_facts.complete is True
     assert outcome.run_result.contract_results[0].check_results == checks
@@ -131,9 +143,22 @@ def test_cumulative_private_budget_and_no_extra_disabled_calls(project: Path) ->
     assert sum(record.encoded_bytes for record in records[2:]) == 0
     assert outcome.execution_facts.attempted_check_count == 9
     assert (project / "warehouse.duckdb").read_bytes() == before
-    assert not (project / "target" / "evidence").exists()
-    assert not (project / "reports").exists()
-    assert not (project / "target" / "run_results.json").exists()
+    if publication == "private":
+        assert not (project / "target" / "evidence").exists()
+        assert not (project / "reports").exists()
+        assert not (project / "target" / "run_results.json").exists()
+    else:
+        _assert_lifecycle_publication(project, outcome, result, requirement)
+        snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
+        assert snapshot["evidence"]["detail_status_counts"] == {
+            "disabled": 0,
+            "skipped": 0,
+            "unavailable": 7,
+            "failed": 0,
+            "written": 2,
+        }
+        assert snapshot["evidence"]["limits"]["rows_per_run"] == 2
+        assert snapshot["evidence"]["limits"]["rows_per_check"] == 1
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(
@@ -190,12 +215,16 @@ def _execute_configured_evidence(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
     requirement: str,
+    *,
+    limits: dict[str, int] | None = None,
     **kwargs: Any,
 ) -> tuple[_InvocationOutcome, ServiceResult]:
     config = project / "recon_project.yml"
+    settings: dict[str, Any] = {"report": requirement, "failure-details": requirement}
+    if limits is not None:
+        settings["limits"] = limits
     config.write_text(
-        config.read_text(encoding="utf-8")
-        + f"evidence: {{report: {requirement}, failure-details: {requirement}}}\n",
+        config.read_text(encoding="utf-8") + yaml.safe_dump({"evidence": settings}),
         encoding="utf-8",
     )
     original = RunService._execute_invocation
@@ -228,12 +257,14 @@ def _assert_lifecycle_publication(
     assert snapshot["evidence"]["report_policy"] == requirement
     records = {record.check_ref: record for record in outcome.evidence.records}
     expected_written = {ref for ref, record in records.items() if record.detail.units}
-    assert expected_written
     run_id = snapshot["invocation_id"]
     bundle = project / "target" / "evidence" / run_id
-    assert {path.name for path in bundle.iterdir()} == {
-        f"check-{ref}.csv" for ref in expected_written
-    }
+    if expected_written:
+        assert {path.name for path in bundle.iterdir()} == {
+            f"check-{ref}.csv" for ref in expected_written
+        }
+    else:
+        assert not bundle.exists()
     expected_unavailable = []
     counts = dict.fromkeys(("disabled", "skipped", "unavailable", "failed", "written"), 0)
     for actual_contract, original_contract in zip(
@@ -266,6 +297,10 @@ def _assert_lifecycle_publication(
                     assert detail["status"] == "unavailable"
                     assert detail["coverage"] == "unknown"
                     assert detail["exported_records"] is None
+                    record = records.get(ref)
+                    if record is not None and record.reason is _RetentionReason.BUDGET_LIMITED:
+                        assert detail["reason_code"] == "budget_limited"
+                        assert "budget" in detail["omissions"]
                 else:
                     assert detail["status"] == "skipped"
                     assert detail["coverage"] == "not_applicable"
@@ -1163,8 +1198,10 @@ def test_active_evidence_call_and_grouped_faults(
 
 @pytest.mark.parametrize("mode", ("fixed_unknown", "reduced", "unknown_percentage", "zero", "view"))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_evidence_native_resource_admission(
-    project: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+    project: Path, monkeypatch: pytest.MonkeyPatch, mode: str, publication: str
 ) -> None:
     database = project / "warehouse.duckdb"
     duckdb = _duckdb_module()
@@ -1207,9 +1244,12 @@ def test_evidence_native_resource_admission(
     before = database.read_bytes()
     service = RunService(start_path=project)
     disabled = service._execute_invocation()
-    enabled = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
-    )
+    if publication == "private":
+        enabled = service._execute_invocation(
+            evidence_policy=_parse_evidence_policy({"failure-details": "optional"})
+        )
+    else:
+        enabled, result = _execute_configured_evidence(project, monkeypatch, publication)
     assert enabled.run_result is not None and disabled.run_result is not None
     assert enabled.evidence is not None and disabled.evidence is None
     assert enabled.scope_facts.complete is True
@@ -1260,7 +1300,18 @@ def test_evidence_native_resource_admission(
             assert fact.memory.assignment is None
     assert not any(scratch.iterdir())
     assert database.read_bytes() == before
-    assert not (project / "target" / "evidence").exists()
+    if publication == "private":
+        assert not (project / "target" / "evidence").exists()
+    else:
+        _assert_lifecycle_publication(project, enabled, result, publication)
+        snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
+        counts = snapshot["evidence"]["detail_status_counts"]
+        assert counts["unavailable"] == counts["failed"] == 0
+        if mode in ("unknown_percentage", "zero", "view"):
+            assert counts["skipped"] == 9 and counts["written"] == 0
+            assert not (project / "target" / "evidence").exists()
+        else:
+            assert counts["written"] == 9 and counts["skipped"] == 0
 
 
 @pytest.mark.parametrize("memory_mib", (16, 256))
@@ -1491,8 +1542,10 @@ def _summary_csv_size(run_id: str, ordinal: int) -> int:
 
 @pytest.mark.parametrize("shortfall", (0, 1))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_cumulative_encoded_budget_at_actual_invocation_boundary(
-    project: Path, shortfall: int
+    project: Path, monkeypatch: pytest.MonkeyPatch, shortfall: int, publication: str
 ) -> None:
     checks = [
         _compiled_check_payload(check_id=f"count{i}", name=f"count{i}", operations=row_count_plan())
@@ -1505,11 +1558,17 @@ def test_cumulative_encoded_budget_at_actual_invocation_boundary(
     assert baseline.run_result is not None
     exact = sum(_summary_csv_size(baseline.run_id, i) for i in (1, 2))
     cap = exact - shortfall
-    outcome = service._execute_invocation(
-        evidence_policy=_parse_evidence_policy(
-            {"failure-details": "optional", "limits": {"bytes-per-run": cap}}
+    before = (project / "warehouse.duckdb").read_bytes()
+    if publication == "private":
+        outcome = service._execute_invocation(
+            evidence_policy=_parse_evidence_policy(
+                {"failure-details": "optional", "limits": {"bytes-per-run": cap}}
+            )
         )
-    )
+    else:
+        outcome, result = _execute_configured_evidence(
+            project, monkeypatch, publication, limits={"bytes-per-run": cap}
+        )
     assert outcome.run_result is not None and outcome.evidence is not None
     assert outcome.run_result.contract_results == baseline.run_result.contract_results
     assert outcome.scope_facts.complete is True
@@ -1529,7 +1588,18 @@ def test_cumulative_encoded_budget_at_actual_invocation_boundary(
         native_execute_attempts=baseline.execution_facts.native_execute_attempts + shortfall,
         native_fetch_attempts=baseline.execution_facts.native_fetch_attempts + shortfall,
     )
-    assert not (project / "target" / "evidence").exists()
+    if publication == "private":
+        assert not (project / "target" / "evidence").exists()
+    else:
+        _assert_lifecycle_publication(project, outcome, result, publication)
+        snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
+        counts = snapshot["evidence"]["detail_status_counts"]
+        assert counts["written"] == len(expected)
+        assert counts["unavailable"] == 5 - len(expected)
+        assert snapshot["evidence"]["limits"]["bytes_per_run"] == cap
+        bundle = project / "target" / "evidence" / snapshot["invocation_id"]
+        assert sum(path.stat().st_size for path in bundle.glob("*.csv")) <= cap
+    assert (project / "warehouse.duckdb").read_bytes() == before
 
 
 @pytest.mark.parametrize("malformed", (False, True))
