@@ -1793,7 +1793,22 @@ def test_independent_data_class_authorization_in_sealed_evidence(
         assert snapshot["artifact_version"] == 2
         assert snapshot["invocation_id"] == outcome.run_id
         assert snapshot["invocation"]["exit_code"] == snapshot["command"]["exit_code"] == 1
-        assert snapshot["command"]["diagnostics"] == []
+        _assert_lifecycle_publication(project, outcome, result, "optional")
+        assert snapshot["command"]["diagnostics"] == [
+            {
+                "code": "RC_EVIDENCE_DETAIL_UNAVAILABLE",
+                "severity": "warning",
+                "message": "Requested failure details could not be obtained.",
+                "resource_type": "failure_details",
+                "resource_name": f"check-{ref}",
+                "path": None,
+                "line": None,
+                "column": None,
+                "hint": "Inspect the check outcome and evidence limits locally.",
+            }
+            for ref in range(1, 10)
+            if ref not in expected
+        ]
         assert snapshot["evidence"]["report_status"] == "written"
         bundle = project / "target" / "evidence" / outcome.run_id
         assert {p.name for p in bundle.glob("*.csv")} == {f"check-{ref}.csv" for ref in expected}
