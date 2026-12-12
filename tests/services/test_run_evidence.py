@@ -913,7 +913,9 @@ def test_terminal_only_early_scope_preserves_previous_artifacts(tmp_path, monkey
     if scenario == "empty":
         write_compiled_checks(root, checks=[])
     elif scenario == "missing":
-        (root / "target" / "compiled_checks" / "customer_revenue.yml").unlink()
+        compiled = root / "target" / "compiled_checks"
+        (compiled / "customer_revenue.yml").unlink()
+        compiled.rmdir()
     elif scenario == "profile":
         assert "profile: local" in original
         original = original.replace("profile: local", "profile: missing")
@@ -952,9 +954,10 @@ def test_terminal_only_early_scope_preserves_previous_artifacts(tmp_path, monkey
         for status in previous["summary"]:
             assert f"{status}=0" in result.message
     elif scenario == "profile":
-        assert "planned: 1; finalized: 1; executed: 0" in result.message
-        assert "error=1" in result.message
-        assert "pass=0" in result.message and "fail=0" in result.message
+        assert "reconciliation: unknown" in result.message
+        assert "planned: 1; finalized: unknown; executed: unknown" in result.message
+        for status in previous["summary"]:
+            assert f"{status}=unknown" in result.message
     else:
         assert "reconciliation: unknown" in result.message
         assert "planned: unknown; finalized: unknown; executed: unknown" in result.message
