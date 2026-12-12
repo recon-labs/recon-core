@@ -270,17 +270,28 @@ def _bundle(root: Path, invocation_id: str) -> _EvidenceBundle:
     return _EvidenceBundle(root, invocation_id, root_identity, parent_identity, directory_identity)
 
 
-def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = False):
+def _written_fixture(
+    tmp_path: Path,
+    mode: str = "both",
+    *,
+    omitted: bool = False,
+    key_coverage: _EvidenceCoverage | None = None,
+):
     # Synthetic owner receipts over actual filesystem entries, not a
     # production publication claim. The CSV uses the canonical encoder.
-    checks = (_planned("first"), _planned("second"))
+    first = _planned("first")
+    if key_coverage is not None:
+        first = replace(first, check_type="missing_keys")
+    checks = (first, _planned("second"))
     actual = tuple(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)
     outcome = _outcome(_plan(*checks), _result(*actual), category=ExitCategory.CHECK_FAILURE)
     policy = _parse_evidence_policy(
         {
             "report": "disabled" if mode == "csv" else "optional",
             "failure-details": "disabled" if mode == "report" else "required",
-            "data-classes": ["counts", "differences"],
+            "data-classes": ["keys", "counts", "differences"]
+            if key_coverage is not None
+            else ["counts", "differences"],
             "limits": {"rows-per-check": 2},
         }
     )
@@ -294,12 +305,22 @@ def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = Fals
             _retain_check_detail(
                 invocation_id=outcome.run_id,
                 check_ref=ref,
-                check_type="row_count_diff",
-                key_count=0,
-                detail=_FailureDetail(
-                    1,
-                    (_SummaryUnit(_OmittedValue.WIDTH if omitted else 8, 7, 1),),
-                    _EvidenceCoverage.COMPLETE,
+                check_type=(
+                    "missing_keys" if ref == 1 and key_coverage is not None else "row_count_diff"
+                ),
+                key_count=1 if ref == 1 and key_coverage is not None else 0,
+                detail=(
+                    _FailureDetail(
+                        1 if key_coverage is _EvidenceCoverage.COMPLETE else 2,
+                        (_KeyUnit((8,)),),
+                        key_coverage,
+                    )
+                    if ref == 1 and key_coverage is not None
+                    else _FailureDetail(
+                        1,
+                        (_SummaryUnit(_OmittedValue.WIDTH if omitted else 8, 7, 1),),
+                        _EvidenceCoverage.COMPLETE,
+                    )
                 ),
                 policy=policy,
                 rows=2,
@@ -319,7 +340,12 @@ def _written_fixture(tmp_path: Path, mode: str = "both", *, omitted: bool = Fals
             )
         receipts = tuple(collected)
         details = {
-            ref: _ReportDetail("written", "complete", 1, omissions=("width",) if omitted else ())
+            ref: _ReportDetail(
+                "written",
+                key_coverage.value if ref == 1 and key_coverage is not None else "complete",
+                1,
+                omissions=("width",) if omitted else (),
+            )
             for ref in (1, 2)
         }
     outcome = replace(
@@ -954,15 +980,11 @@ def test_v2_combined_failure_order_and_shared_detail_facts(
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.parametrize("coverage", ("complete", "truncated", "unknown"))
 def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_path, coverage):
-    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
-    record = outcome.evidence.records[0]
-    record = replace(
-        record,
-        detail=replace(record.detail, coverage=_EvidenceCoverage(coverage)),
+    # Key failures can have more than one unit. Construct truthful coverage
+    # without a retention budget reason; do not forge scalar summary coverage.
+    outcome, _, receipts, _ = _written_fixture(
+        tmp_path, "csv", key_coverage=_EvidenceCoverage(coverage)
     )
-    # Coverage changes no bytes in the CSV; the typed owner alone establishes it.
-    sealed = replace(outcome.evidence, records=(record, outcome.evidence.records[1]))
-    outcome = replace(outcome, evidence=sealed)
     scope = projection._prepare_structural_scope(outcome)
     with pytest.raises(ValueError, match="Invalid run result snapshot"):
         projection._prepare_evidence_details(outcome, scope)
@@ -974,6 +996,24 @@ def test_v2_shared_detail_facts_preserve_coverage_without_inventing_budget(tmp_p
     assert detail["reason_code"] is None
     assert detail["omissions"] == []
     assert candidate["command"]["exit_code"] == 1
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("coverage", (_EvidenceCoverage.TRUNCATED, _EvidenceCoverage.UNKNOWN))
+def test_v2_rejects_contradictory_scalar_coverage(tmp_path, coverage):
+    outcome, _, receipts, _ = _written_fixture(tmp_path, "csv")
+    record = outcome.evidence.records[0]
+    malformed = replace(record, detail=replace(record.detail, coverage=coverage))
+    # These coverage mutations do not alter the CSV bytes. Existing file
+    # receipts cannot authorize contradictory private failure-unit facts.
+    sealed = replace(outcome.evidence, records=(malformed, outcome.evidence.records[1]))
+    outcome = replace(outcome, evidence=sealed)
+    scope = projection._prepare_structural_scope(outcome)
+    details = projection._prepare_evidence_details(outcome, scope)
+    assert all(detail.status == "unavailable" for detail in details.values())
+    assert all(detail.coverage == "unknown" for detail in details.values())
+    with pytest.raises(ValueError, match="Invalid run result snapshot"):
+        projection._prepare_evidence_details(outcome, scope, csv_receipts=receipts)
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
