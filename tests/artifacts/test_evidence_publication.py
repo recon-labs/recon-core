@@ -345,7 +345,9 @@ def test_batch_collision_fails_only_affected_namespace(
 
 
 @pytest.mark.regression_capture("local-evidence-receipt-and-namespace-lifecycle")
-@pytest.mark.parametrize("variant", ("duplicate", "reordered", "wrong_bytes", "foreign_invocation"))
+@pytest.mark.parametrize(
+    "variant", ("duplicate", "reordered", "wrong_bytes", "foreign_invocation", "false_coverage")
+)
 def test_batch_rejects_malformed_late_csv_before_namespace_inspection(tmp_path: Path, variant: str):
     root = tmp_path.resolve()
     target = root / "target"
@@ -361,6 +363,9 @@ def test_batch_rejects_malformed_late_csv_before_namespace_inspection(tmp_path: 
         sealed = replace(sealed, records=(late, first))
     elif variant == "wrong_bytes":
         sealed = replace(sealed, records=(first, replace(late, encoded_bytes=1)))
+    elif variant == "false_coverage":
+        invalid = replace(late, detail=replace(late.detail, coverage=_EvidenceCoverage.TRUNCATED))
+        sealed = replace(sealed, records=(first, invalid))
     else:
         sealed = replace(sealed, invocation_id=_OLD)
     # An invalid CSV batch must not be treated as a file-preflight failure.

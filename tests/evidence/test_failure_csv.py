@@ -256,3 +256,54 @@ def test_csv_rejects_malformed_detail_before_layout(monkeypatch: pytest.MonkeyPa
     )
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "arity", "units", "total", "coverage"),
+    [
+        (
+            "row_count_diff",
+            0,
+            (_SummaryUnit(8, 7, 1), _SummaryUnit(8, 7, 1)),
+            2,
+            _EvidenceCoverage.COMPLETE,
+        ),
+        (
+            "sum_diff",
+            0,
+            (_SummaryUnit(8, 7, 1),),
+            2,
+            _EvidenceCoverage.TRUNCATED,
+        ),
+        (
+            "missing_keys",
+            1,
+            (_KeyUnit((8,)),),
+            1,
+            _EvidenceCoverage.TRUNCATED,
+        ),
+    ],
+)
+def test_csv_rejects_contradictory_failure_units(
+    kind: str,
+    arity: int,
+    units: tuple[_SummaryUnit | _KeyUnit, ...],
+    total: int,
+    coverage: _EvidenceCoverage,
+) -> None:
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _retain(kind, arity, units, total=total, coverage=coverage)
+
+    # The forged late record has exactly the right serialized byte count,
+    # so a byte-count check alone cannot prove the failure-unit semantics.
+    valid = _retain(kind, arity, units[:1])
+    sealed = _SealedEvidence(_RUN, _POLICY, (valid,))
+    header, row = tuple(_failure_csv_chunks(sealed, valid))
+    invalid = replace(
+        valid,
+        detail=_FailureDetail(total, units, coverage),
+        encoded_bytes=len(header) + len(row) * len(units),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(invalid,)))
+    assert _prepare_failure_csv_batch(sealed) == (valid,)
