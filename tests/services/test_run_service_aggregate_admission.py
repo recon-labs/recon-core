@@ -32,8 +32,10 @@ from tests.services._run_service_fixtures import (
     _all_key_safety_checks,
     _assert_no_runtime_outputs,
     _assert_public_run_result,
+    _assert_report_only_publication,
     _compiled_check_payload,
     _duckdb_module,
+    _enable_report_only,
     _key_safety_payload_for,
     _service_result_text,
     _without_scope_advisory,
@@ -779,6 +781,7 @@ def _assert_native_aggregate_result(
     result: Any,
     *,
     private_tokens: tuple[str, ...] = (),
+    public: bool = False,
 ) -> None:
     expected_exit = {
         CheckStatus.PASS: ExitCategory.SUCCESS,
@@ -808,7 +811,20 @@ def _assert_native_aggregate_result(
         *private_tokens,
     ):
         assert token not in output
-    _assert_no_runtime_outputs(path)
+    if public:
+        _assert_report_only_publication(
+            path,
+            result,
+            private_tokens=(
+                "private-group-key",
+                "private-native-aggregate.duckdb",
+                "qa.source_customers",
+                "qa.target_customers",
+                *private_tokens,
+            ),
+        )
+    else:
+        _assert_no_runtime_outputs(path)
 
 
 @pytest.mark.parametrize("grouped", [False, True])
@@ -916,8 +932,9 @@ def test_native_aggregate_service_null_and_empty_outcomes(
 
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.regression_capture("aggregate-native-service-group-presence")
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
 def test_native_grouped_service_distinguishes_absence_from_null(
-    tmp_path: Path, reverse: bool
+    tmp_path: Path, reverse: bool, public: bool
 ) -> None:
     present = _native_row("NULL::INTEGER")
     absent = _native_row("NULL::INTEGER", empty=True)
@@ -930,9 +947,13 @@ def test_native_grouped_service_distinguishes_absence_from_null(
         tolerance=999,
     )
     engine = _CapturingAggregateEngine()
-    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
-    result = outcome.service_result
-    _assert_native_aggregate_result(tmp_path, engine, CheckStatus.FAIL, result)
+    service = RunService(start_path=tmp_path, engine=engine)
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
+    _assert_native_aggregate_result(tmp_path, engine, CheckStatus.FAIL, result, public=public)
 
 
 @pytest.mark.parametrize("empty", [False, True])
@@ -946,8 +967,9 @@ def test_native_grouped_service_distinguishes_absence_from_null(
     ],
 )
 @pytest.mark.regression_capture("aggregate-native-service-group-presence")
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
 def test_native_grouped_service_rejects_incompatible_key_types(
-    tmp_path: Path, empty: bool, source_key: str, target_key: str
+    tmp_path: Path, empty: bool, source_key: str, target_key: str, public: bool
 ) -> None:
     _write_native_aggregate_inputs(
         tmp_path,
@@ -956,13 +978,18 @@ def test_native_grouped_service_rejects_incompatible_key_types(
         grouped=True,
     )
     engine = _CapturingAggregateEngine()
-    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
-    result = outcome.service_result
-    _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result)
+    service = RunService(start_path=tmp_path, engine=engine)
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
+    _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result, public=public)
 
 
 @pytest.mark.regression_capture("aggregate-native-service-group-presence")
-def test_native_grouped_service_high_cardinality_remains_private(tmp_path: Path) -> None:
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
+def test_native_grouped_service_high_cardinality_remains_private(tmp_path: Path, public: bool) -> None:
     source = (
         "select 'private-group-key-' || i::varchar as customer_id, "
         "1 as month, 123456789012345::bigint as revenue from range(10000) q(i)"
@@ -976,10 +1003,19 @@ def test_native_grouped_service_high_cardinality_remains_private(tmp_path: Path)
         tolerance=999999999999999,
     )
     engine = _CapturingAggregateEngine()
-    outcome = RunService(start_path=tmp_path, engine=engine)._execute_invocation()
-    result = outcome.service_result
+    service = RunService(start_path=tmp_path, engine=engine)
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
     _assert_native_aggregate_result(
-        tmp_path, engine, CheckStatus.FAIL, result, private_tokens=("123456789012345",)
+        tmp_path,
+        engine,
+        CheckStatus.FAIL,
+        result,
+        private_tokens=("123456789012345",),
+        public=public,
     )
 
 
@@ -1056,12 +1092,14 @@ def _tracking_registry(factory: _TrackingAggregateFactory) -> AdapterRegistry:
 @pytest.mark.parametrize("grouped", [False, True])
 @pytest.mark.parametrize("failure", [None, "query", "invalid_result", "connect", "close", "setup"])
 @pytest.mark.regression_capture("aggregate-native-service-lifecycle")
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
 def test_native_aggregate_lifecycle_and_failure_privacy(
     tmp_path: Path,
     grouped: bool,
     failure: str | None,
     capsys: pytest.CaptureFixture[str],
     session_trace: _NativeSessionTrace,
+    public: bool,
 ) -> None:
     _write_native_aggregate_inputs(
         tmp_path,
@@ -1073,19 +1111,23 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
     if failure is not None:
         session_trace.failures[1] = failure
     engine = _CapturingAggregateEngine()
-    outcome = RunService(
+    service = RunService(
         start_path=tmp_path, engine=engine, adapter_registry=_tracking_registry(factory)
-    )._execute_invocation()
-    result = outcome.service_result
+    )
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
     if failure is None:
-        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.PASS, result)
+        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.PASS, result, public=public)
     elif failure == "setup":
         assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
         assert engine.result is None
         assert factory.adapters == []
         assert session_trace.sessions == []
     else:
-        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result)
+        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result, public=public)
         expected = {
             "query": "RC_ADAPTER_QUERY_FAILED",
             "invalid_result": "RC_RUNTIME_AGGREGATE_RESULT_INVALID",
@@ -1119,7 +1161,20 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
         "private-native-aggregate.duckdb",
     ):
         assert token not in output
-    _assert_no_runtime_outputs(tmp_path)
+    if public:
+        _assert_report_only_publication(
+            tmp_path,
+            result,
+            private_tokens=(
+                "private-injected-value",
+                "private-group-key",
+                "qa.source_customers",
+                "123456789012345",
+                "private-native-aggregate.duckdb",
+            ),
+        )
+    else:
+        _assert_no_runtime_outputs(tmp_path)
 
 
 @pytest.mark.parametrize("grouped", [False, True])

@@ -727,6 +727,46 @@ def _assert_public_run_result(
     return snapshot
 
 
+def _enable_report_only(path: Path) -> None:
+    config = path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "\nevidence: {report: required}\n",
+        encoding="utf-8",
+    )
+
+
+def _assert_report_only_publication(
+    path: Path, result: Any, *, private_tokens: tuple[str, ...] = ()
+) -> None:
+    snapshot_text = (path / "target" / "run_results.json").read_text(encoding="utf-8")
+    snapshot = json.loads(snapshot_text)
+    assert snapshot["artifact_version"] == 2
+    assert snapshot["publication"]["status"] == "written"
+    assert snapshot["invocation"]["exit_code"] == result.to_dict()["exit_code"]
+    assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"]
+    assert snapshot["command"]["diagnostics"] == []
+    assert snapshot["diagnostics"] == result.to_dict()["diagnostics"]
+    assert snapshot["evidence"]["report_status"] == "written"
+    assert snapshot["evidence"]["failure_details_policy"] == "disabled"
+    assert len(snapshot["artifact_refs"]) == 2
+    run_id = snapshot["invocation_id"]
+    report = path / "reports" / "evidence" / run_id / "report.html"
+    rendered = report.read_text(encoding="utf-8")
+    assert run_id in rendered
+    assert run_id in result.message
+    assert not (path / "target" / "evidence").exists()
+    assert not (path / "state").exists()
+    assert not (path / "target" / "failures").exists()
+    assert not (path / "target" / "compiled_sql").exists()
+    for diagnostic in snapshot["diagnostics"]:
+        assert diagnostic["code"] in rendered
+        assert diagnostic["message"]
+    for token in (str(path.resolve()), *private_tokens):
+        assert token not in snapshot_text
+        assert token not in rendered
+        assert token not in _service_result_text(result)
+
+
 def _service_result_text(result: object) -> str:
     fields: list[str] = []
     message = getattr(result, "message", None)

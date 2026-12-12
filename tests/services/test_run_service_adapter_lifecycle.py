@@ -26,8 +26,10 @@ from tests.services._run_service_fixtures import (
     RecordingDuckDbFactory,
     RecordingWarehouseFactory,
     _assert_no_runtime_outputs,
+    _assert_report_only_publication,
     _compiled_check_payload,
     _duckdb_module,
+    _enable_report_only,
     _key_safety_check_payload,
     _key_safety_payload_for,
     _service_result_text,
@@ -513,9 +515,11 @@ profiles:
 
 
 @pytest.mark.regression_capture("key-safety-duckdb-metadata-open-failure-adapter-diagnostic")
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
 def test_run_service_reports_missing_duckdb_dependency_when_metadata_probe_cannot_import(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    public: bool,
 ) -> None:
     (tmp_path / "warehouse.duckdb").write_bytes(b"not opened by metadata probe")
     write_project(tmp_path, profile="local")
@@ -548,19 +552,31 @@ profiles:
     registry.register("duckdb", DuckDbAdapterFactory(dependency_available=lambda: False))
 
     service = RunService(start_path=tmp_path, adapter_registry=registry)
-    result = service._execute_invocation().service_result
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
-    assert result.message == "Run adapter configuration failed."
+    if public:
+        assert result.message is not None and result.message.startswith("Run adapter configuration failed.")
+    else:
+        assert result.message == "Run adapter configuration failed."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [ADAPTER_DEPENDENCY_MISSING]
     assert BOUNDED_LOCAL_SCAN_REQUIRED not in _service_result_text(result)
-    _assert_no_runtime_outputs(tmp_path)
+    if public:
+        _assert_report_only_publication(tmp_path, result, private_tokens=("warehouse.duckdb",))
+    else:
+        _assert_no_runtime_outputs(tmp_path)
 
 
 @pytest.mark.regression_capture("key-safety-duckdb-metadata-open-failure-adapter-diagnostic")
+@pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
 def test_run_service_reports_adapter_connection_when_metadata_probe_cannot_open_database(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    public: bool,
 ) -> None:
     (tmp_path / "warehouse.duckdb").write_bytes(b"not opened by metadata probe")
     write_project(tmp_path, profile="local")
@@ -605,17 +621,27 @@ profiles:
     registry.register("duckdb", factory)
 
     service = RunService(start_path=tmp_path, adapter_registry=registry)
-    result = service._execute_invocation().service_result
+    if public:
+        _enable_report_only(tmp_path)
+        result = service.execute()
+    else:
+        result = service._execute_invocation().service_result
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
-    assert result.message == "Run failed during check-engine evaluation."
+    if public:
+        assert result.message is not None and result.message.startswith("Run failed during check-engine evaluation.")
+    else:
+        assert result.message == "Run failed during check-engine evaluation."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [ADAPTER_CONNECTION_FAILED]
     assert "super-secret" not in _service_result_text(result)
     assert BOUNDED_LOCAL_SCAN_REQUIRED not in _service_result_text(result)
     adapter = factory.adapters[0]
     assert adapter.connect_count == adapter.close_count == 0
     assert adapter.queries == []
-    _assert_no_runtime_outputs(tmp_path)
+    if public:
+        _assert_report_only_publication(tmp_path, result, private_tokens=("super-secret", "warehouse.duckdb", "metadata open failed"))
+    else:
+        _assert_no_runtime_outputs(tmp_path)
 
 
 def test_run_service_reports_adapter_setup_failure_before_connect(tmp_path: Path) -> None:
