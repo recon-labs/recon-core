@@ -560,7 +560,8 @@ profiles:
 
     assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
     if public:
-        assert result.message is not None and result.message.startswith("Run adapter configuration failed.")
+        assert result.message is not None
+        assert result.message.startswith("Run adapter configuration failed.")
     else:
         assert result.message == "Run adapter configuration failed."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [ADAPTER_DEPENDENCY_MISSING]
@@ -629,7 +630,8 @@ profiles:
 
     assert result.exit_category is ExitCategory.RUNTIME_ERROR
     if public:
-        assert result.message is not None and result.message.startswith("Run failed during check-engine evaluation.")
+        assert result.message is not None
+        assert result.message.startswith("Run failed during check-engine evaluation.")
     else:
         assert result.message == "Run failed during check-engine evaluation."
     assert [diagnostic.code for diagnostic in result.diagnostics] == [ADAPTER_CONNECTION_FAILED]
@@ -639,7 +641,11 @@ profiles:
     assert adapter.connect_count == adapter.close_count == 0
     assert adapter.queries == []
     if public:
-        _assert_report_only_publication(tmp_path, result, private_tokens=("super-secret", "warehouse.duckdb", "metadata open failed"))
+        _assert_report_only_publication(
+            tmp_path,
+            result,
+            private_tokens=("super-secret", "warehouse.duckdb", "metadata open failed"),
+        )
     else:
         _assert_no_runtime_outputs(tmp_path)
 

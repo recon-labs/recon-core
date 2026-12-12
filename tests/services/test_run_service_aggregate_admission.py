@@ -1119,15 +1119,20 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
         result = service.execute()
     else:
         result = service._execute_invocation().service_result
+    private_tokens = ("private-injected-value", "123456789012345")
     if failure is None:
-        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.PASS, result, public=public)
+        _assert_native_aggregate_result(
+            tmp_path, engine, CheckStatus.PASS, result, private_tokens=private_tokens, public=public
+        )
     elif failure == "setup":
         assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
         assert engine.result is None
         assert factory.adapters == []
         assert session_trace.sessions == []
     else:
-        _assert_native_aggregate_result(tmp_path, engine, CheckStatus.ERROR, result, public=public)
+        _assert_native_aggregate_result(
+            tmp_path, engine, CheckStatus.ERROR, result, private_tokens=private_tokens, public=public
+        )
         expected = {
             "query": "RC_ADAPTER_QUERY_FAILED",
             "invalid_result": "RC_RUNTIME_AGGREGATE_RESULT_INVALID",
@@ -1161,20 +1166,21 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
         "private-native-aggregate.duckdb",
     ):
         assert token not in output
-    if public:
-        _assert_report_only_publication(
-            tmp_path,
-            result,
-            private_tokens=(
-                "private-injected-value",
-                "private-group-key",
-                "qa.source_customers",
-                "123456789012345",
-                "private-native-aggregate.duckdb",
-            ),
-        )
-    else:
-        _assert_no_runtime_outputs(tmp_path)
+    if failure == "setup":
+        if public:
+            _assert_report_only_publication(
+                tmp_path,
+                result,
+                private_tokens=(
+                    "private-injected-value",
+                    "private-group-key",
+                    "qa.source_customers",
+                    "123456789012345",
+                    "private-native-aggregate.duckdb",
+                ),
+            )
+        else:
+            _assert_no_runtime_outputs(tmp_path)
 
 
 @pytest.mark.parametrize("grouped", [False, True])
