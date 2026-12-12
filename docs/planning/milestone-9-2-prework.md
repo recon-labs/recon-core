@@ -3698,3 +3698,52 @@ Exact cumulative path comparison 7ee1f3222f1552f7efbc77c6d9340a9f32308753 (appro
 ## B4 B22 remaining nine local gate dispositions - 2026-12-12
 
 Exact a8aa249967d9785f392600a4f3331df6ed561 corrected warning and configuration candidate, native run 48981888825 job 150656446640 macos-current GREEN: 2959 passed/26 platform skips/12 warnings. Read actual log: all 8 independent data-class cases including all 4 actual restricted CSV variants PASSED, all 4 malformed project/no-publication and all 4 malformed profile/publication cases PASSED; no unhandled thread/UnicodeDecodeError warning. This is direct evidence for remaining gate obligations; current full matrix, isolated and pinned pre-commit still pending. Nine residual diagnostics_privacy_carryover assignments marked covered with explicit owner-specific rationale: owned-bounded-key, owned-grouped-evidence, owned-evidence-evaluator, private-failure-unit semantics, invocation handoff, YAML diagnostic redaction, YAML profile/source privacy, local-resource strict validation, private evidence policy/encoding. Added 10 cross-record references with exact matching markers to existing verified test functions; no change to test logic, production, approved renderer or policy. All 22 due assignments now dispositioned: 21 covered and 1 intentionally deferred (compiled-loader immutability retained for future state/external sinks, local publication separately covered). Other future adapter testkit and expanded parser/compiler assignments remain unchanged. Exact original records/refs preservation verified before this metadata-only candidate; recheck after final capture validation. regression_capture_decision: row-added (existing records extended, no new capture IDs). Split Decision: Follow Existing Split. Anti-pattern check: clear within scoped owner/link review. Review-fix: corrected test expectation and configuration coverage proven on exact macOS-current native lane; full final validation pending. Do not equate gate dispositions with final milestone acceptance. Current CI run 48981888825 has one green lane and others queued/running; standard 48981888819 and isolated 48981888736 queued at observation. No new CI run for this metadata-only checkpoint; preserve required final capture/precommit and clean tree proof. No product/permission decision, no PR/merge/tag/release. Remote fallback, local checkout unavailable. Both repositories synchronized. Next full latest matrix, capture metadata and final clean validation before integration.
+
+## B4 B22 final implementation conformance and acceptance - 2026-12-12
+
+Implementation acceptance applies to the clean, exact validated candidate
+`4e7d60ff776b755199eba34ef04212ed1045ec47` (tree
+`55e17c5a257ca970f06f8bdaa7de945df71e5f37`), not main integration or release.
+The cumulative B01-B22 implementation and report review records above remain
+the behavioral and review-fix evidence. The approved renderer, public v2
+contract, permission boundary, resource controls and primary semantics are
+unchanged since the corresponding accepted corrections. The final post-browser
+changes contain only tests, capture metadata, planning and CI cleanup; no
+production source changes. All original capture IDs, references and assignments
+remain: 79/506/134 -> 81/679/136. All 22 due assignments are dispositioned:
+21 covered, one intentionally deferred to future state/external sinks.
+
+Exact corrected behavioral candidate a8aa249967d9785f392600a4f3331df6d76ed561:
+[standard 10/10](https://github.com/recon-labs/recon-core/actions/runs/48981888819),
+[native 9/9](https://github.com/recon-labs/recon-core/actions/runs/48981888825),
+[extended 2/2](https://github.com/recon-labs/recon-core/actions/runs/48981888736)
+GREEN, including 1879 cumulative tests, actual browser and bounded scale proof.
+Final clean candidate:
+[standard 10/10](https://github.com/recon-labs/recon-core/actions/runs/48987036226)
+and [native 9/9](https://github.com/recon-labs/recon-core/actions/runs/48987036266)
+GREEN with explicit checkout SHA verification. General Python 3.11/3.12/3.13:
+2848 passed each; required native semantic Python lanes: 3044 passed each.
+Native OS lanes: Linux 2958 passed/24 platform skips, macOS 2959/26,
+Windows 2972/10, plus 76 numeric-domain tests for older pins (10 existing
+BIGNUM deselections) or 86 for current/rolling. Existing dependency deprecation
+warnings remain; no unhandled subprocess decode warning observed. All three
+standard Python lanes passed Ruff format/lint, mypy (132 source files),
+regression capture validation, 73 capture tests, branch-wide advisory against
+origin/main with no missing decisions, and all-file pre-commit with a clean
+worktree. No added dependency, expanded scope or new permission decision.
+
+Temporary activation workflow and audit triggers removed; only the two
+permanent expanded workflows remain. The separate exact-checkout proof branch
+was restored to the identical clean tree at 65241485862b016c45f5456bc7d3b3f53dbb15e2;
+its historical ref remains because deletion is unavailable through the connector.
+The final cumulative exit recheck builds on the recorded B01-B22 review-fix
+cycles, verifies the post-review delta, actual CI logs and cleanup identity;
+no new actionable finding in that reviewed scope. Split Decision: Follow
+Existing Split. Anti-pattern check: clear within reviewed ownership and exit
+delta. Review-fix: clean within reviewed scope. Local checkout unavailable;
+standing remote validation fallback used. B4/B22 and M9.2 implementation
+conformance accepted on the isolated candidate. This acceptance record and
+build-order status are documentation-only successors to the tested revision;
+verify final integration tree and required CI before merging. No feature/main
+integration, PR, tag or release claimed. M9.5 remains the mandatory next
+preflight after M9 integration; existing future obligations remain unchanged.
