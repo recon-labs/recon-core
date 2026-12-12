@@ -1450,7 +1450,9 @@ def test_evidence_actual_managed_memory_pressure(
     limits = {"rows-per-check": 3}
     if publication == "private":
         outcome = service._execute_invocation(
-            evidence_policy=_parse_evidence_policy({"failure-details": "optional", "limits": limits})
+            evidence_policy=_parse_evidence_policy(
+                {"failure-details": "optional", "limits": limits}
+            )
         )
     else:
         outcome, result = _execute_configured_evidence(
