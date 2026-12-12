@@ -1777,6 +1777,77 @@ def test_independent_data_class_authorization_in_sealed_evidence(
         assert str(project) not in html
         assert ".csv" not in html
 
+        # Carry the exact same sealed acquisition into the actual finalizer.
+        # Inspect committed CSV cells independently of the production encoder.
+        before = (project / "warehouse.duckdb").read_bytes()
+        result = run_module._finalize_run_publication(
+            outcome, generated_at=outcome.finished_at, artifact_version=2
+        )
+        assert result.exit_category is ExitCategory.CHECK_FAILURE
+        snapshot_text = (project / "target" / "run_results.json").read_text(encoding="utf-8")
+        snapshot = json.loads(snapshot_text)
+        assert snapshot["artifact_version"] == 2
+        assert snapshot["invocation_id"] == outcome.run_id
+        assert snapshot["invocation"]["exit_code"] == snapshot["command"]["exit_code"] == 1
+        assert snapshot["command"]["diagnostics"] == []
+        assert snapshot["evidence"]["report_status"] == "written"
+        bundle = project / "target" / "evidence" / outcome.run_id
+        assert {p.name for p in bundle.glob("*.csv")} == {f"check-{ref}.csv" for ref in expected}
+        actual = snapshot["contract_results"][0]["check_results"]
+        for record, check in zip(records, actual, strict=True):
+            path = bundle / f"check-{record.check_ref}.csv"
+            if not record.detail.units:
+                assert not path.exists()
+                assert check["evidence"]["status"] == "unavailable"
+                continue
+            assert check["evidence"]["status"] == "written"
+            assert path.stat().st_size == record.encoded_bytes
+            with path.open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            assert len(rows) == len(record.detail.units) == check["evidence"]["exported_records"]
+            for row in rows:
+                assert row["invocation_id"] == outcome.run_id
+                assert row["check_ref"] == str(record.check_ref)
+                assert row["check_type"] == record.check_type
+                assert row["encoding_version"] == "1"
+                for column, cell in row.items():
+                    if column.startswith("key_"):
+                        data_class = "keys"
+                    elif column in ("total_failure_units", "occurrences"):
+                        data_class = "counts"
+                    elif column in ("source", "target"):
+                        data_class = (
+                            "counts" if record.check_type == "row_count_diff" else "aggregates"
+                        )
+                    elif column == "difference":
+                        data_class = "differences"
+                    else:
+                        assert column in (
+                            "invocation_id",
+                            "check_ref",
+                            "encoding_version",
+                            "check_type",
+                            "category",
+                        )
+                        continue
+                    if data_class != authorized:
+                        assert cell == "omitted:policy"
+                    else:
+                        assert cell != "omitted:policy"
+        report = project / "reports" / "evidence" / outcome.run_id / "report.html"
+        rendered = report.read_text(encoding="utf-8")
+        for token in (
+            "private-canary",
+            "customer_id",
+            "qa.source_customers",
+            "qa.target_customers",
+            str(project),
+        ):
+            assert token not in snapshot_text
+            assert token not in rendered
+            assert token not in result.message
+        assert (project / "warehouse.duckdb").read_bytes() == before
+
 
 @pytest.mark.parametrize(
     "mutation",
