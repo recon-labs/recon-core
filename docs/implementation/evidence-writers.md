@@ -97,7 +97,7 @@ Paths use only validated invocation IDs and ordinals. Create exclusive
 invocation-owned entries; reject redirects, collisions and unsafe
 identities. Recon never modifies earlier committed evidence bundles.
 This is not an OS-enforced immutability guarantee against external actors.
-Published M9.2 artifacts use ordinary creation permissions of the configured
+Published local evidence artifacts use ordinary creation permissions of the configured
 destination (including applicable umask/inherited ACLs), not a Recon-owned
 permission policy. No permission setting or environment auto-detection.
 Do not modify existing permissions, force owner-only modes, or loosen an

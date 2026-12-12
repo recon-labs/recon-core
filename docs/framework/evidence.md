@@ -96,9 +96,15 @@ exporting full source/target rows or unrelated columns. No useful records
 means no detail file. See the [writer contract](../implementation/evidence-writers.md)
 for exact fields and encoding.
 
-Future tolerance, normalization, sampling and probabilistic features must
-describe only policies actually applied. Probabilistic suspected differences
-must not be presented as exact failure units without required exact confirmation.
+Future tolerance, null and normalization evidence must show the resolved
+policy when applicable and authorized. Never imply relative or timestamp
+tolerance or string normalization unless the compiled and executed check
+actually used it. When `nulls.treat_as_null` converts a sentinel string,
+future evidence should explain the rule when policy permits. Row limits and
+truncation markers apply before detail or sink publication. Future probabilistic
+evidence must distinguish exact, approximate, probabilistic, truncated,
+inconclusive and confirmation-required outcomes; suspected differences cannot
+become exact failure units without required exact confirmation.
 
 ### HTML report
 
@@ -111,7 +117,11 @@ reports/evidence/<invocation-id>/report.html
 Report version 1 is offline and structural: overview, attention list,
 contract/check details, scope, diagnostics and verified evidence navigation.
 It does not embed sensitive comparison values or CSV records. Blocked and
-unexecuted checks remain distinct from actual comparison failures.
+unexecuted checks remain distinct from actual comparison failures. Preserve
+prerequisite blockers and explicit comparison identity. Future report extensions
+must describe applicable sampling, tolerance, null/normalization, schema and
+CDC policies only when actually implemented and executed; distinguish
+`grain.keys` from `cdc.keys`.
 
 ### Result tables
 
