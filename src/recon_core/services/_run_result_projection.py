@@ -398,12 +398,12 @@ def _written_omissions(record: _RetainedCheckEvidence) -> tuple[str, ...]:
 
     observe(record.detail.total_units)
     for unit in record.detail.units:
-        if isinstance(unit, (_KeyUnit, _GroupUnit)):
+        if isinstance(unit, _KeyUnit | _GroupUnit):
             for value in unit.keys:
                 observe(value)
         if isinstance(unit, _KeyUnit):
             observe(unit.occurrences)
-        elif isinstance(unit, (_SummaryUnit, _GroupUnit)):
+        elif isinstance(unit, _SummaryUnit | _GroupUnit):
             observe(unit.source)
             observe(unit.target)
             observe(unit.difference)

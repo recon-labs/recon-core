@@ -1293,8 +1293,9 @@ def test_actual_guarded_native_interrupt_during_spill(
     )
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path.resolve()), mode],
+        # Keep native diagnostic bytes; locale decoding in a Windows pipe
+        # reader can otherwise fail independently of the native assertion.
         capture_output=True,
-        text=True,
         timeout=90,
         check=False,
     )
