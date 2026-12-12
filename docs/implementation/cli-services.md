@@ -120,11 +120,12 @@ Current run-service responsibilities:
 - map command-level outcomes and diagnostics to `ServiceResult`,
 - return a concise command message and exit category.
 
-The run service must not parse authored YAML, invoke `ParseService`, invoke
-`CompileService`, write evidence, write reports, write failure details, write
-state, or write result/evidence sinks. The public run path publishes exactly
-one required version 1 `run_results.json` snapshot at the configured target;
-the private execution-only seam performs no publication.
+The run service must not parse authored YAML, invoke `ParseService` or
+`CompileService`, write state or write external result/evidence sinks. The
+public run path owns finalization through the existing artifact writers:
+by default one required version 2 `run_results.json`, independently enabled
+bounded CSV and HTML before JSON commit, or explicit terminal-only with no
+durable output. The private execution-only seam performs no publication.
 Adapter-backed execution is limited to same-context relation-backed DuckDB
 row-count checks and bounded local/dev grain-key safety and explicit sum
 aggregate checks, with in-memory results. For scan-heavy checks, the service
@@ -253,7 +254,8 @@ independent earlier configuration or validation failure. This is cooperative
 control, not guaranteed wall-clock termination: native calls and confirmed
 cleanup may outlast the deadline. No query is automatically retried. When a
 trusted configured destination is available, the public run path still
-publishes the required stopped or failed version 1 snapshot after finalization.
+publishes the required stopped or failed version 2 snapshot after finalization
+in local-artifacts mode; terminal-only does not publish.
 
 ### Run-result finalization
 
@@ -262,6 +264,10 @@ and [publication prework](../planning/milestone-8-3-prework.md) define the requi
 local result snapshot and terminal summary. RunService owns one execution
 and final publication result; the artifact writer owns safe atomic I/O.
 The CLI only renders the safe service outcome and existing exit mapping.
-This behavior is implemented for the required local version 1 snapshot. It
-does not authorize evidence, failure-detail, history, state, table, remote, or
-other sink writes.
+ADR 0029 extends this behavior to the current version 2 snapshot and
+independently configured local CSV and HTML. Optional failures warn, required
+failures promote success/check failure to runtime error, and configuration or
+validation errors retain precedence. Primary comparison facts are unchanged.
+The CLI reports verified counts or unknown, not inferred counts, and actual
+publication status. History indexes, state, table and external sink writes
+remain out of scope.

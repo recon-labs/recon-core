@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - main
+      - audit/m9-2-b19-activation-20261211 # Temporary B22 audit trigger; remove before integration.
     tags:
       - "v*"
     paths:
@@ -151,12 +152,12 @@ jobs:
           NUMERIC_SELECTION: ${{ matrix.numeric-selection }}
         run: |
           status=0
-          python -m pytest tests/adapters tests/check_engine tests/services tests/cli tests/artifacts/test_run_result_writer.py --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
+          python -m pytest -v -rs tests/adapters tests/check_engine tests/services tests/cli tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py tests/evidence --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
           # Older pins retain the same explicit numeric-domain selection as
           # the existing required version CI; M9.5 owns expanded BIGNUM proof.
           if [ -n "$NUMERIC_SELECTION" ]; then
-            python -m pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py -k "$NUMERIC_SELECTION" || status=1
+            python -m pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py -k "$NUMERIC_SELECTION" || status=1
           else
-            python -m pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
+            python -m pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
           fi
           exit "$status"

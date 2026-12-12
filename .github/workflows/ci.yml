@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - audit/m9-2-b19-activation-20261211 # Temporary B22 audit trigger; remove before integration.
 
 permissions:
   contents: read
@@ -51,7 +52,7 @@ jobs:
 
       - name: Test
         run: |
-          pytest
+          pytest -v -rs
 
       - name: Pre-commit
         run: |
@@ -88,7 +89,7 @@ jobs:
         env:
           RECON_REQUIRE_DUCKDB_TESTS: "1"
         run: |
-          pytest tests/adapters tests/check_engine tests/services tests/cli
+          pytest -v -rs tests/adapters tests/check_engine tests/services tests/cli tests/evidence tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py
 
   duckdb-version-compatibility:
     name: DuckDB Version Compatibility
@@ -131,10 +132,10 @@ jobs:
           NUMERIC_SELECTION: ${{ matrix.numeric-selection }}
         run: |
           status=0
-          pytest tests/adapters tests/check_engine tests/services tests/cli --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
+          pytest -v -rs tests/adapters tests/check_engine tests/services tests/cli tests/evidence tests/artifacts/test_run_result_writer.py tests/artifacts/test_evidence_publication.py --ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
           if [ -n "$NUMERIC_SELECTION" ]; then
-            pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py -k "$NUMERIC_SELECTION" || status=1
+            pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py -k "$NUMERIC_SELECTION" || status=1
           else
-            pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
+            pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1
           fi
           exit "$status"

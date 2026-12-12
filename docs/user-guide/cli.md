@@ -203,7 +203,7 @@ Current limitations:
   relation-backed row-count and bounded local/dev grain-key safety and explicit
   sum aggregate execution, but does not provide general metadata fetching yet,
 - query endpoint execution, other aggregate metric types, row-level value
-  checks, evidence reports, and failure-detail artifacts are not implemented
+  checks are not implemented
   yet.
 
 ## `recon run`
@@ -270,18 +270,25 @@ Current behavior:
 - does not recompile contracts,
 - does not execute query endpoints, cross-context checks, other aggregate
   metric types, or row-level value checks,
-- writes one versioned `run_results.json` at the configured target path after a
-  safe destination preflight and sealed outcome,
-- does not write failure details, evidence reports, state, result tables, or
-  external sinks.
+- by default writes one version 2 `run_results.json` at the configured target
+  path after safe destination preflight and sealed outcome,
+- optionally publishes bounded failure-detail CSV and offline HTML, using
+  independently configured optional or required writers before JSON commit,
+- supports explicit terminal-only mode without result or evidence writes,
+- does not write state, result tables or external sinks.
 
-Current and future output:
+Default output roots (CSV and HTML require explicit opt-in):
 
 ```text
 target/run_results.json
-target/failures/        # future
-reports/                # future
+target/evidence/<invocation-id>/check-<check-ref>.csv
+reports/evidence/<invocation-id>/report.html
 ```
+
+Configure writers in `recon_project.yml` as described in [Evidence](evidence.md).
+Optional evidence failures warn; required failures return runtime exit 3
+unless configuration or validation errors take precedence. Primary check
+outcomes do not change. Terminal-only preserves earlier outputs.
 
 Later runner phases may parse or compile automatically after artifact freshness
 semantics are locked.

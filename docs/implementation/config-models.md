@@ -66,6 +66,34 @@ Path resolution should carry this metadata forward instead of reducing resource
 paths to bare `Path` values before discovery. Public config serialization should
 continue to expose documented path strings, not Python implementation details.
 
+### Evidence configuration
+
+The version-1 project schema accepts an optional `evidence` mapping:
+
+```yaml
+evidence:
+  mode: local_artifacts
+  report: disabled
+  failure-details: disabled
+  data-classes: [keys, counts, aggregates, differences]
+  limits:
+    rows-per-check: 100
+    rows-per-run: 1000
+    bytes-per-check: 1048576
+    bytes-per-run: 8388608
+    value-bytes: 4096
+```
+
+These are the defaults. Each writer accepts disabled, optional or required.
+Terminal-only mode requires both writers disabled. Explicit classes must be
+a unique list of the documented names; enabled details require at least one.
+Limits are positive integers in the signed 64-bit positive range; booleans,
+nulls and unknown fields are invalid. The parser owns validation before
+any output preflight. Invalid settings produce safe configuration diagnostics
+without reflecting private supplied values. Target and report roots use
+existing path configuration; no permission control or detection setting is
+introduced. See [Evidence](../user-guide/evidence.md).
+
 ## Profiles config
 
 Profiles should describe connection definitions.

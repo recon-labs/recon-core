@@ -2,149 +2,121 @@
 
 ## Overview
 
-Evidence is the output that explains what Recon checked and what happened.
+Evidence explains what Recon checked and what happened. The current local,
+same-context DuckDB execution supports a structural JSON snapshot, an optional
+offline HTML report and optional bounded CSV failure details for the nine
+supported check families. Compiled SQL is inspectable compile output, not proof
+that checks executed.
 
-Evidence should show:
+## Configure output
 
-- source and target,
-- checks run,
-- sampling scope,
-- tolerances,
-- null/normalization rules,
-- schema ignores,
-- CDC mode,
-- check status, including `pass`, `fail`, `warn`, `error`, `skipped`,
-  `blocked`, and `not_executable` outcomes,
-- failure details where configured.
+By default, `recon run` publishes only `run_results.json` (artifact version 2)
+at the configured target path. To enable both evidence writers, add to
+`recon_project.yml`:
 
-Current implementation writes manifest and compiled YAML artifacts, optional
-compiled SQL for supported adapter-backed checks, and a versioned local
-`run_results.json` after a public run. Failure details, reports, evidence rows,
-retained history, result tables, external sinks, and state outputs are planned
-but not implemented yet.
+```yaml
+evidence:
+  mode: local_artifacts
+  report: optional
+  failure-details: optional
+  data-classes: [keys, counts, aggregates, differences]
+  limits:
+    rows-per-check: 100
+    rows-per-run: 1000
+    bytes-per-check: 1048576
+    bytes-per-run: 8388608
+    value-bytes: 4096
+```
 
-Compiled SQL is not proof that checks ran. It is compile output that can be
-inspected before execution.
+Each writer independently accepts `disabled` (default), `optional` or
+`required`. The example shows the default classes and limits explicitly;
+omitting them uses these defaults. Enabling failure details authorizes the
+applicable supported classes by default. Narrow the list before exporting
+sensitive data. Limits must be positive integers no greater than
+9223372036854775807. Unknown keys, duplicate classes, invalid values, or
+enabled detail export with an empty allowlist are rejected.
 
-## Current Machine-Readable Artifacts
+For terminal-only execution, set:
+
+```yaml
+evidence:
+  mode: terminal_only
+```
+
+Both writers must be disabled in this mode. No result or evidence artifact is
+written, and earlier artifacts are not removed.
+
+## Output paths
+
+With the default target and report roots:
 
 ```text
 target/manifest.json
-target/run_results.json
-```
-
-The manifest is useful for automation, CI, orchestration, and future
-integrations.
-
-## Current Human-Readable Artifacts
-
-```text
 target/compiled_contracts/
 target/compiled_checks/
-target/compiled_sql/       # when recon compile --render-sql succeeds
-```
-
-Compiled artifacts explain what Recon will run. Compiled SQL is generated from
-the rendered typed check plans; it is inspectable compile output, not evidence
-that a check has executed.
-
-## Run Results And Planned Evidence
-
-The current run snapshot and future evidence generation use:
-
-```text
+target/compiled_sql/
 target/run_results.json
-target/failures/        # future
-reports/                # future
+target/evidence/<invocation-id>/check-<check-ref>.csv
+reports/evidence/<invocation-id>/report.html
 ```
 
-The run-result snapshot explains the safe structural outcome of the latest
-published invocation. Future reports and failure details will provide richer
-evidence under separate privacy and retention policies.
+Manifest and compiled files come from parse/compile. Run results describe the
+latest successfully published invocation, with safe structural status counts,
+scope, invocation and command outcomes, diagnostics, categorical execution
+facts and verified artifact references. JSON v2 preserves primary v1 facts
+and adds evidence and command metadata; readers must dispatch by version.
+No raw comparison values, failure rows, SQL, profile secrets, private paths or
+external sink writes appear in JSON.
 
-`run_results.json` is the first versioned machine-readable run artifact and is
-written at the configured target path. It contains allowlisted invocation,
-scope, status, diagnostic, and categorical execution metadata; it excludes raw
-comparison values, failure rows, relations, SQL, profiles, host paths, and sink
-writes. Basic local evidence, reports, bounded failure details, retained history,
-result/evidence sinks, result tables, and state remain future work.
+HTML provides the overview, attention list, contract/check details, verified
+comparison scope, diagnostics and evidence navigation. It is self-contained and
+offline, with no external scripts or resources. Open the actual report in a
+browser. [Synthetic example](../examples/evidence-report/reports/evidence/run-6f3a8d1b2c4e4796a5d0f3b8e2c79164/report.html)
+illustrates the design, not a live invocation.
 
-## Local Artifacts, Sinks, And State
+CSV encoding version 1 contains only authorized bounded detail for executed
+failing checks. A row-count or scalar SUM failure has a summary record;
+null/duplicate/missing/extra key checks have the relevant key record units;
+grouped SUM failures have group records. Data cells use reversible type tags
+(e.g. `int:42`, `null:`, `omitted:policy`) rather than untagged spreadsheet
+values. See the [writer contract](../implementation/evidence-writers.md) for
+exact fields and encoding. No full source/target rows or unrelated columns.
 
-Recon keeps local artifacts, result/evidence sinks, and state separate:
+## Reading results
 
-- local artifacts are generated files under ignored paths such as `target/` and
-  `reports/`,
-- result/evidence sinks are configured destinations for outcome or evidence
-  records after execution,
-- state powers future runs, such as watermarks, previous failures, and
-  persisted sample keys.
+A comparison outcome is separate from evidence publication. A failed check
+remains failed even if a writer cannot publish. Optional evidence failure
+warns; required evidence failure returns runtime exit 3 unless a validation
+or configuration error already takes precedence. Disabled or inapplicable
+details are not writer failures. The JSON distinguishes written, skipped,
+disabled, unavailable and failed evidence, and separates record coverage from
+omitted fields. Truncated examples are not full failure counts. Unknown counts
+are not zero. No sampling or new execution mode is introduced.
 
-Future sink modes may allow terminal-only output, local artifacts, table sinks,
-both local and table output, or disabled optional writers. Non-local sinks must
-be explicitly configured. Recon must not infer that source, target, or a third
-connection should receive result tables just because that connection exists.
+The authoritative JSON is written after evidence; verify invocation IDs before
+using older bundles. Earlier successful bundles are not automatically deleted.
+Terminal-only preserves the earlier snapshot too. See
+[artifact versions](../compatibility/artifact-versions.md) for reader migration.
 
-Local HTML reports are optional evidence writers in future policy terms. A
-table-backed evidence or result sink does not automatically mean a local HTML
-report was written, and a local HTML report does not imply table-backed
-persistence.
+## Protect and share evidence
 
-## Failure details
+CSV may contain sensitive source/target data. Published files and in-progress
+stages follow ordinary permissions of the configured filesystem (including
+applicable umask and inherited ACLs). Recon does not manage user/group access
+or detect deployment security policy. Protect output directories before
+enabling sensitive CSV and review contents before sharing. A successful write
+does not prove that every reader is authorized. Treat unreferenced residue as
+sensitive; inspect locally and do not remove unverified files. Internal
+protected scratch is separate from authorized export staging.
 
-Future failure details may be written under:
+Custom roots can use safe relative report links or explicit root-relative
+locators when a link cannot be represented without private paths. Local
+publication does not transfer data to another system.
 
-```text
-target/failures/
-```
+## Future surfaces
 
-Failure details may include sensitive source/target data. Future run results,
-reports, terminal output, logs, adapter runtime errors, and test snapshots may
-also expose source/target values or private source/target context if privacy
-defaults are not defined.
-
-Before those surfaces are implemented, Recon must define when raw rows,
-comparison keys, normalized values, aggregate values, row counts, relation
-names, query text, and runtime error text are public, sensitive, or
-policy-controlled. Use row limits, disabling failure export, and
-masking/redaction when available.
-
-Failure detail output should be bounded and optional by default. Large failure
-detail export, JSONL, streaming, pagination, chunking, and external large-result
-stores are future advanced evidence work.
-
-Future probabilistic key-diff strategies, such as Bloom-filter-like summaries
-or other set sketches, require careful evidence wording. Candidate missing or
-extra records from probabilistic strategies must not be presented as exact
-failure details unless exact confirmation is required and performed.
-Serialized summaries and intermediate probe outputs are sensitive or
-policy-controlled until a later strategy proves safer handling.
-
-For the planned local evidence feature, published files (and in-progress
-output stages) will follow the existing permissions of the configured
-filesystem. Recon will not manage user/group access or detect a deployment's
-security policy. Protect output directories before enabling sensitive CSV,
-review contents before sharing, and manage access to any transferred files
-in the destination system. Protected internal scratch and safe publication
-are separate concerns. This is planned behavior, not a currently available
-permission setting or a remote sink integration.
-
-## Full versus sampled evidence
-
-Reports must say whether a check ran on:
-
-- full data,
-- deterministic sample,
-- incremental window,
-- persisted random sample,
-- previous failure set.
-
-Sampled results should not be presented as full-data equivalence.
-
-## Truncation
-
-If failure rows exceed the configured limit, the report should say so clearly.
-
-## Evidence principle
-
-Evidence should make the comparison trustworthy by showing assumptions, scope, and generated behavior.
+Retained history indexes, automated retention, external result/evidence sinks,
+result tables, state, sampled/selected execution, advanced masking, JSONL,
+streaming and pagination remain future work. Evidence for a sampled or
+probabilistic comparison must never imply exact full-data equivalence without
+the corresponding execution proof.
