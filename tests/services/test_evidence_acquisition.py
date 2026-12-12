@@ -53,7 +53,7 @@ from recon_core.services._run_result_projection import (
     _prepare_structural_scope,
     _project_comparison_facts,
 )
-from recon_core.services.results import ExitCategory
+from recon_core.services.results import ExitCategory, ServiceResult
 from tests.services._run_service_fixtures import (
     _aggregate_check_payload,
     _all_key_safety_checks,
@@ -186,10 +186,124 @@ def test_unavailable_evidence_preserves_primary_outcome_and_privacy(project: Pat
     assert "private-canary" not in repr(full.evidence)
 
 
+def _execute_configured_evidence(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    requirement: str,
+    **kwargs: Any,
+) -> tuple[_InvocationOutcome, ServiceResult]:
+    config = project / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + f"evidence: {{report: {requirement}, failure-details: {requirement}}}\n",
+        encoding="utf-8",
+    )
+    original = RunService._execute_invocation
+    outcomes: list[_InvocationOutcome] = []
+
+    def invoke(service, **arguments):
+        outcome = original(service, **arguments)
+        outcomes.append(outcome)
+        return outcome
+
+    monkeypatch.setattr(RunService, "_execute_invocation", invoke)
+    result = RunService(start_path=project).execute(**kwargs)
+    assert len(outcomes) == 1
+    return outcomes[0], result
+
+
+def _assert_lifecycle_publication(
+    project: Path, outcome: _InvocationOutcome, result: ServiceResult, requirement: str
+) -> None:
+    """Read actual durable receipts against the independently checked sealed records."""
+    assert outcome.evidence is not None and outcome.run_result is not None
+    snapshot = json.loads((project / "target" / "run_results.json").read_bytes())
+    assert snapshot["artifact_version"] == 2
+    primary = _prepare_run_envelope(outcome, generated_at=snapshot["generated_at"])
+    for key, value in primary.items():
+        if key not in ("artifact_version", "artifact_refs", "contract_results"):
+            assert snapshot[key] == value, key
+    assert snapshot["evidence"]["report_status"] == "written"
+    assert snapshot["evidence"]["failure_details_policy"] == requirement
+    assert snapshot["evidence"]["report_policy"] == requirement
+    records = {record.check_ref: record for record in outcome.evidence.records}
+    expected_written = {ref for ref, record in records.items() if record.detail.units}
+    assert expected_written
+    run_id = snapshot["invocation_id"]
+    bundle = project / "target" / "evidence" / run_id
+    assert {path.name for path in bundle.iterdir()} == {
+        f"check-{ref}.csv" for ref in expected_written
+    }
+    expected_unavailable = []
+    counts = dict.fromkeys(("disabled", "skipped", "unavailable", "failed", "written"), 0)
+    for actual_contract, original_contract in zip(
+        snapshot["contract_results"], primary["contract_results"], strict=True
+    ):
+        for actual, original in zip(
+            actual_contract["check_results"], original_contract["check_results"], strict=True
+        ):
+            assert {k: v for k, v in actual.items() if k not in ("artifact_refs", "evidence")} == {
+                k: v for k, v in original.items() if k != "artifact_refs"
+            }
+            ref = actual["check_ref"]
+            detail = actual["evidence"]
+            if ref in expected_written:
+                assert detail["status"] == "written"
+                assert detail["coverage"] == records[ref].detail.coverage.value
+                assert detail["exported_records"] == len(records[ref].detail.units)
+                path = bundle / f"check-{ref}.csv"
+                assert path.stat().st_size == records[ref].encoded_bytes
+                with path.open(encoding="utf-8", newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                assert len(rows) == detail["exported_records"]
+                assert all(row["check_ref"] == str(ref) for row in rows)
+                assert actual["artifact_refs"] == [detail["artifact_ref"]]
+            else:
+                assert detail["artifact_ref"] is None
+                assert actual["artifact_refs"] == []
+                if actual["executed"] and actual["status"] == "fail":
+                    expected_unavailable.append(ref)
+                    assert detail["status"] == "unavailable"
+                    assert detail["coverage"] == "unknown"
+                    assert detail["exported_records"] is None
+                else:
+                    assert detail["status"] == "skipped"
+                    assert detail["coverage"] == "not_applicable"
+                    assert detail["exported_records"] == 0
+            counts[detail["status"]] += 1
+    assert snapshot["evidence"]["detail_status_counts"] == counts
+    diagnostics = snapshot["command"]["diagnostics"]
+    assert [item["code"] for item in diagnostics] == [
+        "RC_EVIDENCE_DETAIL_UNAVAILABLE" for _ in expected_unavailable
+    ]
+    assert [item["resource_name"] for item in diagnostics] == [
+        f"check-{ref}" for ref in expected_unavailable
+    ]
+    assert all(
+        item["severity"] == ("error" if requirement == "required" else "warning")
+        for item in diagnostics
+    )
+    expected_code = primary["invocation"]["exit_code"]
+    if expected_unavailable and requirement == "required" and expected_code == 1:
+        expected_code = 3
+    assert snapshot["command"]["exit_code"] == result.to_dict()["exit_code"] == expected_code
+    assert result.to_dict()["diagnostics"] == snapshot["diagnostics"] + diagnostics
+    assert len(snapshot["artifact_refs"]) == 2 + len(expected_written)
+    report = project / "reports" / "evidence" / run_id / "report.html"
+    assert report.is_file()
+    for surface in (json.dumps(snapshot), report.read_text(encoding="utf-8")):
+        for token in ("private-canary", "private-close-canary", "private-native-canary", str(project)):
+            assert token not in surface
+    assert not list((project / "target").rglob("*.tmp"))
+    assert not list((project / "reports").rglob("*.tmp"))
+
+
 @pytest.mark.parametrize("phase", ("cleanup_failure", "cancel_during_cleanup"))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_stop_cleanup_and_private_handoff(
-    project: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+    project: Path, monkeypatch: pytest.MonkeyPatch, phase: str, publication: str
 ) -> None:
     event = Event()
     close = binding._OwnedDuckDbSession.close
@@ -209,10 +323,16 @@ def test_stop_cleanup_and_private_handoff(
         return diagnostics
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "close", fault)
-    outcome = RunService(start_path=project)._execute_invocation(
-        cancel_event=event,
-        evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
-    )
+    before = (project / "warehouse.duckdb").read_bytes()
+    if publication == "private":
+        outcome = RunService(start_path=project)._execute_invocation(
+            cancel_event=event,
+            evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
+        )
+    else:
+        outcome, result = _execute_configured_evidence(
+            project, monkeypatch, publication, cancel_event=event
+        )
     assert outcome.evidence is not None
     assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
     assert outcome.run_result is not None
@@ -226,6 +346,9 @@ def test_stop_cleanup_and_private_handoff(
     else:
         assert tuple(record.check_ref for record in records) == (1, 3, 4, 5, 6, 7, 8, 9)
         assert closed == 9
+    if publication != "private":
+        _assert_lifecycle_publication(project, outcome, result, publication)
+    assert (project / "warehouse.duckdb").read_bytes() == before
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
@@ -272,7 +395,11 @@ def test_pending_capture_cannot_outlive_handoff(
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
-def test_cancel_before_retention_commit(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+def test_cancel_before_retention_commit(
+    project: Path, monkeypatch: pytest.MonkeyPatch, publication: str
+) -> None:
     event = Event()
     retain = handoff_module._retain_check_detail
     calls = 0
@@ -286,15 +413,24 @@ def test_cancel_before_retention_commit(project: Path, monkeypatch: pytest.Monke
         return record
 
     monkeypatch.setattr(handoff_module, "_retain_check_detail", cancel)
-    outcome = RunService(start_path=project)._execute_invocation(
-        cancel_event=event,
-        evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
-    )
+    before = (project / "warehouse.duckdb").read_bytes()
+    if publication == "private":
+        outcome = RunService(start_path=project)._execute_invocation(
+            cancel_event=event,
+            evidence_policy=_parse_evidence_policy({"failure-details": "optional"}),
+        )
+    else:
+        outcome, result = _execute_configured_evidence(
+            project, monkeypatch, publication, cancel_event=event
+        )
     assert outcome.stop_cause is not None
     assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
     assert outcome.evidence is not None
     assert tuple(record.check_ref for record in outcome.evidence.records) == (1,)
     assert calls == 2
+    if publication != "private":
+        _assert_lifecycle_publication(project, outcome, result, publication)
+    assert (project / "warehouse.duckdb").read_bytes() == before
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
@@ -562,8 +698,10 @@ def test_key_evidence_native_return_faults(
 
 @pytest.mark.parametrize("failure", ("native_close", "scratch"))
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_evidence_cleanup_uncertainty_isolates_database(
-    project: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    project: Path, monkeypatch: pytest.MonkeyPatch, failure: str, publication: str
 ) -> None:
     """Do not retain a failed release; retain earlier and independent failures."""
     database = project / "warehouse.duckdb"
@@ -631,16 +769,22 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         original_cleanup(scratch, native_closed=native_closed)
 
     config = project / "recon_project.yml"
-    config.write_text(
-        config.read_text(encoding="utf-8")
-        + "evidence: {report: optional, failure-details: optional}\n",
-        encoding="utf-8",
-    )
+    if publication == "private":
+        config.write_text(
+            config.read_text(encoding="utf-8")
+            + "evidence: {report: optional, failure-details: optional}\n",
+            encoding="utf-8",
+        )
     try:
         with monkeypatch.context() as patch:
             patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
             patch.setattr(_CheckScratch, "cleanup", cleanup)
-            outcome = RunService(start_path=project)._execute_invocation(publication_required=True)
+            if publication == "private":
+                outcome = RunService(start_path=project)._execute_invocation(
+                    publication_required=True
+                )
+            else:
+                outcome, result = _execute_configured_evidence(project, patch, publication)
         assert outcome.run_result is not None
         assert outcome.scope_facts.complete is True
         assert outcome.service_result.exit_category is ExitCategory.RUNTIME_ERROR
@@ -696,8 +840,11 @@ def test_evidence_cleanup_uncertainty_isolates_database(
         for token in ("private-canary", "private-close-canary", str(project)):
             assert token not in repr(envelope)
         assert all(path.read_bytes() == content for path, content in before.items())
-        assert not (project / "target" / "evidence").exists()
-        assert not (project / "reports").exists()
+        if publication == "private":
+            assert not (project / "target" / "evidence").exists()
+            assert not (project / "reports").exists()
+        else:
+            _assert_lifecycle_publication(project, outcome, result, publication)
     finally:
         # Dispose only test-owned retained resources, never change production release facts.
         if len(opened) >= 2 and failure == "native_close":
@@ -735,8 +882,10 @@ def test_evidence_cleanup_uncertainty_isolates_database(
     ),
 )
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("publication", ("private", "optional", "required"))
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 def test_active_evidence_call_and_grouped_faults(
-    project: Path, monkeypatch: pytest.MonkeyPatch, family: str, phase: str
+    project: Path, monkeypatch: pytest.MonkeyPatch, family: str, phase: str, publication: str
 ) -> None:
     """Exercise the real invocation, driver, interrupt observer and release owner."""
     if family == "grouped":
@@ -910,11 +1059,15 @@ def test_active_evidence_call_and_grouped_faults(
 
     monkeypatch.setattr(binding._OwnedDuckDbSession, "_verified_reader", select_reader)
     monkeypatch.setattr(_CheckEvidenceBudget, "settle_transport", observe_settlement)
-    outcome = service._execute_invocation(
-        evidence_policy=policy,
-        cancel_event=event,
-        timeout_seconds=1 if phase == "deadline_execute" else None,
-    )
+    timeout = 1 if phase == "deadline_execute" else None
+    if publication == "private":
+        outcome = service._execute_invocation(
+            evidence_policy=policy, cancel_event=event, timeout_seconds=timeout
+        )
+    else:
+        outcome, result = _execute_configured_evidence(
+            project, monkeypatch, publication, cancel_event=event, timeout_seconds=timeout
+        )
     assert selected is not None and selected_counts is not None
     expected_calls = int(phase != "cancel_before_metadata")
     assert calls.count("execute") == calls.count("execute_return") == expected_calls
@@ -996,8 +1149,11 @@ def test_active_evidence_call_and_grouped_faults(
     for token in ("private-native-canary", "private-canary"):
         assert token not in repr(snapshot) + repr(outcome.service_result)
     assert (project / "warehouse.duckdb").read_bytes() == before
-    assert not (project / "target" / "evidence").exists()
-    assert not (project / "reports").exists()
+    if publication == "private":
+        assert not (project / "target" / "evidence").exists()
+        assert not (project / "reports").exists()
+    else:
+        _assert_lifecycle_publication(project, outcome, result, publication)
 
 
 @pytest.mark.parametrize("mode", ("fixed_unknown", "reduced", "unknown_percentage", "zero", "view"))
