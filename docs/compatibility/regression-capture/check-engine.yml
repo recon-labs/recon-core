@@ -274,14 +274,15 @@ captures:
     current_tests:
       - tests/check_engine/test_aggregate_execution.py::test_aggregate_comparison_diagnostic_does_not_expose_private_values
       - tests/check_engine/test_aggregate_execution.py::test_aggregate_comparison_does_not_publish_numeric_evidence
+      - tests/services/test_evidence_acquisition.py::test_private_evidence_actual_cli_and_committed_v1_privacy
     carryover_gates:
       - gate: check_engine_semantics_carryover
         status: covered
         expected_suite: aggregate_result_privacy
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: source_target_privacy
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Actual CLI, JSON and HTML exclude raw numeric values and relation identifiers; only explicitly authorized failure-detail CSV contains retained numeric evidence.
     requirement_refs:
       - docs/compatibility/public-contract-inventory.md: Aggregate metric execution
       - docs/planning/milestone-7-4-prework.md: Acceptance And Conformance Matrix
@@ -407,9 +408,9 @@ captures:
         expected_suite: bounded_grouped_summary
         rationale: Current Core DuckDB tests pass; shared cross-adapter suite remains owned by adapter test kit and package split.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: bounded_grouped_summary
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Mapped native absence/null, incompatible type and high-cardinality cases also verify actual report-only publication, with no raw group keys or operands.
     requirement_refs:
       - docs/compatibility/public-contract-inventory.md: Aggregate metric execution
       - docs/planning/milestone-7-4-prework.md: Acceptance And Conformance Matrix
@@ -430,6 +431,7 @@ captures:
       - tests/services/test_run_service_bound_execution.py::test_preflight_never_opens_session
       - tests/services/test_run_service_bound_execution.py::test_native_failure_isolation_across_database_files
       - tests/services/test_run_service_bound_execution.py::test_primary_outcome_retained_on_cleanup_failure
+      - tests/services/test_evidence_acquisition.py::test_evidence_cleanup_uncertainty_isolates_database
     carryover_gates:
       - gate: check_engine_semantics_carryover
         status: covered
@@ -439,9 +441,9 @@ captures:
         expected_suite: project_binding
         rationale: Cross-adapter ownership and generalized lifecycle conformance remain future work.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: project_binding
-        rationale: Generated result and evidence privacy remain in their owning phases.
+        rationale: Actual optional and required evidence publication preserves earlier and independent results, discards unconfirmed cleanup evidence and suppresses private cleanup text and paths.
     requirement_refs:
       - docs/planning/milestone-8-1-1-prework.md: Acceptance matrix and planned test nodes
     notes: >
@@ -629,11 +631,12 @@ captures:
       - tests/check_engine/test_evidence_semantics.py::test_scalar_and_grouped_evidence_preserve_numeric_truth
       - tests/check_engine/test_evidence_semantics.py::test_grouped_native_float_threshold_and_policy_omissions
       - tests/check_engine/test_evidence_semantics.py::test_key_width_omission_does_not_establish_a_null_key
+      - tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison
     carryover_gates:
       - gate: check_engine_semantics_carryover
-        status: deferred
+        status: covered
         expected_suite: evidence_failure_units
-        rationale: Preserve comparison truth and validate actual same-lease candidates in A3 and A4.
+        rationale: The mapped semantic tests and actual nine-family public native conformance retain exact comparison results and failure-unit identity without post-seal reads or widened comparisons.
       - gate: diagnostics_privacy_carryover
         status: deferred
         expected_suite: private_evidence_privacy

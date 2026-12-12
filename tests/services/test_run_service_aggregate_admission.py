@@ -989,7 +989,9 @@ def test_native_grouped_service_rejects_incompatible_key_types(
 
 @pytest.mark.regression_capture("aggregate-native-service-group-presence")
 @pytest.mark.parametrize("public", (False, True), ids=("private", "report-only"))
-def test_native_grouped_service_high_cardinality_remains_private(tmp_path: Path, public: bool) -> None:
+def test_native_grouped_service_high_cardinality_remains_private(
+    tmp_path: Path, public: bool
+) -> None:
     source = (
         "select 'private-group-key-' || i::varchar as customer_id, "
         "1 as month, 123456789012345::bigint as revenue from range(10000) q(i)"
@@ -1122,7 +1124,12 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
     private_tokens = ("private-injected-value", "123456789012345")
     if failure is None:
         _assert_native_aggregate_result(
-            tmp_path, engine, CheckStatus.PASS, result, private_tokens=private_tokens, public=public
+            tmp_path,
+            engine,
+            CheckStatus.PASS,
+            result,
+            private_tokens=private_tokens,
+            public=public,
         )
     elif failure == "setup":
         assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
@@ -1131,7 +1138,12 @@ def test_native_aggregate_lifecycle_and_failure_privacy(
         assert session_trace.sessions == []
     else:
         _assert_native_aggregate_result(
-            tmp_path, engine, CheckStatus.ERROR, result, private_tokens=private_tokens, public=public
+            tmp_path,
+            engine,
+            CheckStatus.ERROR,
+            result,
+            private_tokens=private_tokens,
+            public=public,
         )
         expected = {
             "query": "RC_ADAPTER_QUERY_FAILED",

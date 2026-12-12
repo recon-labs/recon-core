@@ -103,6 +103,7 @@ def project(tmp_path: Path) -> Path:
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.parametrize("publication", ("private", "optional", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_cumulative_private_budget_and_no_extra_disabled_calls(
     project: Path, monkeypatch: pytest.MonkeyPatch, publication: str
 ) -> None:
@@ -775,6 +776,7 @@ def test_key_evidence_native_return_faults(
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.parametrize("publication", ("private", "optional", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("project-binding-check-local-cleanup")
 def test_evidence_cleanup_uncertainty_isolates_database(
     project: Path, monkeypatch: pytest.MonkeyPatch, failure: str, publication: str
 ) -> None:
@@ -959,6 +961,7 @@ def test_evidence_cleanup_uncertainty_isolates_database(
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.parametrize("publication", ("private", "optional", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("duckdb-private-bounded-aggregate-transport")
 def test_active_evidence_call_and_grouped_faults(
     project: Path, monkeypatch: pytest.MonkeyPatch, family: str, phase: str, publication: str
 ) -> None:
@@ -1555,6 +1558,7 @@ def _summary_csv_size(run_id: str, ordinal: int) -> int:
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.parametrize("publication", ("private", "optional", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 def test_cumulative_encoded_budget_at_actual_invocation_boundary(
     project: Path, monkeypatch: pytest.MonkeyPatch, shortfall: int, publication: str
 ) -> None:
@@ -1926,6 +1930,7 @@ def test_final_scope_or_result_identity_rejects_private_evidence(
 
 
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.regression_capture("local-evidence-report-structure")
 def test_passing_and_blocked_checks_do_not_consume_evidence(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2081,6 +2086,8 @@ def test_passing_and_blocked_checks_do_not_consume_evidence(
 @pytest.mark.regression_capture("invocation-owned-evidence-handoff")
 @pytest.mark.regression_capture("run-result-projection-privacy")
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("duckdb-private-typed-numeric-transport")
+@pytest.mark.regression_capture("aggregate-core-result-privacy")
 def test_private_evidence_actual_cli_and_committed_v1_privacy(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,

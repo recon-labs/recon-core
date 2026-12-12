@@ -166,6 +166,9 @@ def _stable_execution(execution, expected_calls):
         pytest.param("both", "optional", id="both-optional"),
     ),
 )
+@pytest.mark.regression_capture("duckdb-private-bounded-aggregate-transport")
+@pytest.mark.regression_capture("duckdb-private-typed-numeric-transport")
+@pytest.mark.regression_capture("private-failure-unit-semantics")
 def test_real_native_evidence_preserves_comparison(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family, failing, mode, requirement
 ):

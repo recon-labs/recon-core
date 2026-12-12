@@ -191,9 +191,9 @@ captures:
         expected_suite: adapter_runtime_diagnostics
         rationale: Current Core DuckDB tests pass; shared cross-adapter suite remains owned by adapter test kit and package split.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: runtime_adapter_diagnostics
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: The mapped metadata dependency and open-fault tests exercise private execution and actual required HTML/JSON publication, retaining safe diagnostic identity without connection data.
     requirement_refs:
       - docs/compatibility/public-contract-inventory.md: Adapter execution lifecycle and current check execution
       - docs/implementation/errors-and-diagnostics.md: Runtime diagnostics
@@ -239,6 +239,8 @@ captures:
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_rejects_invalid_requested_columns_before_query
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_preserves_complete_nine_field_envelope
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_does_not_normalize_non_numeric_nulls
+      - tests/services/test_evidence_acquisition.py::test_active_evidence_call_and_grouped_faults
+      - tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
@@ -248,9 +250,9 @@ captures:
         status: covered
         expected_suite: bounded_aggregate_transport
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: runtime_adapter_diagnostics
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Native grouped malformed summary, candidate and metadata faults preserve comparison truth and safe public output; actual public scalar/grouped comparison tests retain the bounded native trace.
     requirement_refs:
       - docs/compatibility/adapter-api.md: private aggregate runtime transport
       - docs/planning/milestone-7-4-prework.md: Private typed transport and metadata
@@ -271,6 +273,8 @@ captures:
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_real_driver_arbitrary_integer_availability
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_preserves_native_nonfinite_values_for_core
       - tests/adapters/test_duckdb_aggregate_transport.py::test_private_transport_rejects_conflicting_mixed_metadata
+      - tests/services/test_evidence_acquisition.py::test_private_evidence_actual_cli_and_committed_v1_privacy
+      - tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
@@ -280,9 +284,9 @@ captures:
         status: covered
         expected_suite: numeric_domain_transport
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: runtime_adapter_diagnostics
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Native numeric transport tests and actual committed public privacy checks preserve typed numeric values only in authorized CSV; native faults and structural surfaces exclude raw values.
     requirement_refs:
       - docs/compatibility/adapter-api.md: private aggregate runtime transport
       - docs/planning/milestone-7-4-prework.md: Private typed transport and metadata
@@ -389,9 +393,9 @@ captures:
         expected_suite: aggregate_runtime_lifecycle
         rationale: Current Core DuckDB tests pass; shared cross-adapter suite remains owned by adapter test kit and package split.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: aggregate_runtime_lifecycle
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Mapped scalar/grouped lifecycle tests include actual report-only publication for setup, query, result-shape, connect and close failures, preserving exit and diagnostic identity without private fields.
     requirement_refs:
       - docs/compatibility/public-contract-inventory.md: Aggregate metric execution
       - docs/planning/milestone-7-4-prework.md: Acceptance And Conformance Matrix
