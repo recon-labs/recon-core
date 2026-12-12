@@ -3747,3 +3747,96 @@ build-order status are documentation-only successors to the tested revision;
 verify final integration tree and required CI before merging. No feature/main
 integration, PR, tag or release claimed. M9.5 remains the mandatory next
 preflight after M9 integration; existing future obligations remain unchanged.
+
+## Reopened cumulative M9 review-fix exit - 2026-12-12
+
+This superseding review checkpoint covers the cumulative M9.1/M9.2 feature
+against main `334f00f3c4d4db4f5d8251918d0a0b503e43c138`, beginning with
+integrated feature `3e5c62c9e4fc630b1ecc3cac5b8b1a22e7cd5a4a`. The
+maintainer requested additional branch-wide review before PR. The previous
+acceptance remains historical evidence, not proof of this correction.
+
+### Findings and resolution
+
+- P2: the shared retained-detail validator admitted contradictory scalar
+  cardinality and truncated coverage despite matching encoded byte counts.
+  Seven test-first cases reproduced actual RED in
+  [48998728360](https://github.com/recon-labs/recon-core/actions/runs/48998728360).
+  The existing retention owner now rejects these shapes. No additional
+  comparison query, policy, writer, permission or public API is introduced.
+  The corrected candidate then exposed two older synthetic projection
+  fixtures that forged scalar coverage. The existing coverage assertions
+  now use genuine multi-unit key failure records; two new negative receipt
+  variants reject forged scalar coverage. All original valid coverage and
+  primary outcome assertions remain. Test formatting was also corrected.
+- P3: stale feature integration status and stale local evidence, writer,
+  diagnostic and sink-mode descriptions corrected in five current Markdown
+  documents, without changing future-gate obligations.
+
+The exact runtime, test and capture candidate
+`e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f` (tree
+`3ea164ebcebbab1652c92fbc882bb02a5524fd0a`) passed all 20 jobs:
+[standard 10/10](https://github.com/recon-labs/recon-core/actions/runs/49001392729),
+[native 9/9](https://github.com/recon-labs/recon-core/actions/runs/49001392714),
+[extended 1/1](https://github.com/recon-labs/recon-core/actions/runs/49001392720).
+Each lane explicitly verified the tested checkout. General Python lanes:
+2857 passed each, 1042 optional-native skips, 11 warnings. Required native
+semantic lanes: 3053 passed each, 24 skips, 12 warnings. Native base suites
+per OS: Linux 2967/24 platform skips, macOS 2968/26, Windows 2981/10,
+plus 76 older-pin or 86 current/rolling numeric cases. Existing older-pin
+10 numeric deselections and dependency warnings retained; no unhandled
+subprocess decoding warning observed in the native/semantic logs.
+Targeted 29 passed; cumulative evidence/artifact/service/CLI 1888 passed,
+1 skip, 12 warnings. Ruff format (390 files), lint, mypy (132 source files),
+capture metadata, 73 capture tests, advisory against origin/main with
+no missing decisions, all-file pre-commit and clean worktree passed.
+
+### Final cumulative review and local-success blindness second pass
+
+Active objective: correct failure-unit truth without narrowing supported
+comparison or evidence behavior. The cumulative review across the reopened
+iterations inventoried all 104 original changed paths, examined affected
+execution, admission, capture, retention, projection, writer and diagnostic
+owners and relevant unchanged collaborators, reviewed acceptance dimensions,
+test assertions and fixtures, and compared all 12 modified existing test
+files against main. No existing test function removed; the only removed
+assertion lines in that comparison were historical v1 version checks replaced
+by v2 assertions. These checks supplement actual CI and prior milestone
+conformance, not an exhaustive independent line-by-line audit.
+
+The final second pass inspected the exact correction and its callers:
+one existing pure validator shared by retention and CSV preflight; no new
+imports, execution or infrastructure coupling, policy duplication, hidden
+fallback or changed public result shape; malformed handoff is unavailable,
+not a rewritten primary comparison. Confirmed valid scalar, multi-unit key,
+budget and omitted-total siblings, late malformed batch rejection, receipt
+and command behavior, and the original native controls. Rechecked the
+approved responsibility map, A01-A12/B01-B22 conformance and prior browser
+proof; renderer, design and permission behavior unchanged. Compared all
+six capture ledgers: 79/506/134 -> 81/681/136, no lost IDs, references or
+assignments, no covered gate weakened. The 22 M9.2 obligations remain
+21 covered and one intentionally deferred to state/external sinks.
+Permanent workflow selections preserve existing lanes and numeric split.
+No changelog expansion required for defensive correction within unreleased
+feature. Design integrity: local-fix. Regression capture: existing rows
+extended by two references.
+
+The documentation successor d223087f20ae3e74442721e08be6677aa27196ba differs
+from the exact fully tested revision only in four Markdown files. Recursive
+tree comparison and readback confirm identical source/test/capture/workflow
+blobs; all four docs preserve link destinations, valid line endings and
+future scope. No new runtime proof inferred from these docs edits. This exit
+record and build-order clarification are also documentation-only. Verify
+final exact PR revision with permanent CI before merge. Original report
+browser/scale proof remains applicable because renderer and layout unchanged;
+physical print pagination was not verified. Local checkout unavailable;
+approved remote fallback used. No claim that every possible defect is absent.
+
+Split Decision: Follow Existing Split. Anti-pattern check: no further
+actionable finding in the cumulative reviewed scope after correction.
+Review-fix: reopened cumulative review and explicit second pass completed
+within documented scope, with actual RED/GREEN evidence; implementation
+correction accepted on the isolated review branch, not yet integrated.
+Final PR review, exact integration CI and main merge approval remain
+separate. No new product/security/permission decision, PR, merge, tag or
+release. M9.5 remains mandatory after M9 main integration.

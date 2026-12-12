@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - audit/m9-final-review-proof-20261212
+      - main
 
 permissions:
   contents: read
@@ -25,13 +25,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -60,16 +53,9 @@ jobs:
         run: |
           pytest -v -rs
 
-      - name: Final capture metadata and branch-wide advisory
-        run: |
-          python scripts/check_regression_capture.py
-          python -m pytest -q tests/scripts -k regression_capture
-          python scripts/check_regression_capture_decisions.py --base-ref origin/main
-
       - name: Pre-commit
         run: |
           pre-commit run --all-files
-          test -z "$(git status --porcelain)"
 
   duckdb-semantics:
     name: DuckDB Semantics
@@ -86,13 +72,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -131,13 +110,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5

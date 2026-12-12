@@ -208,12 +208,13 @@ This keeps terminal formatting out of business logic.
 
 Service diagnostics should carry the same structured fields that artifacts and
 reports need. CLI renderers may choose concise formatting, but failed commands
-must print each diagnostic code and message. Future run, evidence, debug, and
-profile-validation commands should follow the same rule and preserve path,
-resource context, and hint when available.
+must print each diagnostic code and message. Current run and local evidence
+outputs follow the same rule, preserving only verified safe resource context
+and hints. Future debug and profile-validation commands must preserve this
+rule within their own diagnostic privacy contract.
 
 Services must return safe public diagnostic messages because CLI renderers,
-artifacts, logs, and future reports may all consume the same diagnostics. Raw
+artifacts, logs, and reports may all consume the same diagnostics. Raw
 YAML parser errors, adapter exceptions, database errors, rendered profile
 values, source/target query text, relation names, row values, and credentials
 should be summarized before they leave the service boundary.

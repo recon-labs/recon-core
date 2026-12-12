@@ -132,7 +132,9 @@ StateWriter
 
 `ManifestWriter`, `CompiledContractWriter`, `CompiledCheckWriter`,
 `CompiledSqlWriter`, and the dedicated private run-result writer boundary are
-implemented. Failure-detail, report, and state writers are future work.
+implemented. Local failure-detail CSV and offline HTML report publication use
+the existing artifact lifecycle owner and private format-specific renderers.
+State writers remain future work.
 
 Production result/evidence sink writers are also future work. They must not be
 added as hidden side effects of run-result or evidence writers. Table-backed
@@ -145,9 +147,9 @@ paths. A writer or service must not leave stale, partial, or orphaned generated
 artifacts after a failed write in a way that downstream automation could read
 as current evidence. Writers that publish per-item files must validate both the
 payload shape and the full output path set before creating directories or files.
-Future writers for evidence, failure details, reports, state, docs output, and
-selector-scoped artifacts must define that lifecycle before the artifact becomes
-a compatibility surface.
+Local evidence writers implement that lifecycle under ADR 0029. Future advanced
+evidence, state, docs output, and selector-scoped writers must define their own
+lifecycle before the artifact becomes a compatibility surface.
 
 Future sink writers must define equivalent publish ordering and failure
 semantics for non-file destinations. A failed required sink write must not make
