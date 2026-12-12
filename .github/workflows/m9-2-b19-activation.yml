@@ -68,3 +68,156 @@ jobs:
           python scripts/check_regression_capture.py
           pytest -q tests/scripts -k regression_capture
           python scripts/check_regression_capture_decisions.py --base-ref 53c14bb0bcd2bbb467ce5666f4dab693a97e22c2
+
+  browser-scale:
+    name: B22 actual browser and scale proof
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      RECON_REQUIRE_DUCKDB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test-only browser tooling
+        run: |
+          python -m pip install -e ".[dev,duckdb]" playwright
+          python -m playwright install --with-deps chromium
+      - name: Produce actual published mixed native reports
+        run: |
+          pytest -q tests/services/test_evidence_acquisition.py::test_passing_and_blocked_checks_do_not_consume_evidence --basetemp "$RUNNER_TEMP/recon-browser-fixtures"
+      - name: Browser and bounded synthetic scale
+        run: |
+          python - <<'PY'
+          import json, os, platform
+          from dataclasses import replace
+          from pathlib import Path
+          from time import perf_counter
+          from urllib.parse import unquote, urlparse
+          from playwright.sync_api import sync_playwright
+          from recon_core.config._evidence_policy import _parse_evidence_policy
+          from recon_core.evidence._html_report import _report_byte_allowance, _report_fragments
+          from tests.evidence.test_html_report import _large_report_view, _render
+          from tests.services.test_run_result_projection import _outcome
+          
+          root = Path(os.environ["RUNNER_TEMP"])
+          out = root / "recon-browser-proof"
+          out.mkdir()
+          reports = sorted((root / "recon-browser-fixtures").rglob("report.html"))
+          assert len(reports) == 2, reports
+          for report in reports:
+              assert "BLOCKED" in report.read_text(encoding="utf-8")
+              assert "private-canary" not in report.read_text(encoding="utf-8")
+              assert (report.parents[3] / "target" / "evidence" / report.parent.name / "check-3.csv").is_file()
+          snapshot = json.loads((reports[0].parents[3] / "target" / "run_results.json").read_bytes())
+          assert snapshot["artifact_version"] == 2 and snapshot["evidence"]["report_status"] == "written"
+          assert snapshot["invocation_id"] in [p.parent.name for p in reports]
+          assert snapshot["invocation"]["exit_code"] == 1 and snapshot["command"]["exit_code"] == 3
+          for name, empty in (("empty", True), ("unknown", False)):
+              outcome = replace(_outcome(None, None, known_empty=empty),
+                  evidence_policy=_parse_evidence_policy({"report": "optional"}))
+              html, _ = _render(outcome, {})
+              (out / f"{name}.html").write_text(html, encoding="utf-8")
+          for count in (1, 64, 256, 1024):
+              start = perf_counter()
+              view = _large_report_view(count)
+              bound = _report_byte_allowance(view)
+              total = maximum = fragments = 0
+              with (out / f"scale-{count}.html").open("wb") as stream:
+                  for fragment in _report_fragments(view):
+                      total += len(fragment)
+                      maximum = max(maximum, len(fragment))
+                      fragments += 1
+                      stream.write(fragment)
+              assert 0 < maximum < total <= bound
+              print("SCALE", json.dumps(dict(checks=count, bytes=total, bound=bound,
+                  max_fragment=maximum, fragments=fragments, seconds=round(perf_counter()-start, 3))))
+          def lum(color):
+              if len(color) == 4:
+                  color = "#" + "".join(c*2 for c in color[1:])
+              values = [int(color[i:i+2],16)/255 for i in (1,3,5)]
+              return sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4)
+                  for v,w in zip(values,(.2126,.7152,.0722)))
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              print("BROWSER", browser.version, platform.platform())
+              for width,height in ((1280,960),(390,844)):
+                  context = browser.new_context(viewport={"width":width,"height":height}, offline=True)
+                  page = context.new_page()
+                  requests=[]
+                  page.on("request",lambda req: requests.append(req.url) if req.url.startswith(("http:","https:")) else None)
+                  cases=[(f"live-{i}",path) for i,path in enumerate(reports)]+[
+                      ("empty",out/"empty.html"),("unknown",out/"unknown.html"),("long-many",out/"scale-256.html")]
+                  for name,path in cases:
+                      page.goto(path.as_uri())
+                      assert page.locator("main").count()==1
+                      assert page.locator("section").evaluate_all("(els)=>els.map(e=>e.id)")==[
+                          "overview","attention","checks","evidence","scope"]
+                      assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                      assert page.locator("script,iframe,object,embed,link[rel=stylesheet]").count()==0
+                      page.screenshot(path=str(out/f"{name}-{width}-overview.png"))
+                      if name.startswith("live"):
+                          assert "BLOCKED" in page.locator("body").inner_text()
+                          links=page.locator('a[href$=".csv"]')
+                          assert links.count()>=1
+                          for link in links.all():
+                              target=Path(unquote(urlparse(link.evaluate("(e)=>e.href")).path))
+                              assert target.is_file() and target.name=="check-3.csv" and target.parent.name==path.parent.name
+                          for section in ("attention","evidence"):
+                              page.locator("#"+section).scroll_into_view_if_needed()
+                              page.screenshot(path=str(out/f"{name}-{width}-{section}.png"))
+                          detail=page.locator("details").first
+                          summary=detail.locator("summary")
+                          summary.focus()
+                          before=detail.evaluate("(e)=>e.open")
+                          page.keyboard.press("Enter")
+                          assert detail.evaluate("(e)=>e.open")!=before
+                          assert summary.evaluate("(e)=>getComputedStyle(e).outlineStyle")!="none"
+                          if not detail.evaluate("(e)=>e.open"):
+                              page.keyboard.press("Enter")
+                          detail.scroll_into_view_if_needed()
+                          page.screenshot(path=str(out/f"{name}-{width}-detail.png"))
+                          colors=page.evaluate("""() => {
+                            const s=getComputedStyle(document.documentElement);
+                            return Object.fromEntries(['ink','muted','pass','fail','warn','link','paper','bg']
+                              .map(k=>[k,s.getPropertyValue('--'+k).trim()]));
+                          }""")
+                          ratios=[]
+                          for k in ("ink","muted","pass","fail","warn","link"):
+                              for bg in ("paper","bg"):
+                                  a,b=sorted((lum(colors[k]),lum(colors[bg])))
+                                  ratios.append((b+.05)/(a+.05))
+                          assert min(ratios)>=4.5
+                          print("CONTRAST",width,min(ratios))
+                          page.emulate_media(media="print")
+                          page.evaluate("window.scrollTo(0,0)")
+                          page.screenshot(path=str(out/f"{name}-{width}-print.png"))
+                          page.emulate_media(media="screen")
+                      elif name=="long-many":
+                          assert page.locator("details").count()==256
+                          page.locator("details").last.scroll_into_view_if_needed()
+                          page.screenshot(path=str(out/f"{name}-{width}-last.png"))
+                  assert not requests,requests
+                  print("VIEWPORT",width,"five cases passed; zero external requests")
+                  context.close()
+              browser.close()
+          print("BROWSER_AND_SCALE_GREEN")
+          PY
+      - name: Existing scale and structural regressions
+        run: |
+          pytest -q tests/evidence/test_html_report.py tests/services/test_evidence_acquisition.py -k 'test_report or test_cumulative_encoded_budget_at_actual_invocation_boundary or test_evidence_actual_managed_memory_pressure'
+      - name: Branch-wide capture advisory and pre-commit
+        run: |
+          python scripts/check_regression_capture_decisions.py --base-ref origin/main
+          pre-commit run --all-files
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: b22-browser-proof
+          path: ${{ runner.temp }}/recon-browser-proof/*.png
+          if-no-files-found: warn
+          retention-days: 7
