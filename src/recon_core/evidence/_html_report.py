@@ -245,6 +245,10 @@ padding:14px}
 .metrics{
 grid-template-columns:repeat(2,minmax(0,1fr));
 row-gap:12px}
+.metric{
+padding-inline:8px}
+.metric strong{
+font-size:clamp(18px,6vw,26px)}
 .metric:nth-child(3){
 border:0;
 padding-left:0}

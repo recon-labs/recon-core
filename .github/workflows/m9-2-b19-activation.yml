@@ -103,7 +103,7 @@ jobs:
           from recon_core.evidence._html_report import _report_byte_allowance, _report_fragments
           from tests.evidence.test_html_report import _large_report_view, _render
           from tests.services.test_run_result_projection import _outcome
-          
+
           root = Path(os.environ["RUNNER_TEMP"])
           out = root / "recon-browser-proof"
           out.mkdir()
@@ -159,6 +159,14 @@ jobs:
                           "overview","attention","checks","evidence","scope"]
                       assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                       assert page.locator("script,iframe,object,embed,link[rel=stylesheet]").count()==0
+              if name=="unknown":
+                  assert page.locator(".metric strong").count()==4
+                  for metric in page.locator(".metric strong").all():
+                      assert metric.inner_text()=="Unknown"
+                      assert metric.evaluate("""e => {
+                          const r=document.createRange(); r.selectNodeContents(e);
+                          return r.getClientRects().length===1 && r.getBoundingClientRect().width<=e.clientWidth;
+                      }"""), "Unknown count wraps or exceeds metric width"
                       page.screenshot(path=str(out/f"{name}-{width}-overview.png"))
                       if name.startswith("live"):
                           assert "BLOCKED" in page.locator("body").inner_text()
@@ -170,7 +178,7 @@ jobs:
                           for section in ("attention","evidence"):
                               page.locator("#"+section).scroll_into_view_if_needed()
                               page.screenshot(path=str(out/f"{name}-{width}-{section}.png"))
-                          detail=page.locator("details").first
+                          detail=page.locator("#check-3")
                           summary=detail.locator("summary")
                           summary.focus()
                           before=detail.evaluate("(e)=>e.open")
