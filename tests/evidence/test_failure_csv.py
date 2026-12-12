@@ -284,17 +284,21 @@ def test_csv_rejects_malformed_detail_before_layout(monkeypatch: pytest.MonkeyPa
         ),
     ],
 )
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
 def test_csv_rejects_contradictory_failure_units(
+    boundary: str,
     kind: str,
     arity: int,
     units: tuple[_SummaryUnit | _KeyUnit, ...],
     total: int,
     coverage: _EvidenceCoverage,
 ) -> None:
-    with pytest.raises(_InvalidFailureEvidenceError):
-        _retain(kind, arity, units, total=total, coverage=coverage)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, arity, units, total=total, coverage=coverage)
+        return
 
-    # The forged late record has exactly the right serialized byte count,
+    # The forged record has exactly the right serialized byte count,
     # so a byte-count check alone cannot prove the failure-unit semantics.
     valid = _retain(kind, arity, units[:1])
     sealed = _SealedEvidence(_RUN, _POLICY, (valid,))
