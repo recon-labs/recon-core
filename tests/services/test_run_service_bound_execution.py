@@ -1349,9 +1349,7 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
         prior_report = tmp_path / "reports" / "evidence" / previous["invocation_id"] / "report.html"
         assert prior_report.is_file()
         config.write_text(original + "evidence: {mode: terminal_only}\n", encoding="utf-8")
-        previous_files = {
-            path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
-        }
+        previous_files = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
         invoke = RunService._execute_invocation
         outcomes = []
 
