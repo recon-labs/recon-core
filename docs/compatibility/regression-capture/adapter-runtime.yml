@@ -972,15 +972,17 @@ captures:
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_native_type_description_is_rejected_before_fetch
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_evidence_respects_owned_admission_and_controls
       - tests/adapters/test_duckdb_evidence_acquisition.py::test_pinned_native_evidence_conformance
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_acquisition.py::test_active_evidence_call_and_grouped_faults
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
         expected_suite: owned_evidence_acquisition
         rationale: Preserve same-lease typed bounded key transport; grouped transport and actual invocation handoff remain required.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: private_evidence_privacy
-        rationale: Preserve pretransport suppression and bounded shape checks through final retained and published evidence.
+        rationale: Bounded native key transport and actual per-class committed CSV prove withheld keys remain omitted; malformed/stop transport and actual CLI publication preserve primary truth and private output boundaries.
     requirement_refs:
       - docs/planning/milestone-9-1-prework.md: A03 and A06-A10, A12
     notes: >
@@ -1006,15 +1008,17 @@ captures:
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_description_reservation_preserves_exact_transport_boundary
       - tests/adapters/test_duckdb_grouped_evidence.py::test_pinned_grouped_evidence_against_independent_truth
       - tests/adapters/test_duckdb_grouped_evidence.py::test_grouped_malformed_transport_distinguishes_summary_and_detail
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_acquisition.py::test_active_evidence_call_and_grouped_faults
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
         expected_suite: owned_evidence_acquisition
         rationale: Preserve ordered guards, exact numeric domain and same-evaluation summary and candidates through integration.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: private_evidence_privacy
-        rationale: Preserve pretransport omissions and discard comparison-only operands before authorized retention.
+        rationale: Single native classification and bounded grouped transport are preserved; actual per-class CSV distinguishes keys, operands and differences and discards unauthorized comparison-only values before export.
     requirement_refs:
       - docs/planning/milestone-9-1-prework.md: A05-A10, A12
     notes: >
@@ -1040,15 +1044,17 @@ captures:
       - tests/adapters/test_duckdb_evidence_evaluator.py::test_grouped_invalid_native_number_has_no_private_evidence
       - tests/adapters/test_duckdb_evidence_evaluator.py::test_passing_evaluators_do_not_retain_failure_units
       - tests/adapters/test_duckdb_evidence_evaluator.py::test_native_evidence_refuses_mismatched_policy_budget
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_acquisition.py::test_private_evidence_actual_cli_and_committed_v1_privacy
     carryover_gates:
       - gate: adapter_testkit_regression_carryover
         status: deferred
         expected_suite: owned_evidence_acquisition
         rationale: Preserve opt-in acquisition and original primary execution through invocation handoff.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: private_evidence_privacy
-        rationale: Keep private evidence and comparison-only values outside public results.
+        rationale: Actual nine-family sealed acquisition and published restricted CSV preserve primary comparisons; JSON, HTML and CLI omit private values, with disabled policy retaining no extra reads.
     requirement_refs:
       - docs/planning/milestone-9-1-prework.md: A03-A10
     notes: >

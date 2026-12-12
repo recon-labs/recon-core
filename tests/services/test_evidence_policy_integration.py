@@ -102,6 +102,7 @@ def test_public_evidence_policy_and_preflight(
 @pytest.mark.parametrize("early_stop", [False, True])
 @pytest.mark.parametrize("evidence_enabled", (False, True), ids=("original", "required"))
 @pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.regression_capture("private-evidence-policy-and-encoding")
 def test_untrusted_configuration_preserves_existing_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, early_stop: bool, evidence_enabled: bool
 ) -> None:

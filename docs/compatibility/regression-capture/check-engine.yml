@@ -632,15 +632,16 @@ captures:
       - tests/check_engine/test_evidence_semantics.py::test_grouped_native_float_threshold_and_policy_omissions
       - tests/check_engine/test_evidence_semantics.py::test_key_width_omission_does_not_establish_a_null_key
       - tests/services/test_run_evidence.py::test_real_native_evidence_preserves_comparison
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
     carryover_gates:
       - gate: check_engine_semantics_carryover
         status: covered
         expected_suite: evidence_failure_units
         rationale: The mapped semantic tests and actual nine-family public native conformance retain exact comparison results and failure-unit identity without post-seal reads or widened comparisons.
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: private_evidence_privacy
-        rationale: Private owner facts are filtered by policy; actual retained and public output privacy remain required.
+        rationale: Actual nine-family conformance and per-class committed CSV preserve authoritative failure units and policy omissions; structural outputs never expose private comparison operands.
     requirement_refs:
       - docs/planning/milestone-9-1-prework.md: A03-A05
     notes: >
@@ -680,9 +681,9 @@ captures:
       - tests/services/test_evidence_acquisition.py::test_configured_native_evidence_modes
     carryover_gates:
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: private_evidence_privacy
-        rationale: Preserve bounded authorized evidence and unchanged public surfaces through publication.
+        rationale: Mapped actual restricted CSV, CLI, cleanup and stop cases prove sealed bounded authorization, exact receipts, safe diagnostics and unchanged primary outcomes through publication.
     requirement_refs:
       - docs/planning/milestone-9-1-prework.md: A08-A11
     notes: >

@@ -15,9 +15,9 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
     carryover_gates:
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: diagnostic_sanitization
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Mapped parser/config/profile tests and actual public run cases prove safe summaries; invalid project configuration preserves prior output, while trusted project with malformed profile publishes only safe JSON and HTML.
     requirement_refs:
       - docs/implementation/errors-and-diagnostics.md: Low-level exception diagnostic sanitization
       - docs/compatibility/public-contract-inventory.md: Low-level exception diagnostic sanitization
@@ -39,9 +39,9 @@ captures:
       - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
     carryover_gates:
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: diagnostic_sanitization
-        rationale: Current in-memory and CLI privacy is proven; generated result and later diagnostic surfaces remain runner/results and evidence work.
+        rationale: Mapped invalid, duplicate and unsupported-key YAML tests and real profile failure publication protect credentials, authored identifiers and source/target text in service, CLI, JSON and HTML.
     requirement_refs:
       - docs/implementation/errors-and-diagnostics.md: Parse diagnostics
       - docs/implementation/errors-and-diagnostics.md: Configuration diagnostics
@@ -102,11 +102,12 @@ captures:
       - tests/profiles/test_loader.py::test_selected_target_resolves_scoped_resource_policy_precedence
       - tests/services/test_run_result_diagnostics.py::test_invalid_project_yaml_and_resource_policy_never_publish
       - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
+      - tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission
     carryover_gates:
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: resource_policy_diagnostics
-        rationale: Full runtime and terminal resource diagnostics remain required in the owning implementation and publication phases.
+        rationale: Mapped invalid project/profile operational policy tests verify safe public diagnostics and prior output preservation; native resource admission cases prove bounded control/readback, safe published owner facts and unchanged primary outcomes.
       - gate: parser_compiler_contract_carryover
         status: deferred
         expected_suite: resource_policy_configuration
@@ -224,11 +225,13 @@ captures:
       - tests/evidence/test_evidence_encoding.py::test_tagged_text_round_trips_without_formula_leading_cells
       - tests/evidence/test_evidence_encoding.py::test_unsupported_object_does_not_invoke_value_repr
       - tests/evidence/test_evidence_encoding.py::test_csv_row_accepts_only_preencoded_canonical_fields
+      - tests/services/test_evidence_acquisition.py::test_independent_data_class_authorization_in_sealed_evidence
+      - tests/services/test_evidence_policy_integration.py::test_untrusted_configuration_preserves_existing_outputs
     carryover_gates:
       - gate: diagnostics_privacy_carryover
-        status: deferred
+        status: covered
         expected_suite: evidence_policy_and_encoding
-        rationale: Preserve private field and policy tests; actual acquisition and public writer/diagnostic privacy remain required in M9.1 and M9.2.
+        rationale: Mapped strict config and canonical encoding tests plus actual per-class CSV, invalid configuration and live CLI cases verify policy omissions, safe warnings, no unauthorized output, and unchanged primary outcomes.
       - gate: parser_compiler_contract_carryover
         status: covered
         expected_suite: evidence_policy_configuration
