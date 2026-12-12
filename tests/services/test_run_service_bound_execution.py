@@ -1283,8 +1283,10 @@ def test_native_invocation_control_preserves_completed_checks(
 @pytest.mark.parametrize(
     "phase", ["setup", "before_fetch", "after_fetch", "deadline_after_fetch", "cleanup_error"]
 )
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("terminal_only", (False, True), ids=("private", "terminal"))
 def test_native_stop_at_check_boundaries_preserves_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, terminal_only: bool
 ) -> None:
     database = tmp_path / "warehouse.duckdb"
     duckdb = _duckdb_module()
@@ -1337,14 +1339,39 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
         return diagnostics + (cleanup_error,) if phase == "cleanup_error" else diagnostics
 
     before = database.read_bytes()
+    service = RunService(start_path=tmp_path)
+    if terminal_only:
+        config = tmp_path / "recon_project.yml"
+        original = config.read_text(encoding="utf-8")
+        config.write_text(original + "evidence: {report: required}\n", encoding="utf-8")
+        assert service.execute().exit_category is ExitCategory.SUCCESS
+        previous = json.loads((tmp_path / "target" / "run_results.json").read_bytes())
+        prior_report = tmp_path / "reports" / "evidence" / previous["invocation_id"] / "report.html"
+        assert prior_report.is_file()
+        config.write_text(original + "evidence: {mode: terminal_only}\n", encoding="utf-8")
+        previous_files = {
+            path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
+        }
+        invoke = RunService._execute_invocation
+        outcomes = []
+
+        def observe(service, **kwargs):
+            outcome = invoke(service, **kwargs)
+            outcomes.append(outcome)
+            return outcome
+
     with monkeypatch.context() as patch:
         patch.setattr(run_service_module, "monotonic_ns", lambda: now)
         patch.setattr(binding._OwnedDuckDbSession, "open", open_session)
         patch.setattr(binding._OwnedDuckDbSession, "close", close)
         patch.setattr(binding._ControlledReadCursor, "fetchmany", fetch)
-        outcome = RunService(start_path=tmp_path)._execute_invocation(
-            timeout_seconds=1, cancel_event=event
-        )
+        if terminal_only:
+            patch.setattr(RunService, "_execute_invocation", observe)
+            terminal = service.execute(timeout_seconds=1, cancel_event=event)
+            assert len(outcomes) == 1
+            outcome = outcomes[0]
+        else:
+            outcome = service._execute_invocation(timeout_seconds=1, cancel_event=event)
     assert len(opened) == 1 and closed == [True]
     assert outcome.run_result is not None
     first, second = outcome.run_result.contract_results[0].check_results
@@ -1365,6 +1392,19 @@ def test_native_stop_at_check_boundaries_preserves_cleanup(
     if phase == "cleanup_error":
         assert cleanup_error.code in {d.code for d in first.diagnostics}
     assert database.read_bytes() == before
+    if terminal_only:
+        assert terminal.exit_category is ExitCategory.RUNTIME_ERROR
+        assert terminal.diagnostics == outcome.service_result.diagnostics
+        assert terminal.message is not None
+        assert "planned: 2; finalized: 2; executed: 0" in terminal.message
+        assert "attempted: 1" in terminal.message
+        assert "error=1" in terminal.message and "not_executable=1" in terminal.message
+        assert "pass=0" in terminal.message and "fail=0" in terminal.message
+        assert "Run result not written" in terminal.message
+        assert outcome.result_destination is None and outcome.evidence is None
+        assert {
+            path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
+        } == previous_files
     assert RunService(start_path=tmp_path).execute().exit_category is ExitCategory.SUCCESS
 
 

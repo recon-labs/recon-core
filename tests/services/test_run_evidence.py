@@ -889,3 +889,78 @@ def test_stop_resource_and_terminal_only_truth(tmp_path, monkeypatch, family, fa
     assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
     assert report.is_file() and csv_path.is_file() is failing
     assert database.read_bytes() == before[database]
+
+
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
+@pytest.mark.parametrize("scenario", ("empty", "missing", "profile", "preset_stop"))
+def test_terminal_only_early_scope_preserves_previous_artifacts(tmp_path, monkeypatch, scenario):
+    root = tmp_path.resolve()
+    database = _native_project(root, "row_count_diff", True)
+    config = root / "recon_project.yml"
+    original = config.read_text(encoding="utf-8")
+    config.write_text(
+        original + "evidence: {report: required, failure-details: required}\n",
+        encoding="utf-8",
+    )
+    service = RunService(start_path=root)
+    assert service.execute().exit_category is ExitCategory.CHECK_FAILURE
+    previous = _read_snapshot(root)
+    run_id = previous["invocation_id"]
+    prior_report = root / "reports" / "evidence" / run_id / "report.html"
+    prior_csv = root / "target" / "evidence" / run_id / "check-1.csv"
+    assert prior_report.is_file() and prior_csv.is_file()
+    event = Event()
+    if scenario == "empty":
+        write_compiled_checks(root, checks=[])
+    elif scenario == "missing":
+        (root / "target" / "compiled_checks" / "customer_revenue.yml").unlink()
+    elif scenario == "profile":
+        assert "profile: local" in original
+        original = original.replace("profile: local", "profile: missing")
+    else:
+        event.set()
+    config.write_text(original + "evidence: {mode: terminal_only}\n", encoding="utf-8")
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Early terminal-only failure must not open a native session or publish")
+
+    monkeypatch.setattr(binding._OwnedDuckDbSession, "open", forbidden)
+    monkeypatch.setattr(run_module, "_prepare_local_evidence_destination", forbidden)
+    monkeypatch.setattr(publication, "_publish_local_evidence", forbidden)
+    monkeypatch.setattr(publication, "_publish_v2_result", forbidden)
+    outcomes = []
+    invoke = RunService._execute_invocation
+
+    def observe(service, **kwargs):
+        outcome = invoke(service, **kwargs)
+        outcomes.append(outcome)
+        return outcome
+
+    monkeypatch.setattr(RunService, "_execute_invocation", observe)
+    result = service.execute(cancel_event=event)
+    assert len(outcomes) == 1
+    outcome = outcomes[0]
+    assert outcome.result_destination is None and outcome.evidence is None
+    assert result.to_dict()["exit_code"] == (4 if scenario == "profile" else 3)
+    assert result.diagnostics == outcome.service_result.diagnostics
+    assert result.message is not None
+    assert "Run result not written" in result.message
+    if scenario == "empty":
+        assert "reconciliation: no_checks" in result.message
+        assert "planned: 0; finalized: 0; executed: 0" in result.message
+        for status in previous["summary"]:
+            assert f"{status}=0" in result.message
+    elif scenario == "profile":
+        assert "planned: 1; finalized: 1; executed: 0" in result.message
+        assert "error=1" in result.message
+        assert "pass=0" in result.message and "fail=0" in result.message
+    else:
+        assert "reconciliation: unknown" in result.message
+        assert "planned: unknown; finalized: unknown; executed: unknown" in result.message
+        for status in previous["summary"]:
+            assert f"{status}=unknown" in result.message
+    assert "attempted: 0" in result.message
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+    assert database.read_bytes() == before[database]
+    assert str(root) not in repr(result.to_dict())

@@ -59,6 +59,9 @@ captures:
       - tests/services/test_run_evidence.py::test_json_last_commit_and_evidence_failures
       - tests/services/test_run_evidence.py::test_public_stop_and_report_precedence
       - tests/services/test_run_evidence.py::test_stop_resource_and_terminal_only_truth
+      - tests/services/test_run_evidence.py::test_terminal_only_early_scope_preserves_previous_artifacts
+      - tests/services/test_run_service.py::test_invocation_rejects_results_outside_loaded_scope
+      - tests/services/test_run_service_bound_execution.py::test_native_stop_at_check_boundaries_preserves_cleanup
       - tests/services/test_evidence_acquisition.py::test_evidence_actual_managed_memory_pressure
       - tests/services/test_evidence_acquisition.py::test_evidence_native_resource_admission
       - tests/services/test_evidence_acquisition.py::test_cumulative_private_budget_and_no_extra_disabled_calls

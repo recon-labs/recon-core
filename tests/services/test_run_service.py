@@ -973,6 +973,7 @@ def test_unexpected_invocation_failure_is_finalized_without_private_payload(
         _assert_no_runtime_outputs(tmp_path, allow_run_result=True)
 
 
+@pytest.mark.regression_capture("run-result-publication-lifecycle")
 @pytest.mark.regression_capture("run-loaded-compiled-scope")
 @pytest.mark.parametrize(
     "variant",
@@ -1069,6 +1070,36 @@ def test_invocation_rejects_results_outside_loaded_scope(tmp_path: Path, variant
     assert outcome.scope_facts.executed_check_count == len(checks)
     assert outcome.scope_facts.complete is (variant == "complete")
     _assert_no_runtime_outputs(tmp_path)
+
+    # Retain the original execution-only coverage and test the public terminal boundary.
+    config = tmp_path / "recon_project.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "evidence: {mode: terminal_only}\n",
+        encoding="utf-8",
+    )
+    prior = (
+        tmp_path / "target" / "run_results.json",
+        tmp_path / "target" / "evidence" / ("run-" + "f" * 32) / "check-1.csv",
+        tmp_path / "reports" / "evidence" / ("run-" + "f" * 32) / "report.html",
+    )
+    for path in prior:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"previous-artifact")
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    terminal = RunService(start_path=tmp_path, engine=ScopeEngine()).execute()
+    assert terminal.exit_category is outcome.service_result.exit_category
+    assert terminal.diagnostics == outcome.service_result.diagnostics
+    assert terminal.message is not None
+    assert "Run result not written" in terminal.message
+    if variant == "complete":
+        assert "planned: 2; finalized: 2; executed: 2" in terminal.message
+        assert "pass=2" in terminal.message
+    else:
+        assert "reconciliation: unknown" in terminal.message
+        assert "planned: 2; finalized: unknown; executed: unknown" in terminal.message
+        for status in CheckStatus:
+            assert f"{status.value}=unknown" in terminal.message
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
 
 
 @pytest.mark.regression_capture("run-invocation-identity-timing")
