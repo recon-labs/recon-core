@@ -257,6 +257,7 @@ def test_csv_rejects_malformed_detail_before_layout(monkeypatch: pytest.MonkeyPa
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
 
+
 @pytest.mark.regression_capture("private-evidence-retention-exhaustion")
 @pytest.mark.parametrize(
     ("kind", "arity", "units", "total", "coverage"),

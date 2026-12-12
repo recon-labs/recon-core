@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 443f6d5ee596fd7d0521fcf357d6a231c08f0abc
+          ref: c9de201e30fe4eeb8c2f518441ebc5ccb555892b
           fetch-depth: 0
           persist-credentials: false
       - name: Verify exact clean correction
-        run: test "$(git rev-parse HEAD)" = "443f6d5ee596fd7d0521fcf357d6a231c08f0abc"
+        run: test "$(git rev-parse HEAD)" = "c9de201e30fe4eeb8c2f518441ebc5ccb555892b"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
