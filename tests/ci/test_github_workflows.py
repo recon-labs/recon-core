@@ -20,10 +20,15 @@ def test_ci_gates_duckdb_semantics() -> None:
     assert semantic["env"]["RECON_REQUIRE_DUCKDB_TESTS"] == "1"
     assert shlex.split(semantic["run"]) == [
         "pytest",
+        "-v",
+        "-rs",
         "tests/adapters",
         "tests/check_engine",
         "tests/services",
         "tests/cli",
+        "tests/evidence",
+        "tests/artifacts/test_run_result_writer.py",
+        "tests/artifacts/test_evidence_publication.py",
     ]
     for required in (job, install, semantic):
         assert "if" not in required
@@ -61,13 +66,15 @@ def test_ci_gates_representative_duckdb_versions() -> None:
     }
     assert semantic["run"].splitlines() == [
         "status=0",
-        "pytest tests/adapters tests/check_engine tests/services tests/cli "
+        "pytest -v -rs tests/adapters tests/check_engine tests/services tests/cli "
+        "tests/evidence tests/artifacts/test_run_result_writer.py "
+        "tests/artifacts/test_evidence_publication.py "
         "--ignore=tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1",
         'if [ -n "$NUMERIC_SELECTION" ]; then',
-        "  pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py "
+        "  pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py "
         '-k "$NUMERIC_SELECTION" || status=1',
         "else",
-        "  pytest -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1",
+        "  pytest -v -rs -s tests/adapters/test_duckdb_aggregate_numeric_domains.py || status=1",
         "fi",
         'exit "$status"',
     ]

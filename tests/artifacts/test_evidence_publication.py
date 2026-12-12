@@ -466,6 +466,17 @@ def test_batch_target_binding_survives_unverified_original_alias(tmp_path: Path,
     target = root / "absent" / ".." / "target"
     roots = _preflight(target, root / "reports")
     assert roots.target is None and roots.report_failed
+    if os.name == "nt" and not foreign:
+        # The inherited result writer cannot traverse a missing component on
+        # Windows, even when mkdir normalizes the final destination. Preserve
+        # that failure; then supply the component to exercise the same
+        # unverified-preflight binding proof without bypassing the writer.
+        with pytest.raises(FileNotFoundError):
+            _prepare_result_destination(target)
+        assert not (root / "target" / "run_results.json").exists()
+        assert not (root / "target" / "evidence").exists()
+        assert not (root / "reports").exists()
+        (root / "absent").mkdir()
     destination = _prepare_result_destination(root / "foreign" if foreign else target)
     if foreign:
         with pytest.raises(ValueError, match="Unsafe local evidence destination"):

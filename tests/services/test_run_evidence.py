@@ -186,6 +186,7 @@ def test_real_native_evidence_preserves_comparison(
     outcomes: list[_InvocationOutcome] = []
     sealed: list[int] = []
     native_calls: list[tuple[int, str]] = []
+    native_queries: dict[int, list[str]] = {1: [], 2: []}
     late_calls: list[tuple[int, str]] = []
     invocation_number = 0
     finalizing = True
@@ -217,6 +218,7 @@ def test_real_native_evidence_preserves_comparison(
 
     def observe_execute(connection, query, *args):
         record("execute")
+        native_queries[invocation_number].append(query)
         return execute(connection, query, *args)
 
     def observe_fetchmany(cursor, size):
@@ -298,8 +300,41 @@ def test_real_native_evidence_preserves_comparison(
     else:
         baseline_calls = 1
         expected_calls = 4 if details and failing and family != "row_count_diff" else 1
-    assert _stable_execution(check["execution"], expected_calls) == _stable_execution(
-        baseline_check["execution"], baseline_calls
+    # Older native drivers describe broad DB-API result types by binding the
+    # exact preceding aggregate SELECT. Count those metadata reads separately
+    # from the fixed comparison/acquisition plan, not as extra comparisons.
+    metadata_counts = []
+    for number, planned in ((1, baseline_calls), (2, expected_calls)):
+        queries = native_queries[number]
+        metadata = [
+            query
+            for previous, query in zip(queries, queries[1:], strict=False)
+            if query == f"DESCRIBE {previous}"
+        ]
+        grouped_detail = number == 2 and details and family == "grouped_aggregate_diff"
+        shape_descriptions = [
+            query
+            for query, following in zip(queries, queries[1:], strict=False)
+            if query == f"DESCRIBE {following}"
+        ]
+        assert len(shape_descriptions) == int(grouped_detail)
+        assert sum(query.startswith("DESCRIBE ") for query in queries) == (
+            len(metadata) + len(shape_descriptions)
+        )
+        assert len(queries) == planned + len(metadata)
+        assert native_calls.count((number, "fetch")) == len(queries)
+        assert native_calls.count((number, "open")) == 1
+        if family in ("sum_diff", "grouped_aggregate_diff"):
+            assert len(metadata) in (0, 3 if grouped_detail else planned)
+        else:
+            assert not metadata
+        metadata_counts.append(len(metadata))
+    if family == "grouped_aggregate_diff" and details:
+        assert metadata_counts[1] == (3 if metadata_counts[0] else 0)
+    else:
+        assert metadata_counts[1] == metadata_counts[0]
+    assert _stable_execution(check["execution"], expected_calls + metadata_counts[1]) == (
+        _stable_execution(baseline_check["execution"], baseline_calls + metadata_counts[0])
     )
     status = "written" if details and failing else "skipped" if details else "disabled"
     assert check["evidence"]["status"] == status
