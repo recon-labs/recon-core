@@ -13,7 +13,6 @@ on:
   push:
     branches:
       - main
-      - audit/m9-2-b19-activation-20261211 # Temporary B22 audit trigger; remove before integration.
     tags:
       - "v*"
     paths:
