@@ -26,12 +26,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: c9de201e30fe4eeb8c2f518441ebc5ccb555892b
+          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "c9de201e30fe4eeb8c2f518441ebc5ccb555892b"
+        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -87,12 +87,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: c9de201e30fe4eeb8c2f518441ebc5ccb555892b
+          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "c9de201e30fe4eeb8c2f518441ebc5ccb555892b"
+        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -132,12 +132,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: c9de201e30fe4eeb8c2f518441ebc5ccb555892b
+          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify exact clean candidate
-        run: test "$(git rev-parse HEAD)" = "c9de201e30fe4eeb8c2f518441ebc5ccb555892b"
+        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
 
       - name: Set up Python
         uses: actions/setup-python@v5

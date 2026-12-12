@@ -12,17 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c9de201e30fe4eeb8c2f518441ebc5ccb555892b
+          ref: e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f
           fetch-depth: 0
           persist-credentials: false
       - name: Verify exact clean correction
-        run: test "$(git rev-parse HEAD)" = "c9de201e30fe4eeb8c2f518441ebc5ccb555892b"
+        run: test "$(git rev-parse HEAD)" = "e0f8f99916a0ade6756d4c6aa6cbbd45a8d1ef7f"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
       - name: Prove failure-unit corrections and existing siblings
-        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/artifacts/test_evidence_publication.py -k 'contradictory_failure_units or batch_rejects_malformed_late_csv or csv_retention_agreement_and_limits or csv_cumulative_budget_and_omission_policy or failure_detail_encoding_and_policy'
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/artifacts/test_evidence_publication.py tests/services/test_evidence_projection.py -k 'contradictory_scalar_coverage or shared_detail_facts_preserve_coverage or valid_limited_or_omitted_total or contradictory_failure_units or batch_rejects_malformed_late_csv or csv_retention_agreement_and_limits or csv_cumulative_budget_and_omission_policy or failure_detail_encoding_and_policy'
       - name: Related evidence and publication proof
         env:
           RECON_REQUIRE_DUCKDB_TESTS: "1"
