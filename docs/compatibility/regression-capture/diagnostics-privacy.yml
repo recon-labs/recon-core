@@ -11,6 +11,8 @@ captures:
       - tests/parser/test_yaml_loader.py::test_load_yaml_text_reports_invalid_yaml
       - tests/config/test_project_config.py::test_load_project_config_reports_invalid_yaml
       - tests/profiles/test_loader.py::test_load_selected_profile_sanitizes_invalid_yaml_diagnostics
+      - tests/services/test_run_result_diagnostics.py::test_invalid_project_yaml_and_resource_policy_never_publish
+      - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
@@ -34,6 +36,7 @@ captures:
       - tests/profiles/test_loader.py::test_load_selected_profile_sanitizes_invalid_yaml_diagnostics
       - tests/profiles/test_loader.py::test_load_selected_profile_rejects_duplicate_yaml_keys_without_leak
       - tests/profiles/test_loader.py::test_load_selected_profile_rejects_unhashable_yaml_mapping_key_without_leak
+      - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred
@@ -97,6 +100,8 @@ captures:
       - tests/profiles/test_loader.py::test_selected_target_keeps_operational_policy_out_of_connection_payload
       - tests/profiles/test_loader.py::test_selected_target_rejects_duckdb_policy_for_non_duckdb_connection
       - tests/profiles/test_loader.py::test_selected_target_resolves_scoped_resource_policy_precedence
+      - tests/services/test_run_result_diagnostics.py::test_invalid_project_yaml_and_resource_policy_never_publish
+      - tests/services/test_run_result_diagnostics.py::test_invalid_profile_yaml_and_resource_policy_publication_is_safe
     carryover_gates:
       - gate: diagnostics_privacy_carryover
         status: deferred

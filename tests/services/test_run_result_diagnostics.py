@@ -42,8 +42,10 @@ from recon_core.services import RunService
 from recon_core.services._run_result_projection import _prepare_run_envelope
 from recon_core.services.results import ExitCategory
 from tests.services._run_service_fixtures import (
+    _assert_report_only_publication,
     _compiled_check_payload,
     _duckdb_module,
+    _enable_report_only,
     _key_safety_check_payload,
     _write_duckdb_row_count_tables,
     row_count_plan,
@@ -213,6 +215,106 @@ def test_run_configuration_diagnostics_hide_unknown_fields_and_values(
         assert output.count("RC_CONFIG_INVALID_PROJECT_CONFIG") == 2
         assert "Unknown project config field" in output
         assert "Supported versions:" in output
+
+
+@pytest.mark.regression_capture("yaml-diagnostic-redaction")
+@pytest.mark.regression_capture("local-resource-config-strict-validation")
+@pytest.mark.parametrize(
+    ("settings", "code"),
+    (
+        ("private-key: private-value: invalid", "RC_CONFIG_INVALID_PROJECT_YAML"),
+        (
+            "private-key: private-value\nprivate-key: private-other",
+            "RC_CONFIG_INVALID_PROJECT_YAML",
+        ),
+        (
+            "execution: {adapters: {duckdb: {threads: private-value}}}",
+            "RC_CONFIG_INVALID_PROJECT_CONFIG",
+        ),
+        (
+            "execution: {adapters: {duckdb: {managed-memory: {mib: 8796093022208}}}}",
+            "RC_CONFIG_INVALID_PROJECT_CONFIG",
+        ),
+    ),
+)
+def test_invalid_project_yaml_and_resource_policy_never_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: str, code: str
+) -> None:
+    write_project(tmp_path)
+    _enable_report_only(tmp_path)
+    config = tmp_path / "recon_project.yml"
+    config.write_text(config.read_text(encoding="utf-8") + settings + "\n", encoding="utf-8")
+    prior = (
+        tmp_path / "target" / "run_results.json",
+        tmp_path / "target" / "evidence" / "old.csv",
+        tmp_path / "reports" / "old.html",
+    )
+    for path in prior:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"prior-output")
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 4
+    for output in (json.dumps(result.to_dict()), cli.output):
+        assert code in output
+        assert "Run result not written" in output
+        for token in ("private-key", "private-value", "private-other", str(tmp_path)):
+            assert token not in output
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+
+
+@pytest.mark.regression_capture("yaml-diagnostic-redaction")
+@pytest.mark.regression_capture("yaml-profile-and-source-privacy")
+@pytest.mark.regression_capture("local-resource-config-strict-validation")
+@pytest.mark.parametrize(
+    ("profile_yaml", "code"),
+    (
+        ("password: private-secret: invalid", "RC_CONFIG_INVALID_PROFILE_YAML"),
+        ("target: dev\ntarget: private-secret", "RC_CONFIG_INVALID_PROFILE_YAML"),
+        ("? [private-key, alias]\n: private-secret", "RC_CONFIG_INVALID_PROFILE_YAML"),
+        (
+            """
+profiles:
+  local:
+    target: dev
+    outputs:
+      dev:
+        connections:
+          warehouse:
+            type: duckdb
+            database: private-secret.duckdb
+        execution:
+          adapters:
+            duckdb:
+              threads: private-value
+""",
+            "RC_CONFIG_INVALID_PROFILE_CONFIG",
+        ),
+    ),
+)
+def test_invalid_profile_yaml_and_resource_policy_publication_is_safe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile_yaml: str, code: str
+) -> None:
+    write_project(tmp_path, profile="local")
+    _enable_report_only(tmp_path)
+    write_compiled_checks(tmp_path, checks=[_compiled_check_payload(operations=row_count_plan())])
+    write_compiled_contract(tmp_path)
+    write_profiles(tmp_path, profile_yaml)
+    tokens = ("private-secret", "private-key", "private-value", "password")
+    result = RunService(start_path=tmp_path).execute()
+    assert result.exit_category is ExitCategory.CONFIGURATION_ERROR
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [code]
+    _assert_report_only_publication(tmp_path, result, private_tokens=tokens)
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner().invoke(main, ["run"])
+    assert cli.exit_code == 4
+    assert code in cli.output
+    for token in (*tokens, str(tmp_path)):
+        assert token not in cli.output
 
 
 @pytest.mark.regression_capture("run-result-projection-privacy")
