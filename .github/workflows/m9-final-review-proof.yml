@@ -1,0 +1,25 @@
+name: M9 final review targeted proof
+on:
+  push:
+    branches:
+      - audit/m9-final-review-proof-20261212
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7a320d18030e14c0db61efff414520a96e236bd1
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "7a320d18030e14c0db61efff414520a96e236bd1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - name: Reproduce contradictory evidence failure units
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/artifacts/test_evidence_publication.py -k 'contradictory_failure_units or batch_rejects_malformed_late_csv'
