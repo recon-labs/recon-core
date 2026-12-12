@@ -8,18 +8,32 @@ permissions:
 jobs:
   targeted:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7a320d18030e14c0db61efff414520a96e236bd1
+          ref: 443f6d5ee596fd7d0521fcf357d6a231c08f0abc
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact test-first revision
-        run: test "$(git rev-parse HEAD)" = "7a320d18030e14c0db61efff414520a96e236bd1"
+      - name: Verify exact clean correction
+        run: test "$(git rev-parse HEAD)" = "443f6d5ee596fd7d0521fcf357d6a231c08f0abc"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[dev]"
-      - name: Reproduce contradictory evidence failure units
-        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/artifacts/test_evidence_publication.py -k 'contradictory_failure_units or batch_rejects_malformed_late_csv'
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Prove failure-unit corrections and existing siblings
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/artifacts/test_evidence_publication.py -k 'contradictory_failure_units or batch_rejects_malformed_late_csv or csv_retention_agreement_and_limits or csv_cumulative_budget_and_omission_policy or failure_detail_encoding_and_policy'
+      - name: Related evidence and publication proof
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -q -rs tests/evidence tests/artifacts tests/services tests/cli
+      - name: Capture and branch-wide checks
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy src
+          python scripts/check_regression_capture.py
+          python -m pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py --base-ref origin/main
+          pre-commit run --all-files
+          test -z "$(git status --porcelain)"

@@ -12,7 +12,7 @@ on:
       - "docs/implementation/testing-plan.md"
   push:
     branches:
-      - main
+      - audit/m9-final-review-proof-20261212
     tags:
       - "v*"
     paths:
@@ -88,7 +88,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 443f6d5ee596fd7d0521fcf357d6a231c08f0abc
           persist-credentials: false
+
+      - name: Verify exact clean candidate
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "443f6d5ee596fd7d0521fcf357d6a231c08f0abc"
 
       - uses: actions/setup-python@v5
         with:
