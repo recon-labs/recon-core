@@ -292,7 +292,12 @@ def _assert_lifecycle_publication(
     report = project / "reports" / "evidence" / run_id / "report.html"
     assert report.is_file()
     for surface in (json.dumps(snapshot), report.read_text(encoding="utf-8")):
-        for token in ("private-canary", "private-close-canary", "private-native-canary", str(project)):
+        for token in (
+            "private-canary",
+            "private-close-canary",
+            "private-native-canary",
+            str(project),
+        ):
             assert token not in surface
     assert not list((project / "target").rglob("*.tmp"))
     assert not list((project / "reports").rglob("*.tmp"))
