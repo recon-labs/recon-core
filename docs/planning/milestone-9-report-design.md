@@ -216,3 +216,7 @@ after B3 as required for B4 acceptance. Review CSV writes above are
 fixture writes, not production writer commit evidence. Full publication,
 integration and supported-platform matrix remain pending. This approval
 does not close their deferred carryover gates.
+
+### Contract-preserving mobile readability correction candidate - 2026-12-12
+
+B4 generated-output browser run [48977560158](https://github.com/recon-labs/recon-core/actions/runs/48977560158) and [28 screenshots](https://github.com/recon-labs/recon-core/actions/runs/48977560158/artifacts/16618053123) confirmed the approved layout on actual committed mixed reports, plus synthetic empty/unknown and large reports. Screenshot review found the final letter of Unknown wraps in some 390px metric cells despite zero document overflow. The local fix adjusts only existing narrow-viewport metric padding and font sizing; desktop, hierarchy, color, content, references, semantics, privacy and version remain unchanged. The original approved renderer identity remains historical design evidence. Candidate 7ee1f3222f1552f7efbc77c6d9340a9f32308753, renderer blob 3c13fe570f9863ed2dd22ea266c135b25773acf3; not yet accepted. Repeat RH07 browser proof with all four Unknown metric values fitting on a single line without overflow at 390px and 1280px, and real failing-check keyboard and screenshot inspection. Retain all existing RH tests and approved design-change protocol. No new browser runtime dependency or permanent screenshot workflow. Material redesign still requires explicit approval.
