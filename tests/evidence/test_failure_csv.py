@@ -312,3 +312,96 @@ def test_csv_rejects_contradictory_failure_units(
     with pytest.raises(_InvalidFailureEvidenceError):
         _prepare_failure_csv_batch(replace(sealed, records=(invalid,)))
     assert _prepare_failure_csv_batch(sealed) == (valid,)
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "valid", "invalid", "invalid_fields"),
+    [
+        (
+            "null_source_keys",
+            _KeyUnit((None, 2)),
+            _KeyUnit((1, 2)),
+            ["int:1", "int:2"],
+        ),
+        (
+            "null_target_keys",
+            _KeyUnit((None, _OmittedValue.WIDTH)),
+            _KeyUnit((1, _OmittedValue.WIDTH)),
+            ["int:1", "omitted:width"],
+        ),
+        (
+            "duplicate_source_keys",
+            _KeyUnit((1, 2), 3),
+            _KeyUnit((None, 2), 3),
+            ["null:", "int:2", "int:3"],
+        ),
+        (
+            "duplicate_target_keys",
+            _KeyUnit((1, 2), 3),
+            _KeyUnit((1, None), 3),
+            ["int:1", "null:", "int:3"],
+        ),
+        (
+            "missing_keys",
+            _KeyUnit((1, 2)),
+            _KeyUnit((None, 2)),
+            ["null:", "int:2"],
+        ),
+        (
+            "extra_keys",
+            _KeyUnit((1, 2)),
+            _KeyUnit((1, None)),
+            ["int:1", "null:"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
+def test_csv_rejects_contradictory_key_identity(
+    kind: str,
+    valid: _KeyUnit,
+    invalid: _KeyUnit,
+    invalid_fields: list[str],
+    boundary: str,
+) -> None:
+    record = _retain(kind, 2, (valid,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, 2, (invalid,))
+        return
+
+    # Independent CSV oracle: the invalid row has the exact byte count,
+    # valid arity, authorized data classes and an applicable check type.
+    columns = _HEADER + ["key_1", "key_2"]
+    if kind.startswith("duplicate"):
+        columns.append("occurrences")
+    payload = _csv_bytes(
+        [columns, [_RUN, "1", "1", kind, "int:1", *invalid_fields]]
+    )
+    malformed = replace(
+        record,
+        detail=replace(record.detail, units=(invalid,)),
+        encoded_bytes=len(payload),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "unit"),
+    [
+        ("null_source_keys", _KeyUnit((_OmittedValue.UNKNOWN, 2))),
+        ("null_target_keys", _KeyUnit((None, _OmittedValue.WIDTH))),
+        ("missing_keys", _KeyUnit((_OmittedValue.UNKNOWN, 2))),
+        ("extra_keys", _KeyUnit((1, _OmittedValue.WIDTH))),
+    ],
+)
+def test_csv_preserves_valid_key_identity_omissions(kind: str, unit: _KeyUnit) -> None:
+    record = _retain(kind, 2, (unit,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert record.detail.units == (unit,)
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
