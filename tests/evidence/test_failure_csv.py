@@ -510,3 +510,107 @@ def test_csv_preserves_valid_group_category_omissions(
     sealed = _SealedEvidence(_RUN, policy, (restricted,))
     assert _prepare_failure_csv_batch(sealed) == (restricted,)
     assert len(b"".join(_failure_csv_chunks(sealed, restricted))) == restricted.encoded_bytes
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "source", "target", "difference", "fields"),
+    [
+        ("row_count_diff", 4, 4, 0, ["int:4", "int:4", "int:0"]),
+        ("row_count_diff", 4, 3, 2, ["int:4", "int:3", "int:2"]),
+        ("row_count_diff", 4, 4, _OmittedValue.UNKNOWN, ["int:4", "int:4", "omitted:unknown"]),
+        ("sum_diff", None, None, None, ["null:", "null:", "null:"]),
+        ("sum_diff", 5, 4, None, ["int:5", "int:4", "null:"]),
+        ("sum_diff", None, 4, 1, ["null:", "int:4", "int:1"]),
+        ("sum_diff", 5, 5, 0, ["int:5", "int:5", "int:0"]),
+        ("sum_diff", 5, 5, _OmittedValue.UNKNOWN, ["int:5", "int:5", "omitted:unknown"]),
+        ("sum_diff", 5, 4, 2, ["int:5", "int:4", "int:2"]),
+        (
+            "sum_diff",
+            Decimal("0.1"),
+            Decimal("0.2"),
+            Decimal("0.2"),
+            ["decimal:0.1", "decimal:0.2", "decimal:0.2"],
+        ),
+        ("sum_diff", 0.3, 0.1, 0.2, ["float:0.3", "float:0.1", "float:0.2"]),
+        ("grouped_aggregate_diff", 5, 4, 2, ["int:5", "int:4", "int:2"]),
+        (
+            "grouped_aggregate_diff",
+            5,
+            5,
+            _OmittedValue.UNKNOWN,
+            ["int:5", "int:5", "omitted:unknown"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
+def test_csv_rejects_contradictory_numeric_failure_facts(
+    kind: str,
+    source: int | Decimal | float | _OmittedValue | None,
+    target: int | Decimal | float | _OmittedValue | None,
+    difference: int | Decimal | float | _OmittedValue | None,
+    fields: list[str],
+    boundary: str,
+) -> None:
+    grouped = kind == "grouped_aggregate_diff"
+    if grouped:
+        valid: _SummaryUnit | _GroupUnit = _GroupUnit(
+            ("g",), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1
+        )
+        invalid: _SummaryUnit | _GroupUnit = _GroupUnit(
+            ("g",), _GroupCategory.OUTSIDE_TOLERANCE, source, target, difference
+        )
+    else:
+        valid = _SummaryUnit(5, 4, 1)
+        invalid = _SummaryUnit(source, target, difference)
+    arity = int(grouped)
+    record = _retain(kind, arity, (valid,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, arity, (invalid,))
+        return
+
+    columns = _HEADER + (["key_1", "category"] if grouped else []) + [
+        "source",
+        "target",
+        "difference",
+    ]
+    row = [_RUN, "1", "1", kind, "int:1"]
+    if grouped:
+        row += ['text:"g"', "outside_tolerance"]
+    malformed = replace(
+        record,
+        detail=replace(record.detail, units=(invalid,)),
+        encoded_bytes=len(_csv_bytes([columns, row + fields])),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "unit"),
+    [
+        ("row_count_diff", _SummaryUnit(4, 3, _OmittedValue.UNKNOWN)),
+        ("row_count_diff", _SummaryUnit(_OmittedValue.UNKNOWN, 3, -2)),
+        ("sum_diff", _SummaryUnit(None, 4, None)),
+        ("sum_diff", _SummaryUnit(4, None, None)),
+        ("sum_diff", _SummaryUnit(Decimal("-0.00"), Decimal("1.20"), Decimal("-1.20"))),
+        ("sum_diff", _SummaryUnit(-0.0, 1.0, -1.0)),
+        ("sum_diff", _SummaryUnit(0.3, 0.1, 0.3 - 0.1)),
+        ("sum_diff", _SummaryUnit(5, 4, _OmittedValue.UNKNOWN)),
+        (
+            "grouped_aggregate_diff",
+            _GroupUnit(("g",), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, _OmittedValue.UNKNOWN),
+        ),
+    ],
+)
+def test_csv_preserves_valid_numeric_failure_facts(
+    kind: str, unit: _SummaryUnit | _GroupUnit
+) -> None:
+    record = _retain(kind, int(type(unit) is _GroupUnit), (unit,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
