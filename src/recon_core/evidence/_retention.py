@@ -21,6 +21,8 @@ from recon_core.evidence._models import (
     _SummaryUnit,
     _validate_group_category_operands,
     _validate_key_failure_identity,
+    _validate_summary_failure_operands,
+    _validate_visible_nonzero_difference,
 )
 
 _HEADER = ("invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units")
@@ -127,6 +129,7 @@ def _unit_fields(
             _numeric_field(unit.target, policy, operand_class, integer=counts, minimum=minimum),
             _numeric_field(unit.difference, policy, _EvidenceClass.DIFFERENCES, integer=counts),
         )
+        _validate_summary_failure_operands(unit.source, unit.target, unit.difference, counts=counts)
     elif check_type in _KEY_TYPES and type(unit) is _KeyUnit:
         if type(unit.keys) is not tuple or len(unit.keys) != key_count:
             raise _invalid()
@@ -158,6 +161,8 @@ def _unit_fields(
             _numeric_field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
         )
         _validate_group_category_operands(unit.category, unit.source, unit.target, unit.difference)
+        if unit.category is _GroupCategory.OUTSIDE_TOLERANCE:
+            _validate_visible_nonzero_difference(unit.source, unit.target, unit.difference)
         values = (*unit.keys, unit.source, unit.target, unit.difference)
     else:
         raise _invalid()

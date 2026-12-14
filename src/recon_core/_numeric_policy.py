@@ -1,8 +1,9 @@
-"""Shared private interpretation of finite absolute numeric tolerance."""
+"""Shared private numeric comparison primitives and absolute tolerance."""
 
 import math
 from collections.abc import Mapping
 from decimal import Decimal
+from fractions import Fraction
 
 
 def absolute_tolerance(value: object) -> Decimal | None:
@@ -24,3 +25,19 @@ def absolute_tolerance(value: object) -> Decimal | None:
             return None
         return value
     return None
+
+
+def _numeric_difference_matches(
+    source: int | Decimal | float,
+    target: int | Decimal | float,
+    difference: int | Decimal | float,
+) -> bool:
+    """Check the signed difference in the already established numeric domain."""
+    if type(source) is int and type(target) is int and type(difference) is int:
+        return source - target == difference
+    if type(source) is Decimal and type(target) is Decimal and type(difference) is Decimal:
+        # Exact even when ambient Decimal precision is low.
+        return Fraction(source) - Fraction(target) == Fraction(difference)
+    if type(source) is float and type(target) is float and type(difference) is float:
+        return source - target == difference
+    return False

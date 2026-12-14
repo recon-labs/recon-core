@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 
+from recon_core._numeric_policy import _numeric_difference_matches
 from recon_core.adapters import (
     ADAPTER_OPERATION_RENDER_FAILED,
     ADAPTER_QUERY_ENDPOINT_UNSUPPORTED,
@@ -525,7 +526,7 @@ def _parse_row_count_result(result: QueryResult) -> tuple[int, int, int] | Diagn
     diff = strict_int(row[2])
     if source_count is None or target_count is None or diff is None:
         return _invalid_result_diagnostic("Row-count query returned non-integer values.")
-    if diff != source_count - target_count:
+    if not _numeric_difference_matches(source_count, target_count, diff):
         return _invalid_result_diagnostic("Row-count query returned an inconsistent diff.")
     return source_count, target_count, diff
 

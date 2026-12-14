@@ -78,9 +78,23 @@ def _csv_bytes(rows: list[list[str]]) -> bytes:
         (
             "sum_diff",
             0,
-            _SummaryUnit(Decimal("-0.00"), -0.0, None),
+            _SummaryUnit(Decimal("-0.00"), Decimal("1.20"), Decimal("-1.20")),
             ["source", "target", "difference"],
-            ["decimal:-0.00", "float:-0.0", "null:"],
+            ["decimal:-0.00", "decimal:1.20", "decimal:-1.20"],
+        ),
+        (
+            "sum_diff",
+            0,
+            _SummaryUnit(-0.0, 1.0, -1.0),
+            ["source", "target", "difference"],
+            ["float:-0.0", "float:1.0", "float:-1.0"],
+        ),
+        (
+            "sum_diff",
+            0,
+            _SummaryUnit(None, 4, None),
+            ["source", "target", "difference"],
+            ["null:", "int:4", "null:"],
         ),
         ("null_source_keys", 2, _KeyUnit((None, "")), ["key_1", "key_2"], ["null:", 'text:""']),
         ("null_target_keys", 2, _KeyUnit((None, True)), ["key_1", "key_2"], ["null:", "bool:true"]),
@@ -572,11 +586,15 @@ def test_csv_rejects_contradictory_numeric_failure_facts(
             _retain(kind, arity, (invalid,))
         return
 
-    columns = _HEADER + (["key_1", "category"] if grouped else []) + [
-        "source",
-        "target",
-        "difference",
-    ]
+    columns = (
+        _HEADER
+        + (["key_1", "category"] if grouped else [])
+        + [
+            "source",
+            "target",
+            "difference",
+        ]
+    )
     row = [_RUN, "1", "1", kind, "int:1"]
     if grouped:
         row += ['text:"g"', "outside_tolerance"]
