@@ -5,7 +5,13 @@ from collections.abc import Iterator
 
 from recon_core.config._evidence_policy import _EvidenceClass, _EvidencePolicy, _EvidenceRequirement
 from recon_core.evidence._encoding import _encode_csv_row, _EvidenceEncodingError
-from recon_core.evidence._models import _EvidenceCoverage, _FailureDetail, _GroupUnit, _KeyUnit
+from recon_core.evidence._models import (
+    _DistinctFailureIdentities,
+    _EvidenceCoverage,
+    _FailureDetail,
+    _GroupUnit,
+    _KeyUnit,
+)
 from recon_core.evidence._retention import (
     _csv_layout,
     _encode_unit_row,
@@ -96,9 +102,16 @@ def _record_chunks(sealed: _SealedEvidence, record: _RetainedCheckEvidence) -> I
             raise _invalid()
         remaining -= len(header)
         yield header
+        identities = _DistinctFailureIdentities()
         for unit in record.detail.units:
             row = _encode_unit_row(
-                columns, prefix, unit, record.key_count, sealed.policy, available_bytes=remaining
+                columns,
+                prefix,
+                unit,
+                record.key_count,
+                sealed.policy,
+                available_bytes=remaining,
+                identities=identities,
             )
             if row is None:
                 raise _invalid()
