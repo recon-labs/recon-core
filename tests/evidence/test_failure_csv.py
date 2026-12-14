@@ -420,14 +420,35 @@ def test_csv_preserves_valid_key_identity_omissions(kind: str, unit: _KeyUnit) -
         (_GroupCategory.OUTSIDE_TOLERANCE, 5, None, 1, ["int:5", "null:", "int:1"]),
         (_GroupCategory.OUTSIDE_TOLERANCE, 5, 4, None, ["int:5", "int:4", "null:"]),
         (_GroupCategory.OUTSIDE_TOLERANCE, 5, 5, 0, ["int:5", "int:5", "int:0"]),
+        (
+            _GroupCategory.SOURCE_ONLY,
+            5,
+            _OmittedValue.WIDTH,
+            None,
+            ["int:5", "omitted:width", "null:"],
+        ),
+        (
+            _GroupCategory.TARGET_ONLY,
+            None,
+            4,
+            _OmittedValue.WIDTH,
+            ["null:", "int:4", "omitted:width"],
+        ),
+        (
+            _GroupCategory.NULL_MISMATCH,
+            _OmittedValue.WIDTH,
+            4,
+            None,
+            ["omitted:width", "int:4", "null:"],
+        ),
     ],
 )
 @pytest.mark.parametrize("boundary", ("retention", "preflight"))
 def test_csv_rejects_contradictory_group_category(
     category: _GroupCategory,
-    source: int | None,
-    target: int | None,
-    difference: int | None,
+    source: int | _OmittedValue | None,
+    target: int | _OmittedValue | None,
+    difference: int | _OmittedValue | None,
     fields: list[str],
     boundary: str,
 ) -> None:
@@ -461,6 +482,8 @@ def test_csv_rejects_contradictory_group_category(
         (_GroupCategory.SOURCE_ONLY, None, None, None),
         (_GroupCategory.TARGET_ONLY, None, 4, None),
         (_GroupCategory.NULL_MISMATCH, None, 4, None),
+        (_GroupCategory.NULL_MISMATCH, _OmittedValue.WIDTH, None, None),
+        (_GroupCategory.NULL_MISMATCH, _OmittedValue.UNKNOWN, 4, None),
         (_GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1),
         (_GroupCategory.OUTSIDE_TOLERANCE, _OmittedValue.WIDTH, 4, 1),
     ],
