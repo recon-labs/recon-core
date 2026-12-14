@@ -13,9 +13,7 @@ class _InvalidFailureEvidenceError(ValueError):
     """Untrustworthy private evidence; do not interpolate native values."""
 
 
-def _validate_key_failure_identity(
-    keys: tuple[_EvidenceValue, ...], *, null_check: bool
-) -> None:
+def _validate_key_failure_identity(keys: tuple[_EvidenceValue, ...], *, null_check: bool) -> None:
     """Reject observable contradictions without guessing omitted identities."""
     has_null = any(value is None for value in keys)
     null_unknown = any(
