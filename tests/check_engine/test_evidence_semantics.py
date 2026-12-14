@@ -529,3 +529,84 @@ def test_unbound_row_count_never_retains_private_evidence() -> None:
     )
     assert result.status is CheckStatus.FAIL
     assert capture.detail is None
+
+
+@pytest.mark.regression_capture("private-failure-unit-semantics")
+@pytest.mark.parametrize(
+    "kind",
+    ("duplicate_source_keys", "duplicate_target_keys", "missing_keys", "extra_keys"),
+)
+def test_key_candidates_reject_repeated_visible_distinct_identity(kind: str) -> None:
+    duplicate = kind.startswith("duplicate")
+    first = _KeyCandidate((1, "a"), 2 if duplicate else None)
+    different = _KeyCandidate((2, "a"), 3 if duplicate else None)
+    repeated = _KeyCandidate((1, "a"), 3 if duplicate else None)
+    check = _check(kind)
+    assert _key_failure_detail(
+        check, _policy(), total=2, candidates=(first, different), cap=2
+    ).coverage is _EvidenceCoverage.COMPLETE
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _key_failure_detail(check, _policy(), total=2, candidates=(first, repeated), cap=2)
+
+
+@pytest.mark.regression_capture("private-failure-unit-semantics")
+@pytest.mark.parametrize("kind", ("null_source_keys", "null_target_keys", "missing_keys"))
+def test_key_candidates_preserve_repeated_rows_and_omitted_identities(kind: str) -> None:
+    key = (None, "a") if kind.startswith("null") else (1, _OmittedValue.WIDTH)
+    candidate = _KeyCandidate(key)
+    detail = _key_failure_detail(
+        _check(kind), _policy(), total=2, candidates=(candidate, candidate), cap=2
+    )
+    assert len(detail.units) == 2
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+
+
+@pytest.mark.regression_capture("private-failure-unit-semantics")
+@pytest.mark.parametrize("cross_partition", (False, True))
+def test_grouped_candidates_reject_repeated_visible_distinct_identity(
+    cross_partition: bool,
+) -> None:
+    first = _candidate(_GroupCategory.SOURCE_ONLY, 1, 3, None, None)
+    category = _GroupCategory.TARGET_ONLY if cross_partition else _GroupCategory.SOURCE_ONLY
+    second = (
+        _candidate(category, 2, None, 4, None)
+        if cross_partition
+        else _candidate(category, 2, 4, None, None)
+    )
+    summary = (
+        (2, 1, 1, 0, 0, 0, 0, None, None)
+        if cross_partition
+        else (2, 2, 0, 0, 0, 0, 0, None, None)
+    )
+    kwargs = {"key_count": 1, "cap": 2}
+    assert _grouped_failure_detail(
+        summary, _NumericDomain.EXACT_INTEGER, Decimal(0), _policy(), (first, second), **kwargs
+    ).coverage is _EvidenceCoverage.COMPLETE
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _grouped_failure_detail(
+            summary,
+            _NumericDomain.EXACT_INTEGER,
+            Decimal(0),
+            _policy(),
+            (first, replace(second, keys=first.keys)),
+            **kwargs,
+        )
+
+
+@pytest.mark.regression_capture("private-failure-unit-semantics")
+def test_grouped_candidates_preserve_repeated_omitted_identities() -> None:
+    candidate = replace(
+        _candidate(_GroupCategory.SOURCE_ONLY, 1, 3, None, None),
+        keys=(_OmittedValue.WIDTH,),
+    )
+    detail = _grouped_failure_detail(
+        (2, 2, 0, 0, 0, 0, 0, None, None),
+        _NumericDomain.EXACT_INTEGER,
+        Decimal(0),
+        _policy(),
+        (candidate, candidate),
+        key_count=1,
+        cap=2,
+    )
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+    assert len(detail.units) == 2
