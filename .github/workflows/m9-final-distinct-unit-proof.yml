@@ -1,4 +1,4 @@
-name: M9 distinct failure-unit RED proof
+name: M9 distinct failure-unit correction proof
 on:
   push:
     branches:
@@ -8,17 +8,34 @@ permissions:
 jobs:
   targeted:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 07ed217e87084717e26a36067327dee488407a83
+          ref: 33a5029f38cf7b541b9c63189a8260b0a746048e
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact test-first revision
-        run: test "$(git rev-parse HEAD)" = "07ed217e87084717e26a36067327dee488407a83"
+      - name: Verify exact corrected revision
+        run: test "$(git rev-parse HEAD)" = "33a5029f38cf7b541b9c63189a8260b0a746048e"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,duckdb]"
-      - name: Reproduce repeated distinct failure-unit identities
-        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/check_engine/test_evidence_semantics.py -k "repeated_visible_distinct or repeated_rows_and or repeated_omitted_identities"
+      - name: Distinct failure identities and native semantic siblings
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/check_engine tests/adapters/test_duckdb_evidence_acquisition.py tests/adapters/test_duckdb_grouped_evidence.py tests/adapters/test_duckdb_evidence_evaluator.py
+      - name: Static and capture validation
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy src
+          python scripts/check_regression_capture.py
+          python -m pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py --base-ref origin/main
+          pre-commit run --all-files
+          test -z "$(git status --porcelain)"
+      - name: Cumulative evidence and publication validation
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -q -rs tests/evidence tests/artifacts tests/services tests/cli
