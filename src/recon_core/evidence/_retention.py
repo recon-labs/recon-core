@@ -19,6 +19,7 @@ from recon_core.evidence._models import (
     _InvalidFailureEvidenceError,
     _KeyUnit,
     _SummaryUnit,
+    _validate_group_category_operands,
     _validate_key_failure_identity,
 )
 
@@ -156,6 +157,7 @@ def _unit_fields(
             _numeric_field(unit.target, policy, _EvidenceClass.AGGREGATES),
             _numeric_field(unit.difference, policy, _EvidenceClass.DIFFERENCES),
         )
+        _validate_group_category_operands(unit.category, unit.source, unit.target, unit.difference)
         values = (*unit.keys, unit.source, unit.target, unit.difference)
     else:
         raise _invalid()
