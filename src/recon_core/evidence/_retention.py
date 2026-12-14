@@ -11,6 +11,7 @@ from enum import StrEnum
 from recon_core.config._evidence_policy import _MAX_INTEGER, _EvidenceClass, _EvidencePolicy
 from recon_core.evidence._encoding import _encode_csv_row, _encode_field, _OmittedValue
 from recon_core.evidence._models import (
+    _DistinctFailureIdentities,
     _EvidenceCoverage,
     _EvidenceValue,
     _FailureDetail,
@@ -254,11 +255,19 @@ def _encode_unit_row(
     policy: _EvidencePolicy,
     *,
     available_bytes: int,
+    identities: _DistinctFailureIdentities,
 ) -> bytes | None:
     fields = prefix + _unit_fields(prefix[3], unit, key_count, policy)
     if len(fields) != len(columns):
         raise _invalid()
-    return _encode_csv_row(fields, available_bytes=available_bytes)
+    encoded = _encode_csv_row(fields, available_bytes=available_bytes)
+    if (
+        encoded is not None
+        and isinstance(unit, _KeyUnit | _GroupUnit)
+        and not prefix[3].startswith("null_")
+    ):
+        identities.observe(unit.keys)
+    return encoded
 
 
 def _retain_check_detail(
@@ -290,9 +299,16 @@ def _retain_check_detail(
     # partial cell or row and no header-only charge. Never retain raw encoded
     # duplicates of the already bounded typed values.
     if header is not None:
+        identities = _DistinctFailureIdentities()
         for unit in detail.units[:rows]:
             encoded = _encode_unit_row(
-                columns, prefix, unit, key_count, policy, available_bytes=available_bytes - used
+                columns,
+                prefix,
+                unit,
+                key_count,
+                policy,
+                available_bytes=available_bytes - used,
+                identities=identities,
             )
             if encoded is None:
                 break
