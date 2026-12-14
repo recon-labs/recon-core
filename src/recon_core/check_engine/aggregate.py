@@ -78,6 +78,7 @@ from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._models import (
+    _DistinctFailureIdentities,
     _EvidenceCoverage,
     _FailureDetail,
     _GroupCategory,
@@ -409,10 +410,13 @@ def _grouped_failure_detail(
         minimum = maximum = None
         failures = 0
         units: list[_GroupUnit] = []
+        identities = _DistinctFailureIdentities()
         for candidate in candidates:
             if type(candidate) is not _GroupedCandidate:
                 raise _InvalidFailureEvidenceError("Invalid grouped candidate record.")
             _validate_key_values(candidate.keys, arity=key_count)
+            if policy.permits(_EvidenceClass.KEYS):
+                identities.observe(candidate.keys)
             partition, failed = _group_candidate_partition(candidate, domain, tolerance)
             partitions[partition] += 1
             if partitions[partition] > cap + 1:
