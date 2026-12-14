@@ -403,3 +403,87 @@ def test_csv_preserves_valid_key_identity_omissions(kind: str, unit: _KeyUnit) -
     assert record.detail.units == (unit,)
     assert _prepare_failure_csv_batch(sealed) == (record,)
     assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("category", "source", "target", "difference", "fields"),
+    [
+        (_GroupCategory.SOURCE_ONLY, 5, 4, None, ["int:5", "int:4", "null:"]),
+        (_GroupCategory.SOURCE_ONLY, 5, None, 1, ["int:5", "null:", "int:1"]),
+        (_GroupCategory.TARGET_ONLY, 5, 4, None, ["int:5", "int:4", "null:"]),
+        (_GroupCategory.TARGET_ONLY, None, 4, -4, ["null:", "int:4", "int:-4"]),
+        (_GroupCategory.NULL_MISMATCH, None, None, None, ["null:", "null:", "null:"]),
+        (_GroupCategory.NULL_MISMATCH, 5, 4, None, ["int:5", "int:4", "null:"]),
+        (_GroupCategory.NULL_MISMATCH, None, 4, -4, ["null:", "int:4", "int:-4"]),
+        (_GroupCategory.OUTSIDE_TOLERANCE, None, 4, 1, ["null:", "int:4", "int:1"]),
+        (_GroupCategory.OUTSIDE_TOLERANCE, 5, None, 1, ["int:5", "null:", "int:1"]),
+        (_GroupCategory.OUTSIDE_TOLERANCE, 5, 4, None, ["int:5", "int:4", "null:"]),
+        (_GroupCategory.OUTSIDE_TOLERANCE, 5, 5, 0, ["int:5", "int:5", "int:0"]),
+    ],
+)
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
+def test_csv_rejects_contradictory_group_category(
+    category: _GroupCategory,
+    source: int | None,
+    target: int | None,
+    difference: int | None,
+    fields: list[str],
+    boundary: str,
+) -> None:
+    kind = "grouped_aggregate_diff"
+    valid = _GroupUnit(("g",), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1)
+    record = _retain(kind, 1, (valid,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    invalid = _GroupUnit(("g",), category, source, target, difference)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, 1, (invalid,))
+        return
+
+    # Independent exact CSV byte oracle, not the validator under test.
+    columns = _HEADER + ["key_1", "category", "source", "target", "difference"]
+    row = [_RUN, "1", "1", kind, "int:1", 'text:"g"', category.value, *fields]
+    malformed = replace(
+        record,
+        detail=replace(record.detail, units=(invalid,)),
+        encoded_bytes=len(_csv_bytes([columns, row])),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("category", "source", "target", "difference"),
+    [
+        (_GroupCategory.SOURCE_ONLY, None, None, None),
+        (_GroupCategory.TARGET_ONLY, None, 4, None),
+        (_GroupCategory.NULL_MISMATCH, None, 4, None),
+        (_GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1),
+        (_GroupCategory.OUTSIDE_TOLERANCE, _OmittedValue.WIDTH, 4, 1),
+    ],
+)
+def test_csv_preserves_valid_group_category_omissions(
+    category: _GroupCategory,
+    source: int | _OmittedValue | None,
+    target: int | None,
+    difference: int | None,
+) -> None:
+    kind = "grouped_aggregate_diff"
+    unit = _GroupUnit(("g",), category, source, target, difference)
+    record = _retain(kind, 1, (unit,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+
+    # The category survives even when policy permits only group keys.
+    policy = _parse_evidence_policy({"failure-details": "required", "data-classes": ["keys"]})
+    omitted = _GroupUnit(
+        ("g",), category, _OmittedValue.POLICY, _OmittedValue.POLICY, _OmittedValue.POLICY
+    )
+    restricted = _retain(kind, 1, (omitted,), policy=policy, total=_OmittedValue.POLICY)
+    sealed = _SealedEvidence(_RUN, policy, (restricted,))
+    assert _prepare_failure_csv_batch(sealed) == (restricted,)
+    assert len(b"".join(_failure_csv_chunks(sealed, restricted))) == restricted.encoded_bytes
