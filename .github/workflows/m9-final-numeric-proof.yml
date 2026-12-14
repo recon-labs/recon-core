@@ -1,0 +1,24 @@
+name: M9 retained numeric failure RED proof
+on:
+  push:
+    branches:
+      - audit/m9-final-numeric-proof-20261214
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b018070e5690e5146510ad5c1437601f11c3841
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "8b018070e5690e5146510ad5c1437601f11c3841"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - name: Reproduce contradictory numeric failure facts
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py -k "contradictory_numeric_failure_facts or valid_numeric_failure_facts"
