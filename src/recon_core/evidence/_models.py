@@ -64,12 +64,12 @@ def _validate_visible_nonzero_difference(
 ) -> None:
     """Validate only visible, already bounded numeric facts, never omitted operands."""
     if (
-        isinstance(source, (int, Decimal, float))
-        and isinstance(target, (int, Decimal, float))
+        isinstance(source, int | Decimal | float)
+        and isinstance(target, int | Decimal | float)
         and (
             source == target
             or (
-                isinstance(difference, (int, Decimal, float))
+                isinstance(difference, int | Decimal | float)
                 and not _numeric_difference_matches(source, target, difference)
             )
         )
