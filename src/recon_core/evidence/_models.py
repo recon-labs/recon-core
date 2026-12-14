@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 
+from recon_core._numeric_policy import _numeric_difference_matches
 from recon_core.evidence._encoding import _OmittedValue
 
 _EvidenceValue = str | int | Decimal | float | bool | None | _OmittedValue
@@ -43,6 +44,47 @@ class _GroupCategory(StrEnum):
     OUTSIDE_TOLERANCE = "outside_tolerance"
 
 
+def _may_describe_null_mismatch(
+    source: _EvidenceValue, target: _EvidenceValue, difference: _EvidenceValue
+) -> bool:
+    return _may_be_null(difference) and (
+        (_may_be_null(source) and target is not None)
+        or (_may_be_null(target) and source is not None)
+    )
+
+
+def _may_describe_nonzero_difference(
+    source: _EvidenceValue, target: _EvidenceValue, difference: _EvidenceValue
+) -> bool:
+    return source is not None and target is not None and difference is not None and difference != 0
+
+
+def _validate_visible_nonzero_difference(
+    source: _EvidenceValue, target: _EvidenceValue, difference: _EvidenceValue
+) -> None:
+    """Validate only visible, already bounded numeric facts, never omitted operands."""
+    if isinstance(source, (int, Decimal, float)) and isinstance(target, (int, Decimal, float)):
+        if source == target or (
+            isinstance(difference, (int, Decimal, float))
+            and not _numeric_difference_matches(source, target, difference)
+        ):
+            raise _InvalidFailureEvidenceError("Contradictory numeric failure-unit operands.")
+
+
+def _validate_summary_failure_operands(
+    source: _EvidenceValue,
+    target: _EvidenceValue,
+    difference: _EvidenceValue,
+    *,
+    counts: bool,
+) -> None:
+    if not counts and _may_describe_null_mismatch(source, target, difference):
+        return
+    if not _may_describe_nonzero_difference(source, target, difference):
+        raise _InvalidFailureEvidenceError("Invalid summary failure-unit operands.")
+    _validate_visible_nonzero_difference(source, target, difference)
+
+
 def _validate_group_category_operands(
     category: _GroupCategory,
     source: _EvidenceValue,
@@ -59,14 +101,9 @@ def _validate_group_category_operands(
     elif category is _GroupCategory.TARGET_ONLY:
         valid = _may_be_null(source) and _may_be_null(difference)
     elif category is _GroupCategory.NULL_MISMATCH:
-        valid = _may_be_null(difference) and (
-            (_may_be_null(source) and target is not None)
-            or (_may_be_null(target) and source is not None)
-        )
+        valid = _may_describe_null_mismatch(source, target, difference)
     elif category in (_GroupCategory.VALID, _GroupCategory.OUTSIDE_TOLERANCE):
-        valid = (
-            source is not None and target is not None and difference is not None and difference != 0
-        )
+        valid = _may_describe_nonzero_difference(source, target, difference)
     else:
         valid = False
     if not valid:
