@@ -5,9 +5,8 @@ from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal
-from fractions import Fraction
 
-from recon_core._numeric_policy import absolute_tolerance
+from recon_core._numeric_policy import _numeric_difference_matches, absolute_tolerance
 from recon_core.adapters import BaseAdapter, ConnectionConfig, Relation, RenderedSql
 from recon_core.adapters._aggregate_runtime import (
     _SCALAR_COLUMNS,
@@ -301,12 +300,7 @@ def _scalar_comparison(
         return CheckStatus.PASS if source is target else CheckStatus.FAIL
     if difference is None:
         raise _InvalidAggregateResultError
-    if domain is _NumericDomain.NATIVE_FLOAT:
-        assert isinstance(source, float) and isinstance(target, float)
-        if source - target != difference:
-            raise _InvalidAggregateResultError
-    elif Fraction(source) - Fraction(target) != Fraction(difference):
-        # Rational subtraction is exact even under a low ambient Decimal precision.
+    if not _numeric_difference_matches(source, target, difference):
         raise _InvalidAggregateResultError
     return CheckStatus.PASS if _magnitude(difference) <= tolerance else CheckStatus.FAIL
 
