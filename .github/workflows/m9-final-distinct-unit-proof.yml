@@ -1,0 +1,24 @@
+name: M9 distinct failure-unit RED proof
+on:
+  push:
+    branches:
+      - audit/m9-final-distinct-unit-proof-20261214
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 07ed217e87084717e26a36067327dee488407a83
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "07ed217e87084717e26a36067327dee488407a83"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Reproduce repeated distinct failure-unit identities
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/check_engine/test_evidence_semantics.py -k "repeated_visible_distinct or repeated_rows_and or repeated_omitted_identities"
