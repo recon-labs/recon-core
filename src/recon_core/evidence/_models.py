@@ -13,13 +13,19 @@ class _InvalidFailureEvidenceError(ValueError):
     """Untrustworthy private evidence; do not interpolate native values."""
 
 
+def _may_be_null(value: _EvidenceValue) -> bool:
+    """Width omissions prove a non-null value; other omissions do not."""
+    return value is None or (type(value) is _OmittedValue and value is not _OmittedValue.WIDTH)
+
+
 def _validate_key_failure_identity(keys: tuple[_EvidenceValue, ...], *, null_check: bool) -> None:
     """Reject observable contradictions without guessing omitted identities."""
-    has_null = any(value is None for value in keys)
-    null_unknown = any(
-        type(value) is _OmittedValue and value is not _OmittedValue.WIDTH for value in keys
+    valid = (
+        any(_may_be_null(value) for value in keys)
+        if null_check
+        else all(value is not None for value in keys)
     )
-    if (null_check and not (has_null or null_unknown)) or (not null_check and has_null):
+    if not valid:
         raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
 
 
@@ -35,6 +41,39 @@ class _GroupCategory(StrEnum):
     NULL_MISMATCH = "null_mismatch"
     VALID = "valid"
     OUTSIDE_TOLERANCE = "outside_tolerance"
+
+
+def _validate_group_category_operands(
+    category: _GroupCategory,
+    source: _EvidenceValue,
+    target: _EvidenceValue,
+    difference: _EvidenceValue,
+) -> None:
+    """Reject observable contradictions without reconstructing omitted values.
+
+    Callers own type/domain validation, actual side presence and comparison.
+    A native nonzero VALID candidate may still be within tolerance.
+    """
+    if category is _GroupCategory.SOURCE_ONLY:
+        valid = _may_be_null(target) and _may_be_null(difference)
+    elif category is _GroupCategory.TARGET_ONLY:
+        valid = _may_be_null(source) and _may_be_null(difference)
+    elif category is _GroupCategory.NULL_MISMATCH:
+        valid = _may_be_null(difference) and (
+            (_may_be_null(source) and target is not None)
+            or (_may_be_null(target) and source is not None)
+        )
+    elif category in (_GroupCategory.VALID, _GroupCategory.OUTSIDE_TOLERANCE):
+        valid = (
+            source is not None
+            and target is not None
+            and difference is not None
+            and difference != 0
+        )
+    else:
+        valid = False
+    if not valid:
+        raise _InvalidFailureEvidenceError("Invalid grouped failure-unit operands.")
 
 
 @dataclass(frozen=True, slots=True, repr=False)
