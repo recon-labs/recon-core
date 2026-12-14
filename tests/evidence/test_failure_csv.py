@@ -575,6 +575,20 @@ def test_csv_preserves_valid_group_category_omissions(
 @pytest.mark.parametrize(
     ("kind", "source", "target", "difference", "fields"),
     [
+        (
+            "row_count_diff",
+            2,
+            _OmittedValue.UNKNOWN,
+            3,
+            ["int:2", "omitted:unknown", "int:3"],
+        ),
+        (
+            "row_count_diff",
+            _OmittedValue.UNKNOWN,
+            2,
+            -3,
+            ["omitted:unknown", "int:2", "int:-3"],
+        ),
         ("row_count_diff", 4, 4, 0, ["int:4", "int:4", "int:0"]),
         ("row_count_diff", 4, 3, 2, ["int:4", "int:3", "int:2"]),
         ("row_count_diff", 4, 4, _OmittedValue.UNKNOWN, ["int:4", "int:4", "omitted:unknown"]),
@@ -698,6 +712,8 @@ def test_csv_rejects_contradictory_numeric_failure_facts(
 @pytest.mark.parametrize(
     ("kind", "unit"),
     [
+        ("row_count_diff", _SummaryUnit(2, _OmittedValue.UNKNOWN, 2)),
+        ("row_count_diff", _SummaryUnit(_OmittedValue.UNKNOWN, 2, -2)),
         ("row_count_diff", _SummaryUnit(4, 3, _OmittedValue.UNKNOWN)),
         ("row_count_diff", _SummaryUnit(_OmittedValue.UNKNOWN, 3, -2)),
         ("sum_diff", _SummaryUnit(None, 4, None)),
@@ -839,3 +855,93 @@ def test_csv_preserves_repeated_rows_and_unproven_distinct_identities(
     sealed = _SealedEvidence(_RUN, _POLICY, (record,))
     assert _prepare_failure_csv_batch(sealed) == (record,)
     assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "arity", "valid", "invalid", "total", "columns", "fields"),
+    [
+        (
+            "missing_keys",
+            2,
+            _KeyUnit((1, 2)),
+            _KeyUnit((_OmittedValue.POLICY, 2)),
+            1,
+            ["key_1", "key_2"],
+            ["omitted:policy", "int:2"],
+        ),
+        (
+            "duplicate_source_keys",
+            1,
+            _KeyUnit((1,), 2),
+            _KeyUnit((1,), _OmittedValue.POLICY),
+            1,
+            ["key_1", "occurrences"],
+            ["int:1", "omitted:policy"],
+        ),
+        (
+            "row_count_diff",
+            0,
+            _SummaryUnit(5, 4, 1),
+            _SummaryUnit(_OmittedValue.POLICY, 4, 1),
+            1,
+            ["source", "target", "difference"],
+            ["omitted:policy", "int:4", "int:1"],
+        ),
+        (
+            "sum_diff",
+            0,
+            _SummaryUnit(5, 4, 1),
+            _SummaryUnit(5, _OmittedValue.POLICY, 1),
+            1,
+            ["source", "target", "difference"],
+            ["int:5", "omitted:policy", "int:1"],
+        ),
+        (
+            "grouped_aggregate_diff",
+            1,
+            _GroupUnit(("g",), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, 1),
+            _GroupUnit(("g",), _GroupCategory.OUTSIDE_TOLERANCE, 5, 4, _OmittedValue.POLICY),
+            1,
+            ["key_1", "category", "source", "target", "difference"],
+            ['text:"g"', "outside_tolerance", "int:5", "int:4", "omitted:policy"],
+        ),
+        (
+            "missing_keys",
+            1,
+            _KeyUnit((1,)),
+            _KeyUnit((1,)),
+            _OmittedValue.POLICY,
+            ["key_1"],
+            ["int:1"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
+def test_csv_rejects_policy_omission_for_authorized_class(
+    kind: str,
+    arity: int,
+    valid: _SummaryUnit | _KeyUnit | _GroupUnit,
+    invalid: _SummaryUnit | _KeyUnit | _GroupUnit,
+    total: int | _OmittedValue,
+    columns: list[str],
+    fields: list[str],
+    boundary: str,
+) -> None:
+    record = _retain(kind, arity, (valid,))
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, arity, (invalid,), total=total)
+        return
+    total_field = "omitted:policy" if total is _OmittedValue.POLICY else "int:1"
+    malformed = replace(
+        record,
+        detail=replace(record.detail, total_units=total, units=(invalid,)),
+        encoded_bytes=len(
+            _csv_bytes([_HEADER + columns, [_RUN, "1", "1", kind, total_field, *fields]])
+        ),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
