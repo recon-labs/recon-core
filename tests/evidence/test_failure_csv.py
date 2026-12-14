@@ -632,3 +632,115 @@ def test_csv_preserves_valid_numeric_failure_facts(
     sealed = _SealedEvidence(_RUN, _POLICY, (record,))
     assert _prepare_failure_csv_batch(sealed) == (record,)
     assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "columns", "first", "second", "different", "first_fields", "second_fields"),
+    [
+        (
+            "missing_keys",
+            ["key_1"],
+            _KeyUnit(("a",)),
+            _KeyUnit(("a",)),
+            _KeyUnit(("b",)),
+            ['text:"a"'],
+            ['text:"a"'],
+        ),
+        (
+            "extra_keys",
+            ["key_1"],
+            _KeyUnit(("a",)),
+            _KeyUnit(("a",)),
+            _KeyUnit(("b",)),
+            ['text:"a"'],
+            ['text:"a"'],
+        ),
+        (
+            "duplicate_source_keys",
+            ["key_1", "occurrences"],
+            _KeyUnit(("a",), 2),
+            _KeyUnit(("a",), 3),
+            _KeyUnit(("b",), 3),
+            ['text:"a"', "int:2"],
+            ['text:"a"', "int:3"],
+        ),
+        (
+            "duplicate_target_keys",
+            ["key_1", "occurrences"],
+            _KeyUnit(("a",), 2),
+            _KeyUnit(("a",), 3),
+            _KeyUnit(("b",), 3),
+            ['text:"a"', "int:2"],
+            ['text:"a"', "int:3"],
+        ),
+        (
+            "grouped_aggregate_diff",
+            ["key_1", "category", "source", "target", "difference"],
+            _GroupUnit(("a",), _GroupCategory.SOURCE_ONLY, 3, None, None),
+            _GroupUnit(("a",), _GroupCategory.TARGET_ONLY, None, 4, None),
+            _GroupUnit(("b",), _GroupCategory.TARGET_ONLY, None, 4, None),
+            ['text:"a"', "source_only", "int:3", "null:", "null:"],
+            ['text:"a"', "target_only", "null:", "int:4", "null:"],
+        ),
+    ],
+)
+@pytest.mark.parametrize("boundary", ("retention", "preflight"))
+def test_csv_rejects_repeated_visible_distinct_unit_identity(
+    kind: str,
+    columns: list[str],
+    first: _KeyUnit | _GroupUnit,
+    second: _KeyUnit | _GroupUnit,
+    different: _KeyUnit | _GroupUnit,
+    first_fields: list[str],
+    second_fields: list[str],
+    boundary: str,
+) -> None:
+    record = _retain(kind, 1, (first, different), total=2)
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    if boundary == "retention":
+        with pytest.raises(_InvalidFailureEvidenceError):
+            _retain(kind, 1, (first, second), total=2)
+        return
+
+    row = [_RUN, "1", "1", kind, "int:2"]
+    malformed = replace(
+        record,
+        detail=replace(record.detail, units=(first, second)),
+        encoded_bytes=len(_csv_bytes([_HEADER + columns, row + first_fields, row + second_fields])),
+    )
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _prepare_failure_csv_batch(replace(sealed, records=(malformed,)))
+
+
+@pytest.mark.regression_capture("private-evidence-retention-exhaustion")
+@pytest.mark.parametrize(
+    ("kind", "units"),
+    [
+        ("null_source_keys", (_KeyUnit((None,)), _KeyUnit((None,)))),
+        ("null_target_keys", (_KeyUnit((None,)), _KeyUnit((None,)))),
+        (
+            "missing_keys",
+            (_KeyUnit(("a", _OmittedValue.WIDTH)), _KeyUnit(("a", _OmittedValue.WIDTH))),
+        ),
+        (
+            "duplicate_target_keys",
+            (_KeyUnit((_OmittedValue.POLICY,), 2), _KeyUnit((_OmittedValue.POLICY,), 2)),
+        ),
+        (
+            "grouped_aggregate_diff",
+            (
+                _GroupUnit((_OmittedValue.UNKNOWN,), _GroupCategory.SOURCE_ONLY, 3, None, None),
+                _GroupUnit((_OmittedValue.UNKNOWN,), _GroupCategory.SOURCE_ONLY, 3, None, None),
+            ),
+        ),
+    ],
+)
+def test_csv_preserves_repeated_rows_and_unproven_distinct_identities(
+    kind: str, units: tuple[_KeyUnit | _GroupUnit, ...]
+) -> None:
+    record = _retain(kind, len(units[0].keys), units, total=2)
+    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    assert _prepare_failure_csv_batch(sealed) == (record,)
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
