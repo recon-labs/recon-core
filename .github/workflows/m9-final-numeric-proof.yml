@@ -1,4 +1,4 @@
-name: M9 retained numeric failure RED proof
+name: M9 retained numeric failure correction proof
 on:
   push:
     branches:
@@ -8,17 +8,34 @@ permissions:
 jobs:
   targeted:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8b018070e5690e5146510ad5c1437601f11c3841
+          ref: 4ef7384350f4cc01a739b82176b21cba61376c2c
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact test-first revision
-        run: test "$(git rev-parse HEAD)" = "8b018070e5690e5146510ad5c1437601f11c3841"
+      - name: Verify exact corrected revision
+        run: test "$(git rev-parse HEAD)" = "4ef7384350f4cc01a739b82176b21cba61376c2c"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[dev]"
-      - name: Reproduce contradictory numeric failure facts
-        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py -k "contradictory_numeric_failure_facts or valid_numeric_failure_facts"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Retained evidence and numeric comparison semantics
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py tests/check_engine tests/adapters/test_duckdb_aggregate_numeric_domains.py
+      - name: Static and capture validation
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy src
+          python scripts/check_regression_capture.py
+          python -m pytest -q tests/scripts -k regression_capture
+          python scripts/check_regression_capture_decisions.py --base-ref origin/main
+          pre-commit run --all-files
+          test -z "$(git status --porcelain)"
+      - name: Cumulative evidence and publication validation
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -q -rs tests/evidence tests/artifacts tests/services tests/cli
