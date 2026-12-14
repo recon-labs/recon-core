@@ -63,12 +63,18 @@ def _validate_visible_nonzero_difference(
     source: _EvidenceValue, target: _EvidenceValue, difference: _EvidenceValue
 ) -> None:
     """Validate only visible, already bounded numeric facts, never omitted operands."""
-    if isinstance(source, (int, Decimal, float)) and isinstance(target, (int, Decimal, float)):
-        if source == target or (
-            isinstance(difference, (int, Decimal, float))
-            and not _numeric_difference_matches(source, target, difference)
-        ):
-            raise _InvalidFailureEvidenceError("Contradictory numeric failure-unit operands.")
+    if (
+        isinstance(source, (int, Decimal, float))
+        and isinstance(target, (int, Decimal, float))
+        and (
+            source == target
+            or (
+                isinstance(difference, (int, Decimal, float))
+                and not _numeric_difference_matches(source, target, difference)
+            )
+        )
+    ):
+        raise _InvalidFailureEvidenceError("Contradictory numeric failure-unit operands.")
 
 
 def _validate_summary_failure_operands(
