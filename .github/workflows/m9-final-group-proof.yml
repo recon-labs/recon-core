@@ -1,0 +1,24 @@
+name: M9 retained grouped category RED proof
+on:
+  push:
+    branches:
+      - audit/m9-final-group-proof-20261214
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 02f7b208c3c194c5cb05c47ddc9bfceb91c115f1
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "02f7b208c3c194c5cb05c47ddc9bfceb91c115f1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - name: Reproduce contradictory retained group categories
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py -k "contradictory_group_category or valid_group_category_omissions"
