@@ -3840,3 +3840,75 @@ correction accepted on the isolated review branch, not yet integrated.
 Final PR review, exact integration CI and main merge approval remain
 separate. No new product/security/permission decision, PR, merge, tag or
 release. M9.5 remains mandatory after M9 main integration.
+
+## Final cumulative review and corrected feature integration - 2026-12-14
+
+This checkpoint supersedes the earlier reopened review exit above. The
+cumulative M9.1/M9.2 scope was reviewed against main
+`334f00f3c4d4db4f5d8251918d0a0b503e43c138`. Four additional P2 findings
+were reproduced and corrected in the existing private comparison and
+retention owners:
+
+| Finding | Actual negative / valid sibling cases | RED proof |
+| --- | --- | --- |
+| Contradictory key failure identity | 12 / 4 | [49268936813](https://github.com/recon-labs/recon-core/actions/runs/49268936813) |
+| Contradictory grouped category operands | 28 / 7 | [49271246193](https://github.com/recon-labs/recon-core/actions/runs/49271246193) |
+| Contradictory signed numeric failure facts | 26 / 9 | [49273682422](https://github.com/recon-labs/recon-core/actions/runs/49273682422) |
+| Repeated fully visible distinct failure-unit identity | 16 / 9 | [49279962506](https://github.com/recon-labs/recon-core/actions/runs/49279962506) |
+
+These are defensive evidence-validation corrections, not changes to the
+primary reconciliation semantics or the native grouping engine. Preserve
+legitimate repeated null-key rows, authorized omissions, numeric domains,
+exact signed differences and bounded retention. No new query, public
+schema, runtime dependency, permission policy or report design change.
+
+The exact final corrected revision
+`606a7cde723451c2384eec7a2e1d537147fe8b7a` (tree
+`14833270f96ed9d25967c2a46efe919d024068d8`) passed
+[all 20 compatibility jobs](https://github.com/recon-labs/recon-core/actions/runs/49285128138),
+each verifying the actual checkout. General Python 3.11/3.12/3.13:
+2970 passed each, 1042 optional-native skips, 11 warnings. Required
+DuckDB semantics: 3166 passed each, 24 platform skips, 12 warnings.
+Native platform lanes: Linux 3080/24, macOS 3081/26, Windows 3094/10,
+plus 76 older-pin or 86 current/rolling numeric tests; existing 10
+older-pin BIGNUM deselections retained. Actual platform permission,
+abrupt-exit, overlap, privacy and independent-volume tests were checked;
+independent-volume proof is Linux-specific. The
+[separate exact proof](https://github.com/recon-labs/recon-core/actions/runs/49284775130)
+passed 816 targeted and 1991 cumulative tests (one Windows junction
+skip). The full matrix extended job independently passed 194 targeted
+and 1991 cumulative tests. Ruff format/lint, mypy (132 files), capture
+validator, 73 capture tests, branch-wide capture advisory with no missing
+decisions, all-file pre-commit and clean worktree passed.
+
+The local-success blindness second pass was followed by a distinct
+fresh cumulative review on the validated revision. Complete recursive
+tree comparison confirmed 105 changed paths, 37 additions and no deleted
+tracked files. The review covered affected native execution, binding,
+policy, acquisition, retention, projection, publication, diagnostics,
+tests, compatibility and acceptance dimensions and relevant unchanged
+collaborators. No further actionable in-scope finding was identified.
+All 22 M9-specific regression obligations remain dispositioned (21 covered,
+one explicitly deferred to future state/external sinks). The six capture
+ledgers contain 81 records, 693 test references and 136 assignments, with
+original IDs, references and covered gates preserved. The approved renderer
+blob `3c13fe570f9863ed2dd22ea266c135b25773acf3` is unchanged, so the
+previous actual browser and scale proof remains applicable. Physical print
+pagination was not verified. Local checkout was unavailable; the approved
+remote validation fallback supplied actual execution evidence. This is
+a scoped branch-wide review, not an exhaustive proof of all possible defects.
+
+Split Decision: Follow Existing Split. Design integrity:
+same-scope-refactor. Anti-pattern check: no remaining actionable violation
+within the approved reviewed scope. Review-fix: closed with actual
+RED/GREEN, second-pass and fresh cumulative review evidence.
+
+With maintainer approval, the corrected revision was integrated into
+`feat/m9-evidence` by guarded fast-forward from
+`82f5308d1e2c2d4892039c744e8c21bbe1d24da5` (31 ahead, zero behind).
+Readback confirmed the exact validated tree. Dedicated temporary validation
+branches were restored to their respective clean trees; no temporary
+workflow remains in the feature. This acceptance record and build-order
+status clarification are documentation-only. Final PR-triggered permanent
+CI and review of the exact PR head, separate PR and main merge approval,
+and mandatory M9.5 remain outstanding. No release or tag is authorized.
