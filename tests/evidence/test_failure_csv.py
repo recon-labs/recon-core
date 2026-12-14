@@ -586,11 +586,15 @@ def test_csv_rejects_contradictory_numeric_failure_facts(
             _retain(kind, arity, (invalid,))
         return
 
-    columns = _HEADER + (["key_1", "category"] if grouped else []) + [
-        "source",
-        "target",
-        "difference",
-    ]
+    columns = (
+        _HEADER
+        + (["key_1", "category"] if grouped else [])
+        + [
+            "source",
+            "target",
+            "difference",
+        ]
+    )
     row = [_RUN, "1", "1", kind, "int:1"]
     if grouped:
         row += ['text:"g"', "outside_tolerance"]
