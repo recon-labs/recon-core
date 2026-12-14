@@ -123,9 +123,13 @@ def _validate_summary_failure_operands(
     if not _may_describe_nonzero_difference(source, target, difference):
         raise _InvalidFailureEvidenceError("Invalid summary failure-unit operands.")
     # A visible count and signed difference cannot imply a negative hidden count.
-    if counts and type(difference) is int and (
-        (type(source) is int and difference > source)
-        or (type(target) is int and difference < -target)
+    if (
+        counts
+        and type(difference) is int
+        and (
+            (type(source) is int and difference > source)
+            or (type(target) is int and difference < -target)
+        )
     ):
         raise _InvalidFailureEvidenceError("Contradictory row-count failure-unit operands.")
     _validate_visible_nonzero_difference(source, target, difference)

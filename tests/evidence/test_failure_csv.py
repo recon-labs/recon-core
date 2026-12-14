@@ -851,8 +851,13 @@ def test_csv_rejects_repeated_visible_distinct_unit_identity(
 def test_csv_preserves_repeated_rows_and_unproven_distinct_identities(
     kind: str, units: tuple[_KeyUnit | _GroupUnit, ...]
 ) -> None:
-    record = _retain(kind, len(units[0].keys), units, total=2)
-    sealed = _SealedEvidence(_RUN, _POLICY, (record,))
+    policy = (
+        _parse_evidence_policy({"failure-details": "required", "data-classes": ["counts"]})
+        if kind == "duplicate_target_keys"
+        else _POLICY
+    )
+    record = _retain(kind, len(units[0].keys), units, total=2, policy=policy)
+    sealed = _SealedEvidence(_RUN, policy, (record,))
     assert _prepare_failure_csv_batch(sealed) == (record,)
     assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
 
