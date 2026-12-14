@@ -481,6 +481,29 @@ def test_key_width_omission_does_not_establish_a_null_key() -> None:
     assert detail.coverage is _EvidenceCoverage.COMPLETE
 
 
+@pytest.mark.regression_capture("private-failure-unit-semantics")
+@pytest.mark.parametrize("kind", ("null_source_keys", "null_target_keys"))
+def test_unsupported_key_omission_does_not_establish_a_null_key(kind: str) -> None:
+    check = _check(kind)
+    with pytest.raises(_InvalidFailureEvidenceError):
+        _key_failure_detail(
+            check,
+            _policy(),
+            total=1,
+            candidates=(_KeyCandidate((_OmittedValue.UNSUPPORTED, "non-null")),),
+            cap=1,
+        )
+    detail = _key_failure_detail(
+        check,
+        _policy("keys"),
+        total=1,
+        candidates=(_KeyCandidate((None, _OmittedValue.UNSUPPORTED)),),
+        cap=1,
+    )
+    assert detail.units == (_KeyUnit((None, _OmittedValue.UNSUPPORTED)),)
+    assert detail.coverage is _EvidenceCoverage.COMPLETE
+
+
 def test_pending_capture_is_bound_to_original_check_instance() -> None:
     check = _check("sum_diff")
     capture = _EvidenceCapture(check, _policy())

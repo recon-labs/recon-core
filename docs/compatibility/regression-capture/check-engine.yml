@@ -631,6 +631,7 @@ captures:
       - tests/check_engine/test_evidence_semantics.py::test_scalar_and_grouped_evidence_preserve_numeric_truth
       - tests/check_engine/test_evidence_semantics.py::test_grouped_native_float_threshold_and_policy_omissions
       - tests/check_engine/test_evidence_semantics.py::test_key_width_omission_does_not_establish_a_null_key
+      - tests/check_engine/test_evidence_semantics.py::test_unsupported_key_omission_does_not_establish_a_null_key
       - tests/check_engine/test_evidence_semantics.py::test_key_candidates_reject_repeated_visible_distinct_identity
       - tests/check_engine/test_evidence_semantics.py::test_key_candidates_preserve_repeated_rows_and_omitted_identities
       - tests/check_engine/test_evidence_semantics.py::test_grouped_candidates_reject_repeated_visible_distinct_identity
