@@ -711,9 +711,7 @@ def test_csv_rejects_contradictory_numeric_failure_facts(
         ("sum_diff", _SummaryUnit(5, _OmittedValue.UNKNOWN, 1)),
         (
             "grouped_aggregate_diff",
-            _GroupUnit(
-                ("g",), _GroupCategory.OUTSIDE_TOLERANCE, _OmittedValue.UNKNOWN, 4.0, 1.0
-            ),
+            _GroupUnit(("g",), _GroupCategory.OUTSIDE_TOLERANCE, _OmittedValue.UNKNOWN, 4.0, 1.0),
         ),
         ("sum_diff", _SummaryUnit(5, 4, _OmittedValue.UNKNOWN)),
         (
