@@ -542,9 +542,12 @@ def test_key_candidates_reject_repeated_visible_distinct_identity(kind: str) -> 
     different = _KeyCandidate((2, "a"), 3 if duplicate else None)
     repeated = _KeyCandidate((1, "a"), 3 if duplicate else None)
     check = _check(kind)
-    assert _key_failure_detail(
-        check, _policy(), total=2, candidates=(first, different), cap=2
-    ).coverage is _EvidenceCoverage.COMPLETE
+    assert (
+        _key_failure_detail(
+            check, _policy(), total=2, candidates=(first, different), cap=2
+        ).coverage
+        is _EvidenceCoverage.COMPLETE
+    )
     with pytest.raises(_InvalidFailureEvidenceError):
         _key_failure_detail(check, _policy(), total=2, candidates=(first, repeated), cap=2)
 
@@ -574,14 +577,15 @@ def test_grouped_candidates_reject_repeated_visible_distinct_identity(
         else _candidate(category, 2, 4, None, None)
     )
     summary = (
-        (2, 1, 1, 0, 0, 0, 0, None, None)
-        if cross_partition
-        else (2, 2, 0, 0, 0, 0, 0, None, None)
+        (2, 1, 1, 0, 0, 0, 0, None, None) if cross_partition else (2, 2, 0, 0, 0, 0, 0, None, None)
     )
     kwargs = {"key_count": 1, "cap": 2}
-    assert _grouped_failure_detail(
-        summary, _NumericDomain.EXACT_INTEGER, Decimal(0), _policy(), (first, second), **kwargs
-    ).coverage is _EvidenceCoverage.COMPLETE
+    assert (
+        _grouped_failure_detail(
+            summary, _NumericDomain.EXACT_INTEGER, Decimal(0), _policy(), (first, second), **kwargs
+        ).coverage
+        is _EvidenceCoverage.COMPLETE
+    )
     with pytest.raises(_InvalidFailureEvidenceError):
         _grouped_failure_detail(
             summary,
