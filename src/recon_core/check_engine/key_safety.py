@@ -53,6 +53,7 @@ from recon_core.diagnostics import Diagnostic, DiagnosticSeverity
 from recon_core.diagnostics._run_projection import _with_run_projection
 from recon_core.evidence._encoding import _OmittedValue
 from recon_core.evidence._models import (
+    _DistinctFailureIdentities,
     _EvidenceCoverage,
     _FailureDetail,
     _InvalidFailureEvidenceError,
@@ -765,11 +766,14 @@ def _key_failure_detail(
     is_null = operation["type"] == "null_key"
     duplicate = operation["type"] == "duplicate_key"
     units: list[_KeyUnit] = []
+    identities = _DistinctFailureIdentities()
     for candidate in candidates:
         if type(candidate) is not _KeyCandidate:
             raise _InvalidFailureEvidenceError("Invalid key failure-unit record.")
         _validate_key_values(candidate.keys, arity=len(keys))
         _validate_key_failure_identity(candidate.keys, null_check=is_null)
+        if not is_null and policy.permits(_EvidenceClass.KEYS):
+            identities.observe(candidate.keys)
         if duplicate:
             count = candidate.occurrences
             if not (
