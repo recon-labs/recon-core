@@ -85,6 +85,7 @@ from recon_core.evidence._models import (
     _GroupedCandidate,
     _GroupUnit,
     _InvalidFailureEvidenceError,
+    _validate_group_category_operands,
 )
 
 _TOLERANCE_POLICY_UNRESOLVED = "RC_RUNTIME_AGGREGATE_TOLERANCE_POLICY_UNRESOLVED"
@@ -355,33 +356,19 @@ def _group_candidate_partition(
         None if value is None else _validated_number(value, domain)
         for value in (candidate.source, candidate.target, candidate.difference)
     )
+    _validate_group_category_operands(candidate.category, source, target, diff)
     if candidate.category is _GroupCategory.SOURCE_ONLY:
-        if (
-            candidate.source_present
-            and not candidate.target_present
-            and target is None
-            and diff is None
-        ):
+        if candidate.source_present and not candidate.target_present:
             return 0, True
     elif candidate.category is _GroupCategory.TARGET_ONLY:
-        if (
-            candidate.target_present
-            and not candidate.source_present
-            and source is None
-            and diff is None
-        ):
+        if candidate.target_present and not candidate.source_present:
             return 1, True
     elif candidate.source_present and candidate.target_present:
         if candidate.category is _GroupCategory.NULL_MISMATCH:
-            if (source is None) != (target is None) and diff is None:
-                return 2, True
-        elif (
-            candidate.category is _GroupCategory.VALID
-            and source is not None
-            and target is not None
-            and diff is not None
-            and diff != 0
-        ):
+            return 2, True
+        if candidate.category is _GroupCategory.VALID:
+            # The shared operand invariant and native numeric domain prove this.
+            assert source is not None and target is not None and diff is not None
             failed = _scalar_comparison((source, target, diff), domain, tolerance)
             return (3 if diff < 0 else 4), failed is CheckStatus.FAIL
     raise _InvalidFailureEvidenceError("Invalid grouped candidate classification.")
