@@ -1,5 +1,6 @@
 """Private typed evidence facts shared across execution owners."""
 
+import math
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -28,6 +29,30 @@ def _validate_key_failure_identity(keys: tuple[_EvidenceValue, ...], *, null_che
     )
     if not valid:
         raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
+
+
+class _DistinctFailureIdentities:
+    """Reject repeated fully known identities, not database collation equivalents."""
+
+    def __init__(self) -> None:
+        self._seen: set[tuple[tuple[type[object], _EvidenceValue], ...]] = set()
+
+    def observe(self, keys: tuple[_EvidenceValue, ...]) -> None:
+        # Omitted or unencodable components cannot establish equality. Callers
+        # validate key shape and authorization before observing an identity.
+        if any(
+            type(value) is _OmittedValue
+            or (type(value) is Decimal and not value.is_finite())
+            or (type(value) is float and not math.isfinite(value))
+            for value in keys
+        ):
+            return
+        # Preserve typed identities, including numeric domains. Keep only
+        # references to existing bounded values, not another encoded payload.
+        identity = tuple((type(value), value) for value in keys)
+        if identity in self._seen:
+            raise _InvalidFailureEvidenceError("Repeated distinct failure-unit identity.")
+        self._seen.add(identity)
 
 
 class _EvidenceCoverage(StrEnum):
