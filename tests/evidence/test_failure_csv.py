@@ -606,6 +606,34 @@ def test_csv_preserves_valid_group_category_omissions(
             ["decimal:0.1", "decimal:0.2", "decimal:0.2"],
         ),
         ("sum_diff", 0.3, 0.1, 0.2, ["float:0.3", "float:0.1", "float:0.2"]),
+        (
+            "sum_diff",
+            5,
+            Decimal("4"),
+            _OmittedValue.UNKNOWN,
+            ["int:5", "decimal:4", "omitted:unknown"],
+        ),
+        (
+            "sum_diff",
+            5,
+            _OmittedValue.UNKNOWN,
+            1.0,
+            ["int:5", "omitted:unknown", "float:1.0"],
+        ),
+        (
+            "grouped_aggregate_diff",
+            _OmittedValue.UNKNOWN,
+            Decimal("4"),
+            1,
+            ["omitted:unknown", "decimal:4", "int:1"],
+        ),
+        (
+            "grouped_aggregate_diff",
+            5.0,
+            4,
+            _OmittedValue.UNKNOWN,
+            ["float:5.0", "int:4", "omitted:unknown"],
+        ),
         ("grouped_aggregate_diff", 5, 4, 2, ["int:5", "int:4", "int:2"]),
         (
             "grouped_aggregate_diff",
@@ -679,6 +707,14 @@ def test_csv_rejects_contradictory_numeric_failure_facts(
         ("sum_diff", _SummaryUnit(Decimal("-0.00"), Decimal("1.20"), Decimal("-1.20"))),
         ("sum_diff", _SummaryUnit(-0.0, 1.0, -1.0)),
         ("sum_diff", _SummaryUnit(0.3, 0.1, 0.3 - 0.1)),
+        ("sum_diff", _SummaryUnit(Decimal("5"), Decimal("4"), _OmittedValue.UNKNOWN)),
+        ("sum_diff", _SummaryUnit(5, _OmittedValue.UNKNOWN, 1)),
+        (
+            "grouped_aggregate_diff",
+            _GroupUnit(
+                ("g",), _GroupCategory.OUTSIDE_TOLERANCE, _OmittedValue.UNKNOWN, 4.0, 1.0
+            ),
+        ),
         ("sum_diff", _SummaryUnit(5, 4, _OmittedValue.UNKNOWN)),
         (
             "grouped_aggregate_diff",
