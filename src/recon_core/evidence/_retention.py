@@ -84,7 +84,7 @@ def _header(check_type: str, key_count: int) -> tuple[str, ...]:
 
 
 def _field(value: _EvidenceValue, policy: _EvidencePolicy, kind: _EvidenceClass) -> str:
-    if not policy.permits(kind) and value is not _OmittedValue.POLICY:
+    if (value is _OmittedValue.POLICY) != (not policy.permits(kind)):
         raise _invalid()
     encoded = _encode_field(value, value_bytes=policy.limits.value_bytes)
     if encoded.startswith("omitted:") and type(value) is not _OmittedValue:
