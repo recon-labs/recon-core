@@ -60,6 +60,7 @@ from recon_core.evidence._models import (
     _KeyEvidenceBatch,
     _KeyEvidenceRequest,
     _KeyUnit,
+    _validate_key_failure_identity,
 )
 
 KEY_SAFETY_RESULT_INVALID: Final = "RC_RUNTIME_KEY_SAFETY_RESULT_INVALID"
@@ -768,13 +769,7 @@ def _key_failure_detail(
         if type(candidate) is not _KeyCandidate:
             raise _InvalidFailureEvidenceError("Invalid key failure-unit record.")
         _validate_key_values(candidate.keys, arity=len(keys))
-        has_null = any(value is None for value in candidate.keys)
-        null_unknown = any(
-            type(value) is _OmittedValue and value is not _OmittedValue.WIDTH
-            for value in candidate.keys
-        )
-        if (is_null and not (has_null or null_unknown)) or (not is_null and has_null):
-            raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
+        _validate_key_failure_identity(candidate.keys, null_check=is_null)
         if duplicate:
             count = candidate.occurrences
             if not (

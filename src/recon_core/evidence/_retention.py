@@ -19,6 +19,7 @@ from recon_core.evidence._models import (
     _InvalidFailureEvidenceError,
     _KeyUnit,
     _SummaryUnit,
+    _validate_key_failure_identity,
 )
 
 _HEADER = ("invocation_id", "check_ref", "encoding_version", "check_type", "total_failure_units")
@@ -128,6 +129,7 @@ def _unit_fields(
     elif check_type in _KEY_TYPES and type(unit) is _KeyUnit:
         if type(unit.keys) is not tuple or len(unit.keys) != key_count:
             raise _invalid()
+        _validate_key_failure_identity(unit.keys, null_check=check_type.startswith("null_"))
         fields = tuple(_field(value, policy, _EvidenceClass.KEYS) for value in unit.keys)
         values = unit.keys
         if check_type.startswith("duplicate_"):
