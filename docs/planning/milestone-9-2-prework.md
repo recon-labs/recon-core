@@ -3912,3 +3912,71 @@ workflow remains in the feature. This acceptance record and build-order
 status clarification are documentation-only. Final PR-triggered permanent
 CI and review of the exact PR head, separate PR and main merge approval,
 and mandatory M9.5 remain outstanding. No release or tag is authorized.
+
+## Reopened independent review and final corrected feature acceptance - 2026-12-14
+
+This checkpoint supersedes the earlier feature acceptance above. The subsequent
+review reproduced four more defensive evidence-boundary contradictions, without
+changing primary native comparison semantics:
+
+| Finding | Actual negative cases | RED proof |
+| --- | ---: | --- |
+| Unsupported non-NULL identity/operand omission treated as potential NULL | 16 | [Prior exact matrix and regression evidence](https://github.com/recon-labs/recon-core/actions/runs/49303504253) |
+| Mixed visible numeric domains when another operand is omitted | 8 | [49311879835](https://github.com/recon-labs/recon-core/actions/runs/49311879835) |
+| Partial row counts implying a negative omitted count | 4 | [49317573954](https://github.com/recon-labs/recon-core/actions/runs/49317573954/job/151751671890) |
+| Policy omission contradicting authorized data classes | 12 | [49317573954](https://github.com/recon-labs/recon-core/actions/runs/49317573954/job/151751671890) |
+
+The first RED was an actual isolated local semantic probe; the linked matrix
+is its repository GREEN evidence, not a failing run. The remaining 24
+negative cases have actual remote RED logs. Existing valid omission and
+repeated-row cases are preserved; one legacy policy-omitted identity fixture
+now explicitly uses a counts-only policy. Earlier candidate formatting and
+fixture failures were corrected, not waived. Shared semantic and retention
+owners enforce the existing contract. No new query, public schema, runtime
+dependency, authorization rule, or report design change.
+
+Exact validated implementation revision
+`30c93b0c0fe1ea742eb3d08758eddbf16540e7e7`, tree
+`1c50c02d908a1d85e8a7f323d2ad2ac886f831b3`, passed
+[20/20 required compatibility jobs](https://github.com/recon-labs/recon-core/actions/runs/49318988822).
+Actual [targeted exit job](https://github.com/recon-labs/recon-core/actions/runs/49318988822/job/151756686598):
+248 targeted and 2043 cumulative passed (one platform skip, 12 warnings),
+390 files formatted, Ruff lint, mypy 132 source files, 73 capture tooling
+cases, branch-wide capture advisory with no missing decisions, all-file
+pre-commit and clean tree. General Python 3.11: 3024 passed, 1042 optional
+native skips, 11 warnings. Current native lanes: Linux 3134/24, Windows
+3148/10, macOS 3135/26 (passed/platform skips), plus 86 numeric cases each.
+Older macOS 3135/26 plus 76 numeric cases and the existing 10 BIGNUM
+deselections. The required pinned/native and platform tests are all GREEN.
+
+The cumulative scope is 105 changed paths, 37 added and no deleted files
+against main `334f00f3c4d4db4f5d8251918d0a0b503e43c138`. The eight
+correction commits affect exactly six paths relative to the previous feature
+head: two private validators, two tests and two capture records. No existing
+test functions or capture references removed from these files. Six capture
+ledgers now contain 81 records, 695 references and 136 assignments; 22 M9
+obligations remain dispositioned (21 covered, one future state/sink
+residual deferred). The approved renderer blob
+`3c13fe570f9863ed2dd22ea266c135b25773acf3` is unchanged. Prior browser
+and scale proof remains applicable; physical print pagination is unverified.
+
+The fresh cumulative review, including the local-success blindness second
+pass, covered the cumulative diff and reviewed native acquisition and
+comparison, policy, budgets, retention, ownership and lifecycle, projection,
+publication and receipt integrity, tests, compatibility, design and capture
+obligations. No further actionable in-scope finding was identified. This is
+scoped acceptance, not proof of the absence of all possible defects. Local
+full checkout unavailable; approved remote fallback supplied actual CI.
+Split Decision: Follow Existing Split. Design integrity: same-scope-refactor.
+Anti-pattern check: no remaining actionable violation in reviewed scope.
+Review-fix: closed with actual RED/GREEN and fresh cumulative review.
+
+With maintainer authorization, `feat/m9-evidence` was fast-forwarded from
+`577c98e7ef1657e859b5ef8899238993a426824b` to the exact validated revision
+(eight ahead, zero behind), with identical tree verified. Seven dedicated
+completed validation branches in this reopened correction series were
+restored to their exact pre-workflow product trees with history retained.
+No temporary workflow in the feature tree. This ledger and build-order
+clarification are documentation-only. Final PR-triggered permanent CI,
+review of the exact PR head, separate PR and main merge approval, and
+mandatory M9.5 remain outstanding. No release or tag authorized.
