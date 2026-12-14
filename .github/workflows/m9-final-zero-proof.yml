@@ -1,0 +1,25 @@
+name: M9 final zero-findings review proof
+on:
+  push:
+    branches:
+      - audit/m9-final-zero-proof-20261214
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 75d567e4488d2594eb66195bf4799a56af6d4b15
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "75d567e4488d2594eb66195bf4799a56af6d4b15"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - name: Reproduce contradictory retained key identities
+        run: python -m pytest -v -rs tests/evidence/test_failure_csv.py -k 'contradictory_key_identity or preserves_valid_key_identity_omissions'
