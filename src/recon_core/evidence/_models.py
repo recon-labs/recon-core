@@ -13,6 +13,18 @@ class _InvalidFailureEvidenceError(ValueError):
     """Untrustworthy private evidence; do not interpolate native values."""
 
 
+def _validate_key_failure_identity(
+    keys: tuple[_EvidenceValue, ...], *, null_check: bool
+) -> None:
+    """Reject observable contradictions without guessing omitted identities."""
+    has_null = any(value is None for value in keys)
+    null_unknown = any(
+        type(value) is _OmittedValue and value is not _OmittedValue.WIDTH for value in keys
+    )
+    if (null_check and not (has_null or null_unknown)) or (not null_check and has_null):
+        raise _InvalidFailureEvidenceError("Invalid key failure-unit identity.")
+
+
 class _EvidenceCoverage(StrEnum):
     COMPLETE = "complete"
     TRUNCATED = "truncated"

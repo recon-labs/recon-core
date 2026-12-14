@@ -377,9 +377,7 @@ def test_csv_rejects_contradictory_key_identity(
     columns = _HEADER + ["key_1", "key_2"]
     if kind.startswith("duplicate"):
         columns.append("occurrences")
-    payload = _csv_bytes(
-        [columns, [_RUN, "1", "1", kind, "int:1", *invalid_fields]]
-    )
+    payload = _csv_bytes([columns, [_RUN, "1", "1", kind, "int:1", *invalid_fields]])
     malformed = replace(
         record,
         detail=replace(record.detail, units=(invalid,)),
