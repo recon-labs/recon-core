@@ -16,8 +16,10 @@ class _InvalidFailureEvidenceError(ValueError):
 
 
 def _may_be_null(value: _EvidenceValue) -> bool:
-    """Width omissions prove a non-null value; other omissions do not."""
-    return value is None or (type(value) is _OmittedValue and value is not _OmittedValue.WIDTH)
+    """Width and unsupported omissions prove a non-null value."""
+    return value is None or (
+        type(value) is _OmittedValue and value in (_OmittedValue.POLICY, _OmittedValue.UNKNOWN)
+    )
 
 
 def _validate_key_failure_identity(keys: tuple[_EvidenceValue, ...], *, null_check: bool) -> None:
