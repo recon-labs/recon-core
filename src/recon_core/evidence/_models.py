@@ -90,6 +90,13 @@ def _validate_visible_nonzero_difference(
     source: _EvidenceValue, target: _EvidenceValue, difference: _EvidenceValue
 ) -> None:
     """Validate only visible, already bounded numeric facts, never omitted operands."""
+    domains = {
+        type(value)
+        for value in (source, target, difference)
+        if type(value) in (int, Decimal, float)
+    }
+    if len(domains) > 1:
+        raise _InvalidFailureEvidenceError("Contradictory numeric failure-unit domains.")
     if (
         isinstance(source, int | Decimal | float)
         and isinstance(target, int | Decimal | float)
