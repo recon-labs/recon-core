@@ -65,10 +65,7 @@ def _validate_group_category_operands(
         )
     elif category in (_GroupCategory.VALID, _GroupCategory.OUTSIDE_TOLERANCE):
         valid = (
-            source is not None
-            and target is not None
-            and difference is not None
-            and difference != 0
+            source is not None and target is not None and difference is not None and difference != 0
         )
     else:
         valid = False
