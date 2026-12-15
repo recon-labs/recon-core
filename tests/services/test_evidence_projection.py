@@ -284,6 +284,13 @@ def _written_fixture(
         first = replace(first, check_type="missing_keys")
     checks = (first, _planned("second"))
     actual = tuple(replace(_passed(check), status=CheckStatus.FAIL) for check in checks)
+    if key_coverage is not None:
+        actual = (
+            replace(
+                actual[0], failure_count=1 if key_coverage is _EvidenceCoverage.COMPLETE else 2
+            ),
+            actual[1],
+        )
     outcome = _outcome(_plan(*checks), _result(*actual), category=ExitCategory.CHECK_FAILURE)
     policy = _parse_evidence_policy(
         {
@@ -1020,7 +1027,7 @@ def test_v2_rejects_contradictory_scalar_coverage(tmp_path, coverage):
 @pytest.mark.parametrize("variant", ("budget", "unknown_total"))
 def test_v2_valid_limited_or_omitted_total_does_not_fail_command(tmp_path, variant):
     check = replace(_planned("first"), check_type="missing_keys")
-    actual = replace(_passed(check), status=CheckStatus.FAIL)
+    actual = replace(_passed(check), status=CheckStatus.FAIL, failure_count=2)
     outcome = _outcome(_plan(check), _result(actual), category=ExitCategory.CHECK_FAILURE)
     policy = _parse_evidence_policy(
         {"failure-details": "required", "data-classes": ["keys", "counts"]}
@@ -2042,3 +2049,46 @@ def test_v2_key_evidence_agrees_with_authoritative_count(tmp_path, kind, retaine
     assert trusted == ({1: record} if retained_total == 5 else {})
     assert outcome.run_result is not None
     assert outcome.run_result.contract_results[0].check_results[0] is actual
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize("total", (_OmittedValue.UNKNOWN, _OmittedValue.POLICY))
+@pytest.mark.parametrize(
+    "count,coverage,valid",
+    (
+        (1, _EvidenceCoverage.COMPLETE, True),
+        (2, _EvidenceCoverage.COMPLETE, False),
+        (2, _EvidenceCoverage.TRUNCATED, True),
+        (1, _EvidenceCoverage.TRUNCATED, False),
+        (1, _EvidenceCoverage.UNKNOWN, True),
+    ),
+)
+def test_v2_omitted_key_total_preserves_authoritative_cardinality(
+    total, count, coverage, valid
+):
+    check = replace(_planned("first"), check_type="missing_keys")
+    actual = replace(_passed(check), status=CheckStatus.FAIL, failure_count=count)
+    outcome = _outcome(_plan(check), _result(actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy(
+        {
+            "failure-details": "required",
+            "data-classes": ["keys"] if total is _OmittedValue.POLICY else ["keys", "counts"],
+        }
+    )
+    record = _retain_check_detail(
+        invocation_id=outcome.run_id,
+        check_ref=1,
+        check_type=check.check_type,
+        key_count=1,
+        detail=_FailureDetail(total, (_KeyUnit((8,)),), coverage),
+        policy=policy,
+        rows=2,
+        available_bytes=policy.limits.bytes_per_check,
+    )
+    sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+    outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
+    scope = projection._prepare_structural_scope(outcome)
+    assert projection._trusted_evidence_records(outcome, scope, policy) == (
+        {1: record} if valid else {}
+    )
