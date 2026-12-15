@@ -65,7 +65,12 @@ from recon_core.evidence._html_report import (
     _ReportView,
 )
 from recon_core.evidence._models import _GroupUnit, _KeyUnit, _SummaryUnit
-from recon_core.evidence._retention import _RetainedCheckEvidence, _RetentionReason, _SealedEvidence
+from recon_core.evidence._retention import (
+    _RetainedCheckEvidence,
+    _RetentionReason,
+    _SealedEvidence,
+    _validate_key_detail_count,
+)
 from recon_core.services._run_lifecycle import (
     _CheckResourceFacts,
     _CleanupStatus,
@@ -500,13 +505,24 @@ def _trusted_evidence_records(
         for check in contract["check_results"]
         if check["executed"] and check["status"] == "fail"
     }
-    if not applicable:
+    result = outcome.run_result
+    if not applicable or result is None:
         return {}
+    checks = tuple(
+        check for contract in result.contract_results for check in contract.check_results
+    )
     try:
         _prepare_failure_csv_batch(sealed)
+        for record in sealed.records:
+            if (
+                applicable.get(record.check_ref) != record.check_type
+                or not 0 < record.check_ref <= len(checks)
+            ):
+                return {}
+            _validate_key_detail_count(
+                record.check_type, record.detail, checks[record.check_ref - 1].failure_count
+            )
     except ValueError:
-        return {}
-    if any(applicable.get(record.check_ref) != record.check_type for record in sealed.records):
         return {}
     return {record.check_ref: record for record in sealed.records}
 

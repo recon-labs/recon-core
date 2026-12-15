@@ -68,6 +68,30 @@ def _invalid() -> _InvalidFailureEvidenceError:
     return _InvalidFailureEvidenceError("Invalid retained evidence shape or policy.")
 
 
+def _validate_key_detail_count(
+    check_type: str, detail: _FailureDetail, authoritative_count: int | None
+) -> None:
+    """Check key cardinality against the existing comparison, without exporting it."""
+    if check_type not in _KEY_TYPES:
+        return
+    if (
+        type(authoritative_count) is not int
+        or authoritative_count < 1
+        or type(detail) is not _FailureDetail
+        or type(detail.units) is not tuple
+        or type(detail.coverage) is not _EvidenceCoverage
+    ):
+        raise _invalid()
+    rows = len(detail.units)
+    if (
+        (type(detail.total_units) is int and detail.total_units != authoritative_count)
+        or rows > authoritative_count
+        or (detail.coverage is _EvidenceCoverage.COMPLETE and rows != authoritative_count)
+        or (detail.coverage is _EvidenceCoverage.TRUNCATED and rows >= authoritative_count)
+    ):
+        raise _invalid()
+
+
 def _header(check_type: str, key_count: int) -> tuple[str, ...]:
     if type(key_count) is not int or key_count < 0:
         raise _invalid()

@@ -17,6 +17,7 @@ from recon_core.evidence._retention import (
     _RetentionReason,
     _SealedEvidence,
     _unavailable_detail,
+    _validate_key_detail_count,
 )
 
 
@@ -123,6 +124,7 @@ class _EvidenceHandoff:
             detail = pending or _unavailable_detail(self._policy)
             rows, _, encoded = active.budget.remaining
             try:
+                _validate_key_detail_count(check.check_type, detail, result.failure_count)
                 record = _retain_check_detail(
                     invocation_id=self._invocation_id,
                     check_ref=active.ordinal,
