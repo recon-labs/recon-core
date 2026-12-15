@@ -1999,3 +1999,46 @@ def test_combined_writer_failures_keep_ordered_terminal_diagnostics(
         if boundary == "detail_handoff"
         else ["check-1.csv", "check-2.csv", "report.html", "run_results.json"]
     )
+
+
+@pytest.mark.regression_capture("run-result-projection-privacy")
+@pytest.mark.parametrize(
+    "kind",
+    (
+        "null_source_keys",
+        "null_target_keys",
+        "duplicate_source_keys",
+        "duplicate_target_keys",
+        "missing_keys",
+        "extra_keys",
+    ),
+)
+@pytest.mark.parametrize("retained_total", (2, 5, 8))
+def test_v2_key_evidence_agrees_with_authoritative_count(tmp_path, kind, retained_total):
+    check = replace(_planned("first"), check_type=kind)
+    actual = replace(_passed(check), status=CheckStatus.FAIL, failure_count=5)
+    outcome = _outcome(_plan(check), _result(actual), category=ExitCategory.CHECK_FAILURE)
+    policy = _parse_evidence_policy({"failure-details": "required"})
+    key = None if kind.startswith("null_") else 8
+    occurrences = 2 if kind.startswith("duplicate_") else None
+    record = _retain_check_detail(
+        invocation_id=outcome.run_id,
+        check_ref=1,
+        check_type=kind,
+        key_count=1,
+        detail=_FailureDetail(
+            retained_total, (_KeyUnit((key,), occurrences),), _EvidenceCoverage.TRUNCATED
+        ),
+        policy=policy,
+        rows=2,
+        available_bytes=policy.limits.bytes_per_check,
+    )
+    sealed = _SealedEvidence(outcome.run_id, policy, (record,))
+    # Prove the candidate is internally valid, including its exact CSV bytes.
+    assert len(b"".join(_failure_csv_chunks(sealed, record))) == record.encoded_bytes
+    outcome = replace(outcome, evidence_policy=policy, evidence=sealed)
+    scope = projection._prepare_structural_scope(outcome)
+    trusted = projection._trusted_evidence_records(outcome, scope, policy)
+    assert trusted == ({1: record} if retained_total == 5 else {})
+    assert outcome.run_result is not None
+    assert outcome.run_result.contract_results[0].check_results[0] is actual

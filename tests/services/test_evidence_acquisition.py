@@ -2859,3 +2859,42 @@ def test_attention_and_check_details_share_owner_facts(project: Path) -> None:
     assert str(project / "warehouse.duckdb") not in html
     assert outcome.evidence is None
     assert (project / "warehouse.duckdb").read_bytes() == before
+
+
+@pytest.mark.regression_capture("invocation-owned-evidence-handoff")
+@pytest.mark.parametrize("ordinal", range(2, 8))
+@pytest.mark.parametrize("contradictory", (False, True))
+def test_handoff_key_evidence_agrees_with_authoritative_count(
+    project: Path, ordinal: int, contradictory: bool
+) -> None:
+    policy = _parse_evidence_policy({"failure-details": "optional"})
+    outcome = RunService(start_path=project)._execute_invocation(evidence_policy=policy)
+    assert outcome.run_result is not None and outcome.evidence is not None
+    loaded = CompiledCheckLoader().load(project / "target")
+    assert loaded.succeeded
+    check = loaded.artifacts[0].checks[ordinal - 1]
+    primary = outcome.run_result.contract_results[0].check_results[ordinal - 1]
+    original = next(record for record in outcome.evidence.records if record.check_ref == ordinal)
+    assert type(primary.failure_count) is int and primary.failure_count > 0
+    assert original.detail.total_units == primary.failure_count
+    assert original.detail.units
+    detail = original.detail
+    if contradictory:
+        detail = replace(
+            detail, total_units=primary.failure_count + 1, coverage=_EvidenceCoverage.TRUNCATED
+        )
+    owner = _EvidenceHandoff(outcome.run_id, policy, loaded.artifacts)
+    capture = owner.begin(check)
+    capture.record(check, detail)
+    owner.confirm(check, primary)
+    owner.finish(check, capture, primary)
+    sealed = owner.seal(outcome.run_result, complete=True)
+    assert len(sealed.records) == 1
+    record = sealed.records[0]
+    if contradictory:
+        assert record.reason is _RetentionReason.INVALID_DETAIL
+        assert record.detail.units == ()
+        assert record.encoded_bytes == 0
+    else:
+        assert record == original
+    assert primary.failure_count == original.detail.total_units
