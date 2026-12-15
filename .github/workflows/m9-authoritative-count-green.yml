@@ -1,0 +1,38 @@
+name: M9 authoritative count correction targeted GREEN
+on:
+  push:
+    branches:
+      - audit/m9-authoritative-count-green-20261216
+permissions:
+  contents: read
+jobs:
+  green:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4952e15e187d754056457f77ea8c15f0de4534c
+          persist-credentials: false
+      - name: Verify exact correction revision
+        run: test "$(git rev-parse HEAD)" = "c4952e15e187d754056457f77ea8c15f0de4534c"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev,duckdb]"
+      - name: Actual count and omitted coverage regressions
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -v -rs tests/services/test_evidence_projection.py tests/services/test_evidence_acquisition.py -k "agrees_with_authoritative_count or omitted_key_total_preserves_authoritative_cardinality"
+      - name: Related evidence regression suites
+        if: always()
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -v -rs tests/services/test_evidence_projection.py tests/services/test_evidence_acquisition.py tests/evidence tests/services/test_evidence_policy_integration.py tests/services/test_run_evidence.py tests/services/test_run_result_publication.py tests/artifacts/test_evidence_publication.py
+      - name: Static validation
+        if: always()
+        run: |
+          status=0
+          ruff format --check --diff . || status=1
+          ruff check . || status=1
+          mypy src || status=1
+          exit "$status"
