@@ -1,0 +1,25 @@
+name: M9 authoritative count test-first RED
+on:
+  push:
+    branches:
+      - audit/m9-authoritative-count-red-20261215
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0aa2858835d9e962dbe38b1558798d6ac039f0c6
+          persist-credentials: false
+      - name: Verify exact test-first revision
+        run: test "$(git rev-parse HEAD)" = "0aa2858835d9e962dbe38b1558798d6ac039f0c6"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - name: Actual native handoff and publication count regressions
+        env:
+          RECON_REQUIRE_DUCKDB_TESTS: "1"
+        run: python -m pytest -v -rs tests/services/test_evidence_projection.py tests/services/test_evidence_acquisition.py -k agrees_with_authoritative_count
